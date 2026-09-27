@@ -5,6 +5,10 @@
   import TagsPanel from "./TagsPanel.svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import { dialogStore } from "../stores/dialogs.svelte";
+  import { isMobile } from "../services/platform";
+
+  // Mobile has one fixed vault (<app Documents>/doc-md) and no folder picker
+  const canPickVault = !isMobile();
 
   async function openVault() {
     try {
@@ -47,27 +51,43 @@
           +
         </button>
       {/if}
-      <button
-        class="rounded p-1 text-xs hover:opacity-80"
-        style="color: var(--accent);"
-        onclick={openVault}
-        title="Open vault folder"
-      >
-        {vaultStore.vault ? "Switch" : "Open"}
-      </button>
+      {#if canPickVault}
+        <button
+          class="rounded p-1 text-xs hover:opacity-80"
+          style="color: var(--accent);"
+          onclick={openVault}
+          title="Open vault folder"
+        >
+          {vaultStore.vault ? "Switch" : "Open"}
+        </button>
+      {/if}
     </div>
   </div>
 
   <div class="flex-1 overflow-y-auto px-1 py-1">
-    {#if vaultStore.tree.length === 0}
+    {#if !vaultStore.vault}
       <div class="px-3 py-8 text-center">
         <p class="mb-2 text-sm" style="color: var(--text-secondary);">No vault open</p>
+        {#if canPickVault}
+          <button
+            class="rounded px-3 py-1 text-sm"
+            style="background-color: var(--accent); color: var(--bg-primary);"
+            onclick={openVault}
+          >
+            Open Vault
+          </button>
+        {/if}
+      </div>
+    {:else if vaultStore.tree.length === 0}
+      <!-- Open but empty: a fresh phone vault on first launch, or a new folder -->
+      <div class="px-3 py-8 text-center">
+        <p class="mb-2 text-sm" style="color: var(--text-secondary);">No notes yet</p>
         <button
           class="rounded px-3 py-1 text-sm"
           style="background-color: var(--accent); color: var(--bg-primary);"
-          onclick={openVault}
+          onclick={createNote}
         >
-          Open Vault
+          New note
         </button>
       </div>
     {:else}

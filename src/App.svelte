@@ -17,11 +17,19 @@
   import { initStickies } from "./lib/services/stickyWindows";
   import { initScreenshots } from "./lib/services/screenshot";
   import { applyUiZoom, clampZoom, zoomKeyAction, ZOOM_STEP } from "./lib/services/zoom";
+  import { isMobile } from "./lib/services/platform";
+
+  // iOS/Android (or ?mobile=1): no tray, stickies, screenshot capture or UI
+  // zoom — those are desktop windowing features (docs/MOBILE.md).
+  const mobile = isMobile();
 
   let searchOpen = $state(false);
   let graphOpen = $state(false);
   let paletteOpen = $state(false);
   let settingsOpen = $state(false);
+  // M1 stopgap until the mobile shell (#73): the file tree is a toggle on
+  // phones, because the fixed-width sidebars leave no room for the editor.
+  let filesOpen = $state(false);
   let initialized = false;
 
   $effect(() => {
@@ -31,9 +39,11 @@
         themeStore.init();
         settingsStore.init();
         vaultStore.init();
-        initCloseToTray();
-        initStickies();
-        initScreenshots();
+        if (!mobile) {
+          initCloseToTray();
+          initStickies();
+          initScreenshots();
+        }
       });
     }
   });
@@ -41,7 +51,12 @@
   // Zoom applies only in this (main-window) code path — the sticky and
   // capture windows must stay at 100% (the overlay's crop math depends on it).
   $effect(() => {
-    applyUiZoom(settingsStore.settings.uiZoom);
+    if (!mobile) applyUiZoom(settingsStore.settings.uiZoom);
+  });
+
+  // Close the mobile file tree once a note opens
+  $effect(() => {
+    if (mobile && vaultStore.activeFilePath) untrack(() => (filesOpen = false));
   });
 
   function zoomBy(delta: number) {
@@ -53,6 +68,7 @@
   // Manual listener: window wheel handlers are passive by default, and we must
   // preventDefault so the page doesn't scroll while zooming.
   $effect(() => {
+    if (mobile) return;
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey || e.altKey) return;
       if ((e.target as Element | null)?.closest?.("[data-zoom-exempt]")) return; // graph zooms itself
@@ -64,7 +80,7 @@
   });
 
   function handleKeydown(e: KeyboardEvent) {
-    const zoomAction = zoomKeyAction(e);
+    const zoomAction = mobile ? null : zoomKeyAction(e);
     if (zoomAction) {
       e.preventDefault();
       if (zoomAction === "in") zoomBy(ZOOM_STEP);
@@ -103,6 +119,16 @@
   >
     <span class="text-sm font-semibold" style="color: var(--accent);">doc-md</span>
     <div class="flex items-center gap-3">
+      {#if mobile}
+        <button
+          class="rounded px-2 py-0.5 text-xs hover:opacity-80"
+          style="color: var(--text-secondary); border: 1px solid var(--border);"
+          onclick={() => (filesOpen = !filesOpen)}
+          aria-pressed={filesOpen}
+        >
+          Files
+        </button>
+      {/if}
       <button
         class="rounded px-2 py-0.5 text-xs hover:opacity-80"
         style="color: var(--text-secondary); border: 1px solid var(--border);"
@@ -127,19 +153,26 @@
       >
         Search
       </button>
-      <span class="text-xs" style="color: var(--text-secondary);">
-        {vaultStore.vault?.name ?? "No vault open"}
-      </span>
+      <!-- Mobile has one fixed vault; its name only crowds the phone header -->
+      {#if !mobile}
+        <span class="text-xs" style="color: var(--text-secondary);">
+          {vaultStore.vault?.name ?? "No vault open"}
+        </span>
+      {/if}
     </div>
   </header>
 
   <div class="flex flex-1 overflow-hidden">
-    <FileExplorer />
+    {#if !mobile || filesOpen}
+      <FileExplorer />
+    {/if}
     <div class="flex flex-1 flex-col overflow-hidden">
       <TabBar />
       <EditorPane />
     </div>
-    <BacklinksPanel />
+    {#if !mobile}
+      <BacklinksPanel />
+    {/if}
   </div>
 </main>
 
@@ -147,7 +180,9 @@
 <CommandPalette open={paletteOpen} onclose={() => (paletteOpen = false)} onsearch={() => { paletteOpen = false; searchOpen = true; }} ongraph={() => { paletteOpen = false; graphOpen = true; }} onsettings={() => { paletteOpen = false; settingsOpen = true; }} />
 <SettingsPanel open={settingsOpen} onclose={() => (settingsOpen = false)} />
 <DialogHost />
-<ZoomIndicator />
+{#if !mobile}
+  <ZoomIndicator />
+{/if}
 
 {#if graphOpen}
   <GraphView onclose={() => (graphOpen = false)} />

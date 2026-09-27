@@ -7,6 +7,7 @@
   import { popOutSticky, toggleAllStickies } from "../services/stickyWindows";
   import { triggerCapture } from "../services/screenshot";
   import { dialogStore } from "../stores/dialogs.svelte";
+  import { isMobile } from "../services/platform";
 
   let {
     open = false,
@@ -32,27 +33,31 @@
     label: string;
     shortcut?: string;
     action: () => void;
+    /** Needs desktop windowing (extra windows, global hotkey, audio capture) */
+    desktopOnly?: true;
   }
 
-  const commands: Command[] = [
+  const allCommands: Command[] = [
     { label: "Open file...", action: () => { mode = "files"; query = ""; selectedIndex = 0; } },
     { label: "New note", action: async () => { onclose(); const name = await dialogStore.prompt("Note name:", "My note"); if (name) vaultStore.createNote(name); } },
     { label: "New from template...", action: () => loadTemplates() },
     { label: "New kanban board", action: async () => { onclose(); const name = await dialogStore.prompt("Board name:", "Project board"); if (name) vaultStore.createNote(name, KANBAN_TEMPLATE); } },
-    { label: "New transcription note", action: async () => { onclose(); const name = await dialogStore.prompt("Note name:", "Meeting notes"); if (name) vaultStore.createNote(name, TRANSCRIPTION_TEMPLATE); } },
-    { label: "Transcribe in this note", action: () => { onclose(); const path = vaultStore.activeFilePath; const file = vaultStore.activeFile; if (path && file) { vaultStore.updateContent(path, enableTranscription(file.content)); vaultStore.saveFile(path); } } },
+    { label: "New transcription note", action: async () => { onclose(); const name = await dialogStore.prompt("Note name:", "Meeting notes"); if (name) vaultStore.createNote(name, TRANSCRIPTION_TEMPLATE); }, desktopOnly: true },
+    { label: "Transcribe in this note", action: () => { onclose(); const path = vaultStore.activeFilePath; const file = vaultStore.activeFile; if (path && file) { vaultStore.updateContent(path, enableTranscription(file.content)); vaultStore.saveFile(path); } }, desktopOnly: true },
     { label: "Daily note", shortcut: "Ctrl+D", action: () => { onclose(); vaultStore.openDailyNote(); } },
-    { label: "Capture screenshot", shortcut: "Ctrl+Shift+S", action: () => { onclose(); triggerCapture(); } },
+    { label: "Capture screenshot", shortcut: "Ctrl+Shift+S", action: () => { onclose(); triggerCapture(); }, desktopOnly: true },
     { label: "Search notes", shortcut: "Ctrl+Shift+F", action: () => onsearch() },
     { label: "View: markdown source", action: () => { onclose(); settingsStore.update({ viewMode: "source" }); } },
     { label: "View: split (source + preview)", action: () => { onclose(); settingsStore.update({ viewMode: "split" }); } },
     { label: "View: preview edit (formatted)", shortcut: "Ctrl+Shift+E", action: () => { onclose(); settingsStore.update({ viewMode: "preview" }); } },
     { label: "Graph view", shortcut: "Ctrl+Shift+G", action: () => ongraph() },
-    { label: "Pop out as sticky note", action: () => { onclose(); if (vaultStore.activeFilePath) popOutSticky(vaultStore.activeFilePath); } },
-    { label: "Toggle sticky notes", action: () => { onclose(); toggleAllStickies(); } },
+    { label: "Pop out as sticky note", action: () => { onclose(); if (vaultStore.activeFilePath) popOutSticky(vaultStore.activeFilePath); }, desktopOnly: true },
+    { label: "Toggle sticky notes", action: () => { onclose(); toggleAllStickies(); }, desktopOnly: true },
     { label: "Switch theme...", action: () => { mode = "themes"; query = ""; selectedIndex = 0; } },
     { label: "Settings", shortcut: "Ctrl+,", action: () => onsettings() },
   ];
+  const mobile = isMobile();
+  const commands = allCommands.filter((c) => !(mobile && c.desktopOnly));
 
   async function loadTemplates() {
     templates = await vaultStore.getTemplates();

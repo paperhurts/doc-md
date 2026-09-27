@@ -8,6 +8,10 @@
     type ModelInfo,
   } from "../services/transcription";
   import { isTauri } from "../services/env";
+  import { isMobile } from "../services/platform";
+
+  // Zoom, screenshot capture and transcription are desktop-only features
+  const desktop = !isMobile();
 
   let { open = false, onclose }: { open: boolean; onclose: () => void } = $props();
 
@@ -19,7 +23,7 @@
   // Refresh hotkey state each time the panel opens; surface any startup
   // registration failure (e.g. another app owns the combo)
   $effect(() => {
-    if (open) {
+    if (open && desktop) {
       hotkeyInput = settingsStore.settings.captureHotkey;
       hotkeyError = null;
       hotkeySaved = false;
@@ -106,27 +110,29 @@
           </div>
         </section>
 
-        <!-- Display -->
-        <section>
-          <h3 class="mb-3 text-xs font-semibold uppercase tracking-wider" style="color: var(--text-secondary);">Display</h3>
-          <div class="space-y-3">
-            <div class="flex items-center justify-between">
-              <label class="text-sm" style="color: var(--text-primary);">UI zoom (Ctrl+Scroll)</label>
-              <div class="flex items-center gap-2">
-                <input
-                  type="range"
-                  min="50"
-                  max="200"
-                  step="10"
-                  value={Math.round(settingsStore.settings.uiZoom * 100)}
-                  oninput={(e) => settingsStore.update({ uiZoom: Number(e.currentTarget.value) / 100 })}
-                  class="w-24"
-                />
-                <span class="w-10 text-right text-xs" style="color: var(--text-secondary);">{Math.round(settingsStore.settings.uiZoom * 100)}%</span>
+        {#if desktop}
+          <!-- Display -->
+          <section>
+            <h3 class="mb-3 text-xs font-semibold uppercase tracking-wider" style="color: var(--text-secondary);">Display</h3>
+            <div class="space-y-3">
+              <div class="flex items-center justify-between">
+                <label class="text-sm" style="color: var(--text-primary);">UI zoom (Ctrl+Scroll)</label>
+                <div class="flex items-center gap-2">
+                  <input
+                    type="range"
+                    min="50"
+                    max="200"
+                    step="10"
+                    value={Math.round(settingsStore.settings.uiZoom * 100)}
+                    oninput={(e) => settingsStore.update({ uiZoom: Number(e.currentTarget.value) / 100 })}
+                    class="w-24"
+                  />
+                  <span class="w-10 text-right text-xs" style="color: var(--text-secondary);">{Math.round(settingsStore.settings.uiZoom * 100)}%</span>
+                </div>
               </div>
             </div>
-          </div>
-        </section>
+          </section>
+        {/if}
 
         <!-- Editor -->
         <section>
@@ -275,73 +281,77 @@
           </div>
         </section>
 
-        <!-- Screenshot -->
-        <section>
-          <h3 class="mb-3 text-xs font-semibold uppercase tracking-wider" style="color: var(--text-secondary);">Screenshot</h3>
-          <div class="space-y-2">
-            <div class="flex items-center justify-between">
-              <label class="text-sm" style="color: var(--text-primary);">Capture hotkey (global)</label>
-              <div class="flex items-center gap-2">
-                <input
-                  type="text"
-                  bind:value={hotkeyInput}
-                  placeholder="Ctrl+Shift+S"
-                  class="rounded px-2 py-1 text-xs outline-none w-28"
-                  style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border); border-radius: var(--radius); font-family: var(--font-mono);"
-                />
-                <button
-                  class="rounded px-3 py-1 text-xs"
-                  style="color: var(--text-primary); border: 1px solid var(--border); border-radius: var(--radius);"
-                  onclick={applyHotkey}
-                >
-                  Apply
-                </button>
-              </div>
-            </div>
-            {#if hotkeyError}
-              <p class="text-xs" style="color: var(--error, #e5534b);">
-                Hotkey unavailable: {hotkeyError}. Try another combination (e.g. Alt+Shift+S).
-              </p>
-            {:else if hotkeySaved}
-              <p class="text-xs" style="color: var(--accent);">Hotkey updated.</p>
-            {:else}
-              <p class="text-xs" style="color: var(--text-secondary);">
-                Works system-wide, even with doc-md in the tray. Windows reserves Win+Shift+S.
-              </p>
-            {/if}
-          </div>
-        </section>
-
-        <!-- Transcription -->
-        <section>
-          <h3 class="mb-3 text-xs font-semibold uppercase tracking-wider" style="color: var(--text-secondary);">Transcription</h3>
-          <div class="space-y-2">
-            <div class="flex items-center justify-between">
-              <label class="text-sm" style="color: var(--text-primary);">Whisper model</label>
-              <div class="flex items-center gap-2">
-                {#each TRANSCRIPTION_MODELS as model (model.id)}
+        {#if desktop}
+          <!-- Screenshot -->
+          <section>
+            <h3 class="mb-3 text-xs font-semibold uppercase tracking-wider" style="color: var(--text-secondary);">Screenshot</h3>
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <label class="text-sm" style="color: var(--text-primary);">Capture hotkey (global)</label>
+                <div class="flex items-center gap-2">
+                  <input
+                    type="text"
+                    bind:value={hotkeyInput}
+                    placeholder="Ctrl+Shift+S"
+                    class="rounded px-2 py-1 text-xs outline-none w-28"
+                    style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border); border-radius: var(--radius); font-family: var(--font-mono);"
+                  />
                   <button
                     class="rounded px-3 py-1 text-xs"
-                    style="
-                      background-color: {settingsStore.settings.transcriptionModel === model.id ? 'var(--accent-subtle)' : 'var(--bg-surface)'};
-                      color: {settingsStore.settings.transcriptionModel === model.id ? 'var(--accent)' : 'var(--text-primary)'};
-                      border: 1px solid {settingsStore.settings.transcriptionModel === model.id ? 'var(--accent)' : 'var(--border)'};
-                      border-radius: var(--radius);
-                    "
-                    title="{model.label} — {model.sizeMb} MB{isDownloaded(model.id) ? ', downloaded' : ''}"
-                    onclick={() => settingsStore.update({ transcriptionModel: model.id })}
+                    style="color: var(--text-primary); border: 1px solid var(--border); border-radius: var(--radius);"
+                    onclick={applyHotkey}
                   >
-                    {model.id}{isDownloaded(model.id) ? " ✓" : ""}
+                    Apply
                   </button>
-                {/each}
+                </div>
               </div>
+              {#if hotkeyError}
+                <p class="text-xs" style="color: var(--error, #e5534b);">
+                  Hotkey unavailable: {hotkeyError}. Try another combination (e.g. Alt+Shift+S).
+                </p>
+              {:else if hotkeySaved}
+                <p class="text-xs" style="color: var(--accent);">Hotkey updated.</p>
+              {:else}
+                <p class="text-xs" style="color: var(--text-secondary);">
+                  Works system-wide, even with doc-md in the tray. Windows reserves Win+Shift+S.
+                </p>
+              {/if}
             </div>
-            <p class="text-xs" style="color: var(--text-secondary);">
-              Runs locally — audio never leaves this machine. Models download on first use
-              from a transcription note (tiny 75 MB / base 142 MB / small 466 MB).
-            </p>
-          </div>
-        </section>
+          </section>
+        {/if}
+
+        {#if desktop}
+          <!-- Transcription -->
+          <section>
+            <h3 class="mb-3 text-xs font-semibold uppercase tracking-wider" style="color: var(--text-secondary);">Transcription</h3>
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <label class="text-sm" style="color: var(--text-primary);">Whisper model</label>
+                <div class="flex items-center gap-2">
+                  {#each TRANSCRIPTION_MODELS as model (model.id)}
+                    <button
+                      class="rounded px-3 py-1 text-xs"
+                      style="
+                        background-color: {settingsStore.settings.transcriptionModel === model.id ? 'var(--accent-subtle)' : 'var(--bg-surface)'};
+                        color: {settingsStore.settings.transcriptionModel === model.id ? 'var(--accent)' : 'var(--text-primary)'};
+                        border: 1px solid {settingsStore.settings.transcriptionModel === model.id ? 'var(--accent)' : 'var(--border)'};
+                        border-radius: var(--radius);
+                      "
+                      title="{model.label} — {model.sizeMb} MB{isDownloaded(model.id) ? ', downloaded' : ''}"
+                      onclick={() => settingsStore.update({ transcriptionModel: model.id })}
+                    >
+                      {model.id}{isDownloaded(model.id) ? " ✓" : ""}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+              <p class="text-xs" style="color: var(--text-secondary);">
+                Runs locally — audio never leaves this machine. Models download on first use
+                from a transcription note (tiny 75 MB / base 142 MB / small 466 MB).
+              </p>
+            </div>
+          </section>
+        {/if}
 
         <!-- Keyboard Shortcuts -->
         <section>
