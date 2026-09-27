@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 use tokio::sync::Mutex;
 
@@ -48,6 +48,54 @@ pub struct VaultConfig {
     pub name: String,
 }
 
+/// Folder, inside the app's Documents directory, that holds the phone vault.
+/// With UIFileSharingEnabled it shows up as Files → On My iPhone → doc-md.
+#[cfg_attr(desktop, allow(dead_code))]
+const MOBILE_VAULT_DIR: &str = "doc-md";
+
+/// Display name for a vault folder: its last path component.
+fn vault_name(dir: &Path) -> String {
+    dir.file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "Vault".to_string())
+}
+
+/// Create `dir` if it doesn't exist and describe it as a vault.
+/// The path is canonicalized so it matches what list_files returns: iOS
+/// hands out `/var/mobile/...` paths while the real location is
+/// `/private/var/mobile/...`, and the frontend strips the vault path as a
+/// prefix from every tree entry.
+#[cfg_attr(desktop, allow(dead_code))]
+fn ensure_vault_dir(dir: &Path) -> Result<VaultConfig, String> {
+    fs::create_dir_all(dir).map_err(|e| format!("Vault dir error: {}", e))?;
+    let canon = fs::canonicalize(dir).map_err(|e| format!("Vault dir resolve error: {}", e))?;
+    Ok(VaultConfig {
+        path: canon.to_string_lossy().to_string(),
+        name: vault_name(&canon),
+    })
+}
+
+/// The phone vault: always `<app Documents>/doc-md`, recomputed on every
+/// launch rather than read from vault-config.json. iOS moves the app's
+/// container (a new UUID in the absolute path) when the app is updated, so a
+/// stored absolute path would point at nothing after the first TestFlight
+/// update. There is no folder picker on mobile.
+#[cfg(mobile)]
+fn mobile_vault(app: &AppHandle) -> Option<VaultConfig> {
+    let result = app
+        .path()
+        .document_dir()
+        .map_err(|e| format!("Documents dir error: {}", e))
+        .and_then(|docs| ensure_vault_dir(&docs.join(MOBILE_VAULT_DIR)));
+    match result {
+        Ok(config) => Some(config),
+        Err(e) => {
+            eprintln!("[vault] mobile vault unavailable: {}", e);
+            None
+        }
+    }
+}
+
 pub struct VaultState {
     pub current: Mutex<Option<VaultConfig>>,
     config_path: PathBuf,
@@ -61,6 +109,10 @@ impl VaultState {
             .unwrap_or_else(|_| PathBuf::from("."))
             .join("vault-config.json");
 
+        #[cfg(mobile)]
+        let current = mobile_vault(app);
+
+        #[cfg(desktop)]
         let current = if config_path.exists() {
             fs::read_to_string(&config_path)
                 .ok()
@@ -132,14 +184,9 @@ pub async fn set_current_vault(
         return Err(format!("Not a directory: {}", path));
     }
 
-    let name = p
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "Vault".to_string());
-
     let config = VaultConfig {
         path: path.clone(),
-        name,
+        name: vault_name(&p),
     };
 
     state.set_vault(config.clone()).await?;
@@ -149,7 +196,7 @@ pub async fn set_current_vault(
 
 #[cfg(test)]
 mod tests {
-    use super::canonicalize_or_parent;
+    use super::{canonicalize_or_parent, ensure_vault_dir, MOBILE_VAULT_DIR};
     use std::fs;
 
     fn unique_temp_dir(tag: &str) -> std::path::PathBuf {
@@ -179,6 +226,33 @@ mod tests {
         let resolved = canonicalize_or_parent(&file.to_string_lossy()).unwrap();
         assert_eq!(resolved, fs::canonicalize(&file).unwrap());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ensure_vault_dir_creates_missing_vault() {
+        // First launch on the phone: Documents exists, doc-md/ does not
+        let docs = unique_temp_dir("mobilevault");
+        let dir = docs.join(MOBILE_VAULT_DIR);
+        let config = ensure_vault_dir(&dir).unwrap();
+        assert!(dir.is_dir());
+        assert_eq!(config.name, "doc-md");
+        // Canonical, so it matches the paths list_files hands back
+        // (temp dirs on macOS live under the /var -> /private/var symlink)
+        assert_eq!(config.path, fs::canonicalize(&dir).unwrap().to_string_lossy());
+        let _ = fs::remove_dir_all(&docs);
+    }
+
+    #[test]
+    fn ensure_vault_dir_keeps_existing_notes() {
+        // Every later launch: same folder, contents untouched
+        let docs = unique_temp_dir("mobilevault-again");
+        let dir = docs.join(MOBILE_VAULT_DIR);
+        ensure_vault_dir(&dir).unwrap();
+        fs::write(dir.join("note.md"), "keep me").unwrap();
+        let again = ensure_vault_dir(&dir).unwrap();
+        assert_eq!(again.name, "doc-md");
+        assert_eq!(fs::read_to_string(dir.join("note.md")).unwrap(), "keep me");
+        let _ = fs::remove_dir_all(&docs);
     }
 
     #[test]

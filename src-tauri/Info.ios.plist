@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Merged by the Tauri CLI into the generated iOS Info.plist (gen/apple).
+  - UIFileSharingEnabled + LSSupportsOpeningDocumentsInPlace: the vault
+    (<app Documents>/doc-md) shows up in Files > On My iPhone > doc-md.
+  - NSCameraUsageDescription: required before the photo button (M5, #75)
+    can open the camera; iOS kills the app without it.
+  - ITSAppUsesNonExemptEncryption=false: only OS-provided HTTPS, so
+    TestFlight skips the export-compliance question on every upload.
+-->
+<plist version="1.0">
+<dict>
+  <key>UIFileSharingEnabled</key>
+  <true/>
+  <key>LSSupportsOpeningDocumentsInPlace</key>
+  <true/>
+  <key>NSCameraUsageDescription</key>
+  <string>doc-md uses the camera to add photos to your notes.</string>
+  <key>ITSAppUsesNonExemptEncryption</key>
+  <false/>
+</dict>
+</plist>
