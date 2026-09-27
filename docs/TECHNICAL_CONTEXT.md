@@ -21,6 +21,13 @@ Vite dev server runs on port **5420** (configured in `vite.config.ts`). With `TA
 # PowerShell
 Get-NetTCPConnection -LocalPort 5420 | Select-Object -ExpandProperty OwningProcess | ForEach-Object { Stop-Process -Id $_ -Force }
 ```
+On the Mac (the iOS dev loop; the Windows port registry doesn't exist there), check before starting a dev server:
+```bash
+lsof -i :5420 -i :5422   # no output = free
+```
+
+### iOS
+All `tauri ios` commands need macOS with Xcode. The dev loop, the one-time `gen/apple` generation and the TestFlight pipeline are in RELEASING.md → iOS.
 
 ## Architecture Overview
 
@@ -34,6 +41,13 @@ The Python sidecar was eliminated in PR #18 because:
 - Simpler architecture (no IPC protocol, no process management)
 - Faster startup (no sidecar boot time)
 - All Python logic was simple enough to port to TypeScript
+
+### Desktop vs mobile
+One codebase; desktop-only features are gated on both sides.
+- **Rust**: `cfg(desktop)` covers the tray (`lib.rs`), the `notify` vault watcher (`watcher.rs`), screenshot capture (`screenshot.rs`) and transcription (`transcription/`, also behind the `transcription` feature). Their crates sit in the desktop-target dependency block of `Cargo.toml`. On iOS/Android the same commands exist as stubs (watcher: no-ops; capture/transcription: return an error), so `generate_handler!` stays unconditional. CI's `ios-check` job runs `cargo check --target aarch64-apple-ios` on every PR.
+- **Phone vault**: always `<app Documents>/doc-md` (`VaultState::new`, `commands/vault.rs`), created on first launch and **recomputed every launch**, never read from `vault-config.json`. iOS moves the app container (new UUID in the absolute path) when the app updates, so a stored path would break. The path is canonicalized to match `list_files` output (`/var` → `/private/var`). `Info.ios.plist` makes the folder visible in Files → On My iPhone → doc-md.
+- **Frontend**: `src/lib/services/platform.ts` (`isIOS` / `isAndroid` / `isMobile`) detects the platform from the user agent, synchronously so the shell can be chosen before mount. `?mobile=1` forces the mobile path in a plain browser (mock mode). On mobile, `App.svelte` skips close-to-tray, stickies, screenshot and zoom init; `CommandPalette` hides commands marked `desktopOnly`; `SettingsPanel` hides the Display/Screenshot/Transcription sections; `FileExplorer` has no folder picker.
+- **M1 layout stopgap** (until the mobile shell, #73): on mobile the backlinks panel is hidden and the file tree is a "Files" toggle that closes when a note opens.
 
 ### Data flow
 ```

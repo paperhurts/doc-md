@@ -1,12 +1,12 @@
 # Project Status
 
-**Last updated**: 2026-09-27
+**Last updated**: 2026-09-27 (M1 Mac session)
 **Release**: v0.3.0 **PUBLISHED** 2026-08-12 (7 artifacts, all platforms, unsigned — #43 on hold). Took 3 tag attempts; release CI hardened: ubuntu-24.04 runner (libspa needs newer pipewire than 22.04; Linux artifacts need glibc ≥ 2.39), macOS 10.15 deployment target (whisper std::filesystem), Apple signing env gated on non-empty credentials (empty GitHub secret = empty env var = tauri-cli tries to sign). Windows attempt-1 failure was only a transient WiX download.
 
 ## Current State
 - **Ports (#80, 2026-09-27):** HMR websocket moved off Tauri's default 1421 to **5422**; `vite preview` pinned to **4420** (strictPort). With dev on 5420, doc-md stays in its 5420 block of the machine port registry (`%APPDATA%\server-start\config.toml`).
 
-**Next up: Phase 13 (mobile, #71). M1 (#72) runs on Sid's Mac. See "Recent Work (2026-09-27)" below.**
+**Now: Phase 13 (mobile, #71), M1 (#72) in progress on Sid's Mac.** Phase A (code) is done on `issue-72-ios-foundation`, not pushed; it's waiting on Sid's handoff test (tasks/user.md). Next is Phase B (`tauri ios init` + iPhone) once Xcode is installed. See "Recent Work (2026-09-27, M1 Mac session)".
 
 Phases 1-9 complete; Phase 10 (Plugin System) not started. v0.2.0 shipped the July 2026 wave (user-tested 2026-07-18):
 - Preview-edit view mode (#36) — CM6 live preview, 3 view modes, Ctrl+Shift+E
@@ -31,7 +31,7 @@ Test infrastructure added (#35): Vitest (59 TS tests) + cargo tests (7), browser
 | 8. Command Palette | **COMPLETE** | — |
 | 9. Polish | **COMPLETE** | — |
 | 10. Plugin System | **NOT STARTED** | — |
-| 13. Mobile (iOS first) | **PLANNED** | M1–M6 MVP, see #71 + docs/MOBILE.md |
+| 13. Mobile (iOS first) | **IN PROGRESS** | M1 Phase A done (branch); M1 device + TestFlight, then M2–M6. See #71 + docs/MOBILE.md |
 
 ## What's been built
 - **File management**: Open vault, file tree with icons, create/rename/delete notes, FS watcher for live external changes
@@ -159,6 +159,34 @@ Sid wants doc-md on her iPhone to **retire Google Keep**. Planning only; no code
   - M1 Apple setup (App Store Connect app record for `com.paperhurts.docmd`, Admin API key, 4 GitHub secrets)
   - Mac toolchain (#72 checklist, including `brew install gh` + `gh auth login`)
   - Create the private repo `paperhurts/dm-notes` (needed by M3)
+
+## Recent Work (2026-09-27, M1 Mac session)
+First session on Sid's 2020 M1 MacBook Air, running as a local Claude Code session. Plan: `~/.claude/plans/vast-yawning-clover.md`, with three phases and two PRs.
+
+**Mac state:**
+- The disk was 97% full (17.7 GB free), so the Xcode install stalled. Sid approved removing the two Ollama gemma4 models (29 GB) and uninstalled World of Warcraft (104 GB). Now about 145 GB free.
+- Installed: Rust 1.98.1 via rustup, with `aarch64-apple-ios` + `-sim` targets.
+- Xcode was still installing at the handoff. Pending: CocoaPods, `sudo xcode-select`, license acceptance, Apple ID sign-in in Xcode.
+
+**Phase A: done on `issue-72-ios-foundation`** (4 commits, not pushed):
+- `package-lock.json` was out of sync with package.json (version 1.0.0, missing `@emnapi` optional deps), so `npm ci` failed. CI never noticed because it uses `npm install`. Fixed.
+- **Rust:**
+  - Tray and the notify watcher are `cfg(desktop)`, and the watcher has mobile no-op stubs.
+  - The phone vault `<app Documents>/doc-md` is recomputed every launch, because iOS moves the app container on updates. It's canonicalized to match `list_files` (`/var` → `/private/var`).
+- **Config:** `tauri.ios.conf.json` (`com.paperhurts.docmd`, iOS 15+) and `Info.ios.plist` (Files app access, camera string, no export-compliance prompt).
+- **Frontend:**
+  - `platform.ts` (`isIOS`/`isAndroid`/`isMobile`, with a `?mobile=1` override).
+  - On mobile: desktop init skipped, palette commands marked `desktopOnly`, and settings sections hidden.
+  - M1 layout stopgap: Files toggle, no backlinks.
+  - FileExplorer: an open-but-empty vault now shows "No notes yet" instead of "No vault open".
+- **CI:**
+  - `ci.yml` `ios-check`: `cargo check --target aarch64-apple-ios` on `macos-26`.
+  - `ios.yml`: TestFlight. Xcode pinned to 26.6, since App Store Connect has required Xcode 26 since 2026-04-28 and will require the iOS 27 SDK from April 2027. It fails fast if secrets or `gen/apple` are missing.
+- **Tests:** 149 vitest (17 new) and 22 cargo `--no-default-features` (2 new), all green. Browser check at `?mobile=1` done.
+- **Mock-testing gotcha:** the browser pane's phone viewport fakes an *Android* UA, which swallows automated Enter in CodeMirror. Use `?mobile=1` at a normal width instead (noted on #73).
+- **Not yet verified:** the iOS compile. There's no Xcode locally yet, and CI runs only after the push.
+
+**Next:** Sid's handoff test → push + PR 1 → Phase B on the Mac (`tauri ios init`, commit `gen/apple`, `tauri ios dev` on the iPhone) → PR 2 → Phase C (Apple setup, TestFlight).
 
 ## Open Issues
 - #21 — M3: Vault sync via private GitHub repo (GitHub API sync engine; design in docs/MOBILE.md)

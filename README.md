@@ -2,7 +2,7 @@
 
 A local-first markdown knowledge management app — an Obsidian alternative built with **Tauri 2** (Rust) and **Svelte 5**.
 
-Notes are stored as **plain markdown files** on disk. No proprietary formats, no cloud lock-in. Targets **Windows, macOS, iOS, and Android** from a single codebase.
+Notes are stored as **plain markdown files** on disk. No proprietary formats, no cloud lock-in. Targets **Windows, macOS, iOS, and Android** from a single codebase. The iPhone app is in progress (design: [docs/MOBILE.md](docs/MOBILE.md); build and dev loop: [RELEASING.md → iOS](RELEASING.md#ios-testflight)).
 
 **⬇️ [Download the latest release](https://paperhurts.github.io/doc-md/)** — installers for Windows, macOS, and Linux, with install instructions. (Or browse [raw releases](https://github.com/paperhurts/doc-md/releases).)
 
@@ -83,7 +83,7 @@ npm test
 cd src-tauri && cargo test --lib
 ```
 
-Running `npm run dev` and opening http://localhost:5420 in a plain browser starts the app in **mock mode**: an in-memory demo vault backs all file operations, so the full UI (including kanban, live preview, and image paste) works without Tauri. This mode powers the automated screenshot verification in `.verify/` (git-ignored).
+Running `npm run dev` and opening http://localhost:5420 in a plain browser starts the app in **mock mode**. Add `?mobile=1` (http://localhost:5420/?mobile=1) to get the phone build's behavior: desktop-only features hidden. In mock mode an in-memory demo vault backs all file operations, so the full UI (including kanban, live preview, and image paste) works without Tauri. This mode powers the automated screenshot verification in `.verify/` (git-ignored).
 
 ## Project Structure
 
@@ -98,9 +98,11 @@ doc-md/
 │       ├── stores/         # Svelte 5 rune-based state management
 │       └── types/          # TypeScript interfaces
 ├── src-tauri/              # Tauri/Rust backend
+│   ├── tauri.ios.conf.json # iOS overrides (bundle ID com.paperhurts.docmd)
+│   ├── Info.ios.plist      # Merged into the iOS Info.plist (Files app access, camera)
 │   └── src/
 │       ├── lib.rs          # App entry, plugin registration
-│       ├── watcher.rs      # File system watcher
+│       ├── watcher.rs      # File system watcher (desktop only)
 │       └── commands/       # Tauri command handlers (file I/O, vault)
 ├── PLAN.md                 # 10-phase implementation plan
 ├── PROJECT_STATUS.md       # Current project state
