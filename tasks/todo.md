@@ -22,5 +22,12 @@ Plan: ~/.claude/plans/vast-yawning-clover.md (three phases, two PRs).
 - [ ] Sid: `sudo xcodebuild -runFirstLaunch`; Apple ID in Xcode + Apple Development certificate (0 signing identities so far)
 - [x] Local iOS `cargo check` clean, after bumping swift-rs 1.0.7 → 1.0.9 (Xcode 27 swiftbuild fix, commit 61b7ada)
 
+**Phase B: first device run, 2026-12-09.** The app installs, then iOS 27 traps it at launch (no UIScene lifecycle; tao 0.34.8 predates scenes). Sid chose to **upgrade Tauri**:
+- [ ] tauri 2.10.3 → 2.13 (tao 0.38), tauri-build 2.8, dialog 2.9, global-shortcut 2.4; npm @tauri-apps/api 2.13 + plugin-dialog 2.9
+- [ ] Info.ios.plist: `UIApplicationSceneManifest` (scenes opt-in)
+- [ ] Verify: npm test/build, desktop cargo test, iOS cargo check, then `tauri ios dev` on HK-16 (vault folder created, app stays up)
+- [ ] Desktop regression on the Mac (handoff), Windows later
+- [ ] Docs: TECHNICAL_CONTEXT (scenes, Tauri ≥2.11), RELEASING dev loop (team env var), status
+
 **Phase B:** `tauri ios init` (after signing identity exists), commit gen/apple, `tauri ios dev` on iPhone, device fixes → PR 2
 **Phase C:** Apple setup + secrets → ios.yml → TestFlight → #72 acceptance

@@ -10,7 +10,10 @@ default = ["transcription"]
 transcription = ["dep:whisper-rs", "dep:cpal", "dep:ureq"]
 
 [dependencies]
-tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
+# >= 2.11: iOS builds made with Xcode 27 must adopt the UIScene lifecycle,
+# which arrived with tao 0.35 (tauri 2.11). Older versions are killed by
+# iOS at launch. See Info.ios.plist (UIApplicationSceneManifest).
+tauri = { version = "2.13", features = ["protocol-asset", "tray-icon"] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

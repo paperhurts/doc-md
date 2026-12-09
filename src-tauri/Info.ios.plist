@@ -8,6 +8,11 @@
     can open the camera; iOS kills the app without it.
   - ITSAppUsesNonExemptEncryption=false: only OS-provided HTTPS, so
     TestFlight skips the export-compliance question on every upload.
+  - UIApplicationSceneManifest: opts in to the UIScene lifecycle, which
+    apps built with the iOS 27 SDK (Xcode 27) must adopt or iOS kills them
+    at launch. tao (tauri >= 2.11) supplies the scene configuration and
+    delegate itself, so UISceneConfigurations stays empty. One window on a
+    phone, so no multiple scenes.
 -->
 <plist version="1.0">
 <dict>
@@ -19,5 +24,12 @@
   <string>doc-md uses the camera to add photos to your notes.</string>
   <key>ITSAppUsesNonExemptEncryption</key>
   <false/>
+  <key>UIApplicationSceneManifest</key>
+  <dict>
+    <key>UIApplicationSupportsMultipleScenes</key>
+    <false/>
+    <key>UISceneConfigurations</key>
+    <dict/>
+  </dict>
 </dict>
 </plist>
