@@ -3,7 +3,7 @@
 <!--
   Merged by the Tauri CLI into the generated iOS Info.plist (gen/apple).
   - UIFileSharingEnabled + LSSupportsOpeningDocumentsInPlace: the vault
-    (<app Documents>/doc-md) shows up in Files > On My iPhone > doc-md.
+    (the app's Documents folder) shows up in Files > On My iPhone > doc-md.
   - NSCameraUsageDescription: required before the photo button (M5, #75)
     can open the camera; iOS kills the app without it.
   - ITSAppUsesNonExemptEncryption=false: only OS-provided HTTPS, so

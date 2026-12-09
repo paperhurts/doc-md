@@ -12,6 +12,7 @@
   import TranscriptionBar from "./TranscriptionBar.svelte";
   import { popOutSticky } from "../services/stickyWindows";
   import { isTauri } from "../services/env";
+  import { isMobile } from "../services/platform";
   import { editorBridge } from "../stores/editorBridge.svelte";
 
   const file = $derived(vaultStore.activeFile);
@@ -109,7 +110,8 @@
       class="flex items-center justify-end gap-2 px-3 py-1"
       style="background-color: var(--bg-secondary); border-bottom: 1px solid var(--border);"
     >
-      {#if isTauri()}
+      <!-- Sticky notes are desktop windows; there's nothing to pop out on a phone -->
+      {#if isTauri() && !isMobile()}
         <button
           class="mr-auto rounded px-2 py-0.5 text-xs"
           style="color: var(--text-secondary);"

@@ -48,10 +48,12 @@ pub struct VaultConfig {
     pub name: String,
 }
 
-/// Folder, inside the app's Documents directory, that holds the phone vault.
-/// With UIFileSharingEnabled it shows up as Files → On My iPhone → doc-md.
+/// Display name of the phone vault. The vault is the app's Documents folder
+/// itself, which the Files app already shows under the app's name
+/// (On My iPhone → doc-md, via UIFileSharingEnabled), so the folder's own
+/// name ("Documents") is never what the user sees.
 #[cfg_attr(desktop, allow(dead_code))]
-const MOBILE_VAULT_DIR: &str = "doc-md";
+const MOBILE_VAULT_NAME: &str = "doc-md";
 
 /// Display name for a vault folder: its last path component.
 fn vault_name(dir: &Path) -> String {
@@ -60,22 +62,22 @@ fn vault_name(dir: &Path) -> String {
         .unwrap_or_else(|| "Vault".to_string())
 }
 
-/// Create `dir` if it doesn't exist and describe it as a vault.
+/// Create `dir` if it doesn't exist and describe it as a vault called `name`.
 /// The path is canonicalized so it matches what list_files returns: iOS
 /// hands out `/var/mobile/...` paths while the real location is
 /// `/private/var/mobile/...`, and the frontend strips the vault path as a
 /// prefix from every tree entry.
 #[cfg_attr(desktop, allow(dead_code))]
-fn ensure_vault_dir(dir: &Path) -> Result<VaultConfig, String> {
+fn ensure_vault_dir(dir: &Path, name: &str) -> Result<VaultConfig, String> {
     fs::create_dir_all(dir).map_err(|e| format!("Vault dir error: {}", e))?;
     let canon = fs::canonicalize(dir).map_err(|e| format!("Vault dir resolve error: {}", e))?;
     Ok(VaultConfig {
         path: canon.to_string_lossy().to_string(),
-        name: vault_name(&canon),
+        name: name.to_string(),
     })
 }
 
-/// The phone vault: always `<app Documents>/doc-md`, recomputed on every
+/// The phone vault: always the app's Documents folder, recomputed on every
 /// launch rather than read from vault-config.json. iOS moves the app's
 /// container (a new UUID in the absolute path) when the app is updated, so a
 /// stored absolute path would point at nothing after the first TestFlight
@@ -86,7 +88,7 @@ fn mobile_vault(app: &AppHandle) -> Option<VaultConfig> {
         .path()
         .document_dir()
         .map_err(|e| format!("Documents dir error: {}", e))
-        .and_then(|docs| ensure_vault_dir(&docs.join(MOBILE_VAULT_DIR)));
+        .and_then(|docs| ensure_vault_dir(&docs, MOBILE_VAULT_NAME));
     match result {
         Ok(config) => Some(config),
         Err(e) => {
@@ -196,7 +198,7 @@ pub async fn set_current_vault(
 
 #[cfg(test)]
 mod tests {
-    use super::{canonicalize_or_parent, ensure_vault_dir, MOBILE_VAULT_DIR};
+    use super::{canonicalize_or_parent, ensure_vault_dir, MOBILE_VAULT_NAME};
     use std::fs;
 
     fn unique_temp_dir(tag: &str) -> std::path::PathBuf {
@@ -230,29 +232,30 @@ mod tests {
 
     #[test]
     fn ensure_vault_dir_creates_missing_vault() {
-        // First launch on the phone: Documents exists, doc-md/ does not
-        let docs = unique_temp_dir("mobilevault");
-        let dir = docs.join(MOBILE_VAULT_DIR);
-        let config = ensure_vault_dir(&dir).unwrap();
+        // iOS creates Documents with the container, but never assume it
+        let container = unique_temp_dir("mobilevault");
+        let dir = container.join("Documents");
+        let config = ensure_vault_dir(&dir, MOBILE_VAULT_NAME).unwrap();
         assert!(dir.is_dir());
+        // The given name, not the folder's own ("Documents")
         assert_eq!(config.name, "doc-md");
         // Canonical, so it matches the paths list_files hands back
         // (temp dirs on macOS live under the /var -> /private/var symlink)
         assert_eq!(config.path, fs::canonicalize(&dir).unwrap().to_string_lossy());
-        let _ = fs::remove_dir_all(&docs);
+        let _ = fs::remove_dir_all(&container);
     }
 
     #[test]
     fn ensure_vault_dir_keeps_existing_notes() {
         // Every later launch: same folder, contents untouched
-        let docs = unique_temp_dir("mobilevault-again");
-        let dir = docs.join(MOBILE_VAULT_DIR);
-        ensure_vault_dir(&dir).unwrap();
+        let container = unique_temp_dir("mobilevault-again");
+        let dir = container.join("Documents");
+        ensure_vault_dir(&dir, MOBILE_VAULT_NAME).unwrap();
         fs::write(dir.join("note.md"), "keep me").unwrap();
-        let again = ensure_vault_dir(&dir).unwrap();
+        let again = ensure_vault_dir(&dir, MOBILE_VAULT_NAME).unwrap();
         assert_eq!(again.name, "doc-md");
         assert_eq!(fs::read_to_string(dir.join("note.md")).unwrap(), "keep me");
-        let _ = fs::remove_dir_all(&docs);
+        let _ = fs::remove_dir_all(&container);
     }
 
     #[test]

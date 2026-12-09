@@ -7,7 +7,7 @@
   import { dialogStore } from "../stores/dialogs.svelte";
   import { isMobile } from "../services/platform";
 
-  // Mobile has one fixed vault (<app Documents>/doc-md) and no folder picker
+  // Mobile has one fixed vault (the app's Documents folder) and no folder picker
   const canPickVault = !isMobile();
 
   async function openVault() {

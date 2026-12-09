@@ -30,7 +30,7 @@ Status: **in progress.** M1 (#72) code is on branch `issue-72-ios-foundation`: g
 │      livepreview editor, themes        │        │                         │
 │ sync core (TS, 3-way diff)             │        │ sync core (same TS)     │
 │ Rust: file I/O, Keychain, GitHub HTTP  │        │ Rust: same commands     │
-│ Vault: app Documents/doc-md            │        │ Vault: any folder       │
+│ Vault: the app's Documents folder      │        │ Vault: any folder       │
 └──────────────────┬─────────────────────┘        └───────────┬─────────────┘
                    │  GitHub REST (Git Data API)              │
                    └──────────► private notes repo ◄──────────┘
@@ -38,7 +38,7 @@ Status: **in progress.** M1 (#72) code is on branch `issue-72-ios-foundation`: g
 
 - **One frontend, two shells.** `src/main.ts` already routes by query param (sticky, capture). It gains a branch: iOS/Android (or `?mobile=1` in a plain browser) mounts `MobileApp.svelte`. All stores and services stay shared. Desktop-only init (`initCloseToTray`, `initStickies`, `initScreenshots`, zoom) is skipped on mobile.
 - **Rust gating.** Tray, global shortcut, screenshot, transcription, and the `notify` watcher are `cfg(desktop)`. On mobile nothing else writes to the app sandbox except sync, so the file tree refreshes on app foreground and after each sync instead of from a watcher. (M1 makes the watcher commands no-ops; the foreground/after-sync refresh arrives with M2/M3, see #73.)
-- **Vault on the phone** lives at `<app Documents>/doc-md`, created on first launch with no folder picker. With `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace` set, the notes show up in the Files app (On My iPhone › doc-md) as plain markdown files.
+- **Vault on the phone** is the app's Documents folder itself, with no folder picker. (It was `Documents/doc-md` until 2026-12-09, which Files showed as doc-md › doc-md; Sid chose to flatten it.) With `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace` set, the notes show up in the Files app (On My iPhone › doc-md) as plain markdown files.
 - **Bundle identifier.** iOS uses `com.paperhurts.docmd` via `src-tauri/tauri.ios.conf.json`, which Tauri merges over `tauri.conf.json` as a JSON Merge Patch. Desktop keeps `com.docmd.app`, because changing it would move the desktop app's config and localStorage (vault path, themes, stickies). Apple App IDs are also permanent and global, and `com.docmd.*` isn't a namespace we own. **Decide this before the first TestFlight upload; it can't change afterwards.**
 - **iOS config surfaces** (Tauri 2): `bundle > iOS` (`developmentTeam`, `minimumSystemVersion` default 15.0, `bundleVersion`). `src-tauri/Info.ios.plist` is merged into the generated Info.plist automatically. Entitlements (App Group) have no config key, so they are edited in `gen/apple/doc-md_iOS/doc-md_iOS.entitlements`. That's the main reason `gen/apple` is committed.
 
