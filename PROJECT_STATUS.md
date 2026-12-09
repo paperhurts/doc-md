@@ -6,7 +6,7 @@
 ## Current State
 - **Ports (#80, 2026-09-27):** HMR websocket moved off Tauri's default 1421 to **5422**; `vite preview` pinned to **4420** (strictPort). With dev on 5420, doc-md stays in its 5420 block of the machine port registry (`%APPDATA%\server-start\config.toml`).
 
-**Now: Phase 13 (mobile, #71), M1 (#72) in progress on Sid's Mac.** Phase A (code) is done on `issue-72-ios-foundation`, not pushed; it's waiting on Sid's handoff test (tasks/user.md). Next is Phase B (`tauri ios init` + iPhone) once Xcode is installed. See "Recent Work (2026-09-27, M1 Mac session)".
+**Now: Phase 13 (mobile, #71), M1 (#72).** doc-md **runs on Sid's iPhone** (dev build, 2026-12-09). Branch `issue-72-ios-foundation`, not pushed. It waits on the desktop re-test after the Tauri 2.13 upgrade (tasks/user.md), then the push + PR, then Phase C (Apple setup → TestFlight). See "Recent Work (2026-12-09)".
 
 Phases 1-9 complete; Phase 10 (Plugin System) not started. v0.2.0 shipped the July 2026 wave (user-tested 2026-07-18):
 - Preview-edit view mode (#36) — CM6 live preview, 3 view modes, Ctrl+Shift+E
@@ -195,6 +195,24 @@ First session on Sid's 2020 M1 MacBook Air, running as a local Claude Code sessi
   - An Apple ID in Xcode plus an Apple Development certificate. There are 0 signing identities, so `tauri ios init` can't pick the team.
 
 **Next:** Sid's handoff test → push + PR 1 → Phase B on the Mac (`tauri ios init`, commit `gen/apple`, `tauri ios dev` on the iPhone) → PR 2 → Phase C (Apple setup, TestFlight).
+
+## Recent Work (2026-12-09, M1 on the iPhone)
+The Mac session resumed; Xcode 27.2 is installed. **doc-md now runs on Sid's iPhone 16 Pro Max (iOS 27).**
+- On the phone: the app launches and stays up; notes can be created and edited, survive a relaunch, and are visible in Files → On My iPhone → doc-md.
+- Hit and fixed along the way (details in RELEASING.md → "Mac toolchain notes", and on #72):
+  - **swift-rs 1.0.7 → 1.0.9.** Xcode 27's swiftbuild engine compiled Tauri's iOS Swift code against the macOS SDK.
+  - **Signing certificate.** The Apple Development cert showed "0 valid identities" until Apple's WWDR G3 intermediate was added to the keychain (with Sid's OK).
+  - **Tauri CLI 2.10.1 → 2.13.0** (dev tool and desktop bundler). The old CLI treated Xcode 27 simulators as phones and used the old project template. `gen/apple` was regenerated from the new template.
+  - **Tauri runtime 2.10.3 → 2.13.0** (tao 0.38, wry 0.58, plugins dialog 2.9 / global-shortcut 2.4, JS api 2.13). iOS 27 kills apps built with the iOS 27 SDK that don't use the UIScene lifecycle; tao added scenes in 0.35. `Info.ios.plist` opts in with `UIApplicationSceneManifest`. Sid chose the upgrade over installing Xcode 26. **This changes the desktop runtime, so it needs a desktop re-test.**
+  - **Team ID** `28673FZ285` is in `tauri.ios.conf.json` (Sid's call); the CI secret is now optional.
+  - **First device test (Sid's screenshots):**
+    - iOS focus-zoom → fixed via the viewport meta.
+    - Desktop "Stick" button showing on the phone → hidden.
+    - Files showed doc-md › doc-md → the vault is now the app's Documents folder itself (Sid's call).
+- **Not done yet:**
+  - The simulator needs the iOS 27.2 runtime (the Mac has 27.0).
+  - Phase C TestFlight (Apple setup + 3 secrets).
+  - Desktop re-test after the Tauri upgrade, and CI after the push.
 
 ## Open Issues
 - #21 — M3: Vault sync via private GitHub repo (GitHub API sync engine; design in docs/MOBILE.md)

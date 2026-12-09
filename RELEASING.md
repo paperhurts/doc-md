@@ -76,32 +76,80 @@ and uploads it to TestFlight. It runs on every `v*` tag and on demand:
    | `APPLE_API_ISSUER` | Issuer ID shown above the key list |
    | `APPLE_API_KEY_ID` | The key's ID |
    | `APPLE_API_KEY_P8` | The `.p8` file, base64-encoded: `base64 -i AuthKey_<ID>.p8 \| pbcopy` |
-   | `APPLE_DEVELOPMENT_TEAM` | Team ID (developer.apple.com → Membership) |
+
+   The development team (`28673FZ285`) is in `tauri.ios.conf.json`
+   (`bundle.iOS.developmentTeam`). Team IDs are public in every signed app.
+   An optional `APPLE_DEVELOPMENT_TEAM` secret overrides it.
 
 4. Add yourself as an internal TestFlight tester, and install the TestFlight
    app on the iPhone.
 
-The workflow checks for all four secrets and for a committed
+The workflow checks for those three secrets and for a committed
 `src-tauri/gen/apple` before building, and says which one is missing.
 
 ### The Xcode project (`src-tauri/gen/apple`)
-Generated once on the Mac with `npm run tauri ios init`, after
+Generated on the Mac with `npx tauri ios init --ci`, after
 `tauri.ios.conf.json` exists (init reads the bundle ID), then committed like
 any source. It's committed because some settings (App Group entitlements for
 the share extension, #76) only exist there. `tauri ios` commands only run on
 macOS.
 
-### Dev loop on the Mac
+To pick up a newer CLI's project template, move `gen/apple` aside (it's in
+git) and run init again; with the old project in place, init keeps the old
+template. Diff the result before committing. Each build also merges
+`Info.ios.plist` into `gen/apple/doc-md_iOS/Info.plist`; commit that.
+
+### Dev loop on the Mac (first run 2026-12-09, iPhone 16 Pro Max "HK-16")
 1. Check doc-md's dev ports are free: `lsof -i :5420 -i :5422` (no output
    means free). The Windows port registry doesn't exist on the Mac.
-2. `npm run tauri ios dev`, then pick the iPhone (cable or same Wi-Fi) or a
-   simulator. The phone loads the frontend from the Mac's Vite server on
-   **5420** with HMR on **5422**, so edits reload live on the phone.
-3. The first time, macOS asks whether node may accept incoming connections.
-   **Allow it**, or the phone can't reach those ports.
-4. Debug with Safari → Develop → *your iPhone* → doc-md (Web Inspector). The
-   iPhone needs Settings → Safari → Advanced → Web Inspector on, and
-   Settings → Privacy & Security → Developer Mode on.
+2. Plug in the iPhone, **unlocked, on the home screen**. Developer Mode must
+   be on (Settings → Privacy & Security). The phone and the Mac must be on
+   the same Wi-Fi.
+3. Run, with the phone's name and the Mac's Wi-Fi address
+   (`ipconfig getifaddr en0`):
+   ```bash
+   npx tauri ios dev "HK-16" --host 192.168.0.204
+   ```
+   The phone loads the frontend from the Mac's Vite server on **5420**, with
+   HMR on **5422**, so frontend edits reload live on the phone. Rust changes
+   need a rerun.
+4. **First launch:** iOS asks for **Local Network** access. Allow it, then
+   swipe doc-md away and reopen it, because iOS only applies the permission
+   at launch. If the macOS firewall is on, allow node's incoming connections.
+5. **If the phone locked during the build**, the install succeeds but the
+   launch is refused ("device was not, or could not be, unlocked") and the
+   dev server stops with it. Run the dev server on its own and open the app
+   by hand:
+   ```bash
+   TAURI_DEV_HOST=192.168.0.204 npm run dev
+   ```
+   With that server running, later rebuilds can reuse it:
+   `npx tauri ios dev "HK-16" --host 192.168.0.204 -c '{"build":{"beforeDevCommand":""}}'`.
+6. Debug with Safari → Develop → *your iPhone* → doc-md (Web Inspector).
+   This needs Settings → Apps → Safari → Advanced → Web Inspector on, on the
+   phone.
+7. Crash reports: `idevicecrashreport -k -f doc-md <dir>` (libimobiledevice,
+   installed by `tauri ios init`) copies the `.ips` files off the phone.
+
+### Mac toolchain notes (Xcode 27)
+- **Tauri ≥ 2.11 and the UIScene lifecycle are required.** iOS kills apps
+  built with the iOS 27 SDK that don't adopt scenes, so the app goes black
+  and quits at launch. tao gained scene support in 0.35 (tauri 2.11), and
+  `Info.ios.plist` opts in with `UIApplicationSceneManifest`. CI builds with
+  Xcode 26.6 aren't affected yet.
+- **Tauri CLI ≥ 2.12.** Older CLIs treat Xcode 27's booted simulators as
+  physical phones and use the pre-Xcode-27 project template.
+- **swift-rs ≥ 1.0.9.** 1.0.7 compiles Tauri's iOS Swift code against the
+  macOS SDK under Xcode 27's swiftbuild engine.
+- **Signing certificate:** after Xcode → Settings → Accounts → Manage
+  Certificates → Apple Development, `security find-identity -v -p
+  codesigning` must show 1 valid identity. "0 valid" with a certificate
+  present means Apple's WWDR G3 intermediate is missing from the keychain
+  (apple.com/certificateauthority, "Worldwide Developer Relations - G3").
+- **Simulator:** Tauri wants a simulator runtime matching the SDK version
+  (27.2). The Mac only has 27.0, so `tauri ios dev "<simulator>"` opens Xcode
+  instead. Install the matching runtime from Xcode → Settings → Components to
+  use the simulator. Not needed for the phone.
 
 ## Icons
 

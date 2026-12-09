@@ -23,11 +23,14 @@ Plan: ~/.claude/plans/vast-yawning-clover.md (three phases, two PRs).
 - [x] Local iOS `cargo check` clean, after bumping swift-rs 1.0.7 → 1.0.9 (Xcode 27 swiftbuild fix, commit 61b7ada)
 
 **Phase B: first device run, 2026-12-09.** The app installs, then iOS 27 traps it at launch (no UIScene lifecycle; tao 0.34.8 predates scenes). Sid chose to **upgrade Tauri**:
-- [ ] tauri 2.10.3 → 2.13 (tao 0.38), tauri-build 2.8, dialog 2.9, global-shortcut 2.4; npm @tauri-apps/api 2.13 + plugin-dialog 2.9
-- [ ] Info.ios.plist: `UIApplicationSceneManifest` (scenes opt-in)
-- [ ] Verify: npm test/build, desktop cargo test, iOS cargo check, then `tauri ios dev` on HK-16 (vault folder created, app stays up)
-- [ ] Desktop regression on the Mac (handoff), Windows later
-- [ ] Docs: TECHNICAL_CONTEXT (scenes, Tauri ≥2.11), RELEASING dev loop (team env var), status
+- [x] tauri 2.10.3 → 2.13 (tao 0.38), tauri-build 2.8, dialog 2.9, global-shortcut 2.4; npm @tauri-apps/api 2.13 + plugin-dialog 2.9
+- [x] Info.ios.plist: `UIApplicationSceneManifest` (scenes opt-in)
+- [x] Verify: npm test/build, desktop cargo test, iOS cargo check, `tauri ios dev` on HK-16 (app stays up, vault created, notes saved)
+- [x] Team ID in tauri.ios.conf.json (Sid OK'd); ios.yml team secret optional
+- [x] Device fixes: no focus zoom (viewport), Stick hidden, flat vault (Documents root). Sid confirmed all three on the phone
+- [x] Docs: RELEASING dev loop + Xcode 27 notes, TECHNICAL_CONTEXT, MOBILE, status
+- [ ] Desktop regression on the Mac (handoff, tasks/user.md); Windows when Sid is back on it
+- [ ] Push + PR (Phase A and B together: one PR instead of two, since the device work landed on the same branch)
 
 **Phase B:** `tauri ios init` (after signing identity exists), commit gen/apple, `tauri ios dev` on iPhone, device fixes → PR 2
 **Phase C:** Apple setup + secrets → ios.yml → TestFlight → #72 acceptance
