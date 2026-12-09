@@ -2,7 +2,8 @@
   "identifier": "com.paperhurts.docmd",
   "bundle": {
     "iOS": {
-      "minimumSystemVersion": "15.0"
+      "minimumSystemVersion": "15.0",
+      "developmentTeam": "28673FZ285"
     }
   }
 }
