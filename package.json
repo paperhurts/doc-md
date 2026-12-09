@@ -20,7 +20,7 @@
   "license": "ISC",
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.0.0",
-    "@tauri-apps/cli": "^2.10.1",
+    "@tauri-apps/cli": "^2.13.0",
     "@types/markdown-it": "^14.1.2",
     "jsdom": "^29.1.1",
     "svelte": "^5.55.1",
