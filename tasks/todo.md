@@ -17,8 +17,10 @@ Plan: ~/.claude/plans/vast-yawning-clover.md (three phases, two PRs).
 **Mac setup**
 - [x] Disk: was 97% full (Xcode blocked). Removed 2 Ollama models (Sid OK'd), Sid uninstalled WoW → 145 GB free
 - [x] Rust 1.98.1 + aarch64-apple-ios(-sim)
-- [ ] Xcode installing → Sid: xcode-select + license + Apple ID
-- [ ] brew install cocoapods
+- [x] Xcode 27.2 installed (iOS 27.2 SDK + simulator); xcode-select + license done (2026-12-09)
+- [x] brew install cocoapods xcodegen
+- [ ] Sid: `sudo xcodebuild -runFirstLaunch`; Apple ID in Xcode + Apple Development certificate (0 signing identities so far)
+- [x] Local iOS `cargo check` clean, after bumping swift-rs 1.0.7 → 1.0.9 (Xcode 27 swiftbuild fix, commit 61b7ada)
 
-**Phase B:** local `cargo check --target aarch64-apple-ios`, `tauri ios init`, commit gen/apple, `tauri ios dev` on iPhone, device fixes → PR 2
+**Phase B:** `tauri ios init` (after signing identity exists), commit gen/apple, `tauri ios dev` on iPhone, device fixes → PR 2
 **Phase C:** Apple setup + secrets → ios.yml → TestFlight → #72 acceptance

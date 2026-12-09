@@ -186,6 +186,14 @@ First session on Sid's 2020 M1 MacBook Air, running as a local Claude Code sessi
 - **Mock-testing gotcha:** the browser pane's phone viewport fakes an *Android* UA, which swallows automated Enter in CodeMirror. Use `?mobile=1` at a normal width instead (noted on #73).
 - **Not yet verified:** the iOS compile. There's no Xcode locally yet, and CI runs only after the push.
 
+**2026-12-09 (session resumed):**
+- Xcode 27.2 is installed, with xcode-select and the license done. CocoaPods and XcodeGen are installed.
+- The first local iOS compile failed: Xcode 27's SwiftPM swiftbuild engine broke swift-rs 1.0.7's cross-compile of Tauri's Swift package against the macOS SDK. Bumping swift-rs to **1.0.9** (lockfile only) fixed it, and `cargo check --target aarch64-apple-ios` is now clean. Details are on #72.
+- `ios.yml` keeps Xcode 26.6: the macos-26 image still defaults to it, and Apple still requires 26+.
+- **Blocked on Sid:**
+  - `sudo xcodebuild -runFirstLaunch`.
+  - An Apple ID in Xcode plus an Apple Development certificate. There are 0 signing identities, so `tauri ios init` can't pick the team.
+
 **Next:** Sid's handoff test → push + PR 1 → Phase B on the Mac (`tauri ios init`, commit `gen/apple`, `tauri ios dev` on the iPhone) → PR 2 → Phase C (Apple setup, TestFlight).
 
 ## Open Issues
