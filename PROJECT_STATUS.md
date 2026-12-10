@@ -238,7 +238,7 @@ The Mac session resumed; Xcode 27.2 is installed. **doc-md now runs on Sid's iPh
 - **Everyday iPhone builds:** Actions → iOS (TestFlight) → Run workflow on `main`, or a `v*` tag. Each build expires 90 days after upload, so rebuild every ~80 days. This first one expires Mar 9, 2027.
 
 ## Recent Work (2026-12-09, #91 undo across tabs)
-Branch `issue-91-undo-across-tabs`, cut from `main`, **not pushed** (Sid's handoff test first: `tasks/user.md`).
+Branch `issue-91-undo-across-tabs`, cut from `main`. **Sid's handoff test passed (2026-12-10)**, in the desktop app on the Mac; the branch is pushed and the PR is open (closes #91 when it merges).
 
 **The bug** (in v0.3.0 and earlier, desktop): open note A, open note B, press Ctrl+Z in B. B showed A's text and auto-save wrote it to B's file. `EditorPane` reused one CodeMirror view for every tab, so a tab switch was an ordinary change in the undo history.
 
@@ -257,7 +257,7 @@ Branch `issue-91-undo-across-tabs`, cut from `main`, **not pushed** (Sid's hando
 - By hand in browser mock mode (Chromium): the three repro steps; typing in one tab, switching away and back; Ctrl+D from the editor keeps typing in the daily note; the formatting toolbar on a remounted editor; MD / Split / Preview with unsaved edits; a kanban note's source view. No console errors.
 - The desktop dev app builds and starts from this worktree with the command in `tasks/user.md`.
 
-**Not verified:** the fix by hand inside the desktop app (WebKit), including the real file watcher. That is Sid's handoff test.
+**Desktop app (WebKit, real file watcher):** not tried by me; Sid ran the handoff steps in `tasks/user.md` and they passed.
 
 **Merging with `issue-73-mobile-shell`:** a trial merge auto-merges every code file (`Editor.svelte`, `EditorPane.svelte`) plus README and TECHNICAL_CONTEXT. The conflicts are in docs both branches edit in the same place: `CHANGELOG.md` (both add `## Unreleased` at the top: keep one heading and both sets of entries), `PROJECT_STATUS.md`, `tasks/user.md`, `tasks/todo.md`. That branch's `PROJECT_STATUS.md` still says #91 is unfixed; update it when the two meet.
 
@@ -267,7 +267,7 @@ Branch `issue-91-undo-across-tabs`, cut from `main`, **not pushed** (Sid's hando
 - Already fixed on `issue-73-mobile-shell`, still present on `main`: typing in tab B within the auto-save delay cancels tab A's pending save (one shared timer in `EditorPane`).
 
 ## Open Issues
-- #91 — **Bug:** Undo after switching tabs replaces the note with the previous tab's text. Fixed on `issue-91-undo-across-tabs`; open until Sid's test passes and the PR merges
+- #91 — **Bug:** Undo after switching tabs replaces the note with the previous tab's text. Fixed on `issue-91-undo-across-tabs`, user-tested 2026-12-10; closes when the PR merges
 - #95 — Keep each tab's undo history, cursor and scroll position when switching tabs (follow-up to #91; do after `issue-73-mobile-shell` merges)
 - #96 — **Bug:** Daily note uses the UTC date: in the evening Ctrl+D opens tomorrow's note
 - #97 — **Bug:** macOS: Ctrl+D in the editor deletes a character before opening the daily note

@@ -1,6 +1,6 @@
-# Test this: Undo after switching tabs (#91, 2026-12-09)
+# Undo after switching tabs (#91): tested, PR open (2026-12-10)
 
-Branch `issue-91-undo-across-tabs`, **not pushed**. When the checks below pass, tell me and I'll push and open the PR.
+You ran the checks below on 2026-12-10 and they passed. Branch `issue-91-undo-across-tabs` is pushed and its PR is open; merging it closes #91. Nothing more for you to do here except say when to merge. The steps are kept for the record.
 
 ## What was wrong
 In the desktop app (v0.3.0 and earlier): open one note, open a second note, press Cmd+Z in the second one. The second note turned into a copy of the first, and a second later auto-save wrote that into the second note's file. Redo brought it back, but only if you noticed in time.
