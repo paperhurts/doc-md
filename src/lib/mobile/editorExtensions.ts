@@ -51,9 +51,11 @@ const phoneTheme = Prec.highest(
     ".cm-line": {
       lineHeight: "1.6",
     },
-    // A highlighted "current line" reads as a selection on a touch screen
-    ".cm-activeLine": {
-      backgroundColor: "transparent",
+    // A highlighted "current line" reads as a selection on a touch screen.
+    // The extra ".cm-editor" and !important outrank themes that force a
+    // line colour of their own (Hot Dog Stand).
+    "&.cm-editor .cm-activeLine": {
+      backgroundColor: "transparent !important",
     },
     ".cm-scroller": {
       overscrollBehavior: "contain",
@@ -79,8 +81,8 @@ const phoneTheme = Prec.highest(
     ".cm-lp-checkbox:checked::after": {
       content: '""',
       position: "absolute",
-      left: "5px",
-      top: "1px",
+      left: "6px",
+      top: "2px",
       width: "5px",
       height: "10px",
       border: "solid var(--bg-primary)",
