@@ -159,6 +159,9 @@
 </script>
 
 {#if open}
+  <!-- Keys are handled HERE only. The text box must not bind handleKeydown as
+       well: its keys bubble up to this element, so a second binding handles
+       every key twice (arrows moved two rows, Enter ran two commands: #106). -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="fixed inset-0 z-50 flex items-start justify-center pt-20"
@@ -187,7 +190,6 @@
           <input
             bind:this={inputEl}
             bind:value={query}
-            onkeydown={handleKeydown}
             type="text"
             placeholder={mode === "files" ? "Search files..." : mode === "templates" ? "Choose template..." : mode === "themes" ? "Choose theme..." : "Type a command..."}
             class="w-full rounded px-3 py-2 text-sm outline-none"
