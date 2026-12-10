@@ -1,3 +1,5 @@
+import { isApple } from "../services/platform";
+
 const STORAGE_KEY = "doc-md-settings";
 
 /** How the editor pane presents a note. */
@@ -82,18 +84,29 @@ class SettingsStore {
 
 export const settingsStore = new SettingsStore();
 
-/** Keyboard shortcuts reference. */
-export const SHORTCUTS = [
-  { key: "Ctrl+K", action: "Command palette" },
-  { key: "Ctrl+Shift+E", action: "Cycle view mode (source / split / preview)" },
-  { key: "Ctrl+,", action: "Settings" },
-  { key: "Ctrl+S", action: "Save file" },
-  { key: "Ctrl+D", action: "Daily note" },
-  { key: "Ctrl+Shift+S", action: "Capture screenshot (works system-wide)" },
-  { key: "Ctrl+Shift+F", action: "Search notes" },
-  { key: "Ctrl+Shift+G", action: "Graph view" },
-  { key: "Ctrl+= / Ctrl+-", action: "Zoom UI in / out (also Ctrl+Scroll)" },
-  { key: "Ctrl+0", action: "Reset UI zoom to 100%" },
-  { key: "Ctrl+Click", action: "Navigate to wikilink" },
-  { key: "Escape", action: "Close modal / cancel" },
-];
+/**
+ * Keyboard shortcuts reference, labelled for the platform: ⌘ on Apple devices,
+ * Ctrl elsewhere. (On a Mac the app's own shortcuts answer to Ctrl as well;
+ * ⌘ is shown because it is the one that works for every row, ⌘Click included.)
+ */
+export function shortcutList(apple: boolean): { key: string; action: string }[] {
+  const mod = apple ? "⌘" : "Ctrl+";
+  return [
+    { key: `${mod}K`, action: "Command palette" },
+    { key: `${mod}Shift+E`, action: "Cycle view mode (source / split / preview)" },
+    { key: `${mod},`, action: "Settings" },
+    { key: `${mod}S`, action: "Save file" },
+    { key: `${mod}D`, action: "Daily note" },
+    // Registered system-wide with the Control key on every platform (DEFAULT_CAPTURE_SHORTCUT).
+    { key: "Ctrl+Shift+S", action: "Capture screenshot (works system-wide)" },
+    { key: `${mod}Shift+F`, action: "Search notes" },
+    { key: `${mod}Shift+G`, action: "Graph view" },
+    { key: `${mod}= / ${mod}-`, action: "Zoom UI in / out (also Ctrl+Scroll)" },
+    { key: `${mod}0`, action: "Reset UI zoom to 100%" },
+    { key: `${mod}Click`, action: "Navigate to wikilink" },
+    { key: "Escape", action: "Close modal / cancel" },
+  ];
+}
+
+/** The reference for the platform the app is running on (Settings → Keyboard Shortcuts). */
+export const SHORTCUTS = shortcutList(isApple());

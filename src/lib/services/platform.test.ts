@@ -1,5 +1,13 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { detectPlatform, isMobile, isIOS, isAndroid, type PlatformHints } from "./platform";
+import {
+  detectPlatform,
+  isMobile,
+  isIOS,
+  isAndroid,
+  isApple,
+  isApplePlatform,
+  type PlatformHints,
+} from "./platform";
 
 const UA = {
   iPhone:
@@ -64,5 +72,23 @@ describe("isMobile / isIOS / isAndroid (live globals)", () => {
     window.history.replaceState(null, "", "/?mobile=1");
     expect(isMobile()).toBe(true);
     expect(isIOS()).toBe(true);
+  });
+});
+
+describe("isApplePlatform (which shortcut key to show: ⌘ or Ctrl)", () => {
+  it("is true for the navigator.platform values of Macs, iPhones and iPads", () => {
+    expect(isApplePlatform("MacIntel")).toBe(true);
+    expect(isApplePlatform("iPhone")).toBe(true);
+    expect(isApplePlatform("iPad")).toBe(true);
+  });
+
+  it("is false for Windows, Linux and an unknown platform", () => {
+    expect(isApplePlatform("Win32")).toBe(false);
+    expect(isApplePlatform("Linux x86_64")).toBe(false);
+    expect(isApplePlatform("")).toBe(false);
+  });
+
+  it("isApple() reads the live navigator (jsdom is not an Apple device)", () => {
+    expect(isApple()).toBe(false);
   });
 });
