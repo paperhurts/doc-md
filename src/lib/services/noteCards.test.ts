@@ -3,7 +3,7 @@ import {
   buildCard,
   plainText,
   compareCards,
-  collectNotes,
+  isBlankNote,
   CardCache,
   estimateHeight,
   splitColumns,
@@ -11,7 +11,6 @@ import {
   MAX_TASKS,
   type NoteCard,
 } from "./noteCards";
-import type { VaultEntry } from "../types";
 
 const card = (content: string, path = "/v/inbox/Shopping.md", modified = 0) =>
   buildCard(path, content, modified);
@@ -169,30 +168,24 @@ describe("plainText", () => {
   });
 });
 
-describe("ordering and collection", () => {
+describe("isBlankNote", () => {
+  it("is true for empty notes and bare list markers", () => {
+    for (const blank of ["", "  \n\n", "- [ ] ", "- [ ]\n- [x] \n", "- \n* \n1. ", "---\npinned: true\n---\n\n- [ ] "]) {
+      expect(isBlankNote(blank)).toBe(true);
+    }
+  });
+
+  it("is false once there is any text or an image", () => {
+    for (const kept of ["x", "- [ ] Milk", "- a", "![](a.png)", "---\npinned: true\n---\n\nhi", "---"]) {
+      expect(isBlankNote(kept)).toBe(false);
+    }
+  });
+});
+
+describe("ordering", () => {
   it("sorts newest first with a stable tie-break", () => {
     const cards = [card("a", "/v/b.md", 5), card("a", "/v/a.md", 5), card("a", "/v/c.md", 9)];
     expect(cards.sort(compareCards).map((c) => c.path)).toEqual(["/v/c.md", "/v/a.md", "/v/b.md"]);
-  });
-
-  it("collects markdown files from the whole tree with their times", () => {
-    const tree: VaultEntry[] = [
-      {
-        name: "inbox",
-        path: "/v/inbox",
-        is_dir: true,
-        children: [
-          { name: "Milk.md", path: "/v/inbox/Milk.md", is_dir: false, modified: 7 },
-          { name: "photo.png", path: "/v/inbox/photo.png", is_dir: false, modified: 8 },
-        ],
-      },
-      { name: "empty", path: "/v/empty", is_dir: true },
-      { name: "Welcome.markdown", path: "/v/Welcome.markdown", is_dir: false },
-    ];
-    expect(collectNotes(tree)).toEqual([
-      { path: "/v/inbox/Milk.md", name: "Milk.md", modified: 7 },
-      { path: "/v/Welcome.markdown", name: "Welcome.markdown", modified: 0 },
-    ]);
   });
 });
 

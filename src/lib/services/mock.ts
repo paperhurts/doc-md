@@ -14,6 +14,16 @@ const textFiles = new Map<string, string>();
 const binaryFiles = new Map<string, Uint8Array>();
 /** explicit directories (dirs also implied by file paths) */
 const dirs = new Set<string>();
+/** path -> last-modified time (ms), like the real backend reports */
+const mtimes = new Map<string, number>();
+
+/** Seeded notes get fixed times, so "last edited" order is the same on every run. */
+const SEED_TIME = new Date(2026, 11, 9, 15, 42).getTime();
+const HOUR = 3_600_000;
+
+/** 48x32 PNG (a soft gradient): the demo note's "photo". */
+const DEMO_PHOTO =
+  "iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAIAAADbtmxLAAADe0lEQVR42rXX918ScRzH8e/fmZWVNi0Z4gaRIYg4wAEqIHu7JwjuheLAkWZpmqO0zLKyrJ/63nmRHsd5d8B/8Ho8vz+8vx/wx3PrtzvtwnX7l+vOT2f6uePeD8f97/YH32yZZ7aHX62PvlienFqefjY/OzFnfTK9+GjMPjayjlrYHwzc94acQz3vQJe3r8vfby7Yay5811S828jfaRS81Qq3NaVbGtGbBvHreulmfdmrOtlGnXy9VvFSXbGmVq6qqlZqqpdraiLVqqWq2sWquoXK+oVKDbhwp6Epd8+d6ViKPePMlomkWB+fYjVZJ6bnaA3ruIV91MJBavS8Q30uUoOlFO02FaMpJdta4ZamFElpkGzWSy9TNmrL0RrlmqoSq6lWRarVSA2S0jCv1ISVWkAThoOD2UsGDEyZV2rDFY1zFU0gHgxMSQ1MDSEMTJlVNIcUOoDWZKQEBkshgwn/g5lV6ELl+plyA4iFOWECI8LBrFOBwVIQGJgyLW+ZkhsBXRiYwghGjYOZuw4zLTdOyUyTMjMghclhAANTGMBMykwTZZbxMivAYLAUMphdAhhJsmCQGqltTGoH6BtRgMFSyGDWmMCYL2HGpLZRiWNE4gREMLk4mJ1kwMAUEhikRuwaFrtBamDq6MIMi11DIs+QyAsShYnuQHyYEAGMFQcDa4Iib6C0DdCBKcPBrFKBwVJugAmWtsKaQWEHIISBKYxgGnAwM5RhBoXtfmGHr6QLHPz/OdCAgSmJwwSvwPhLOmHNgKAH4GC2CWDkKYHBUjCYAUF3v6Cnj98LrsFEdyDJMHYcTCAGpp/f28fv6y3uB1GYrWTAwBRGMEhKT/FAd5EPUIRZJoDRMoCBKYQwPUW+7iJ/V+EgoAQT3YH4MFMEME7qMDClszDQURAEMTAKHEyECkx0B5jCdBYEOwqG2vOHAX2YplTAwJT2/JG2vFFAAgNTEofxE8AMxMK05Y+05o15c8cB2XVCCjNJBQZLIYNpQ2HQmgkPbxIkD8aNg/FRgcFSxj25E27elCtnGjCAgSmMYPwkMGjNjJMbArjrJAZGxwAGptCFcebMOLghO2cOkJ9tOJhxAhgvXZhWIhgHdxbW2Njz4MqhfxNMdAeSDIOmcMJW9ryFtQjiwBhSAQNT4sFY2QuwxpwdAQuVmsRh+glgArRgzKwlU3bElL3yF09hkawPdawnAAAAAElFTkSuQmCC";
 
 const listeners = new Map<string, Set<(payload: unknown) => void>>();
 
@@ -21,6 +31,7 @@ function seed() {
   textFiles.clear();
   binaryFiles.clear();
   dirs.clear();
+  mtimes.clear();
   const v = MOCK_VAULT_PATH;
   textFiles.set(
     `${v}\\Welcome.md`,
@@ -67,6 +78,84 @@ kanban: true
 `,
   );
   dirs.add(`${v}\\daily`);
+
+  // Phone-style quick notes: what the mobile home grid (?mobile=1) is built
+  // to show. Pinned, a checklist, labels, a photo, an untitled note and an
+  // archived one.
+  textFiles.set(
+    `${v}\\inbox\\Groceries.md`,
+    `---
+pinned: true
+tags: [shopping]
+---
+
+- [x] Oat milk
+- [x] Eggs
+- [ ] Sourdough
+- [ ] Coffee beans
+- [ ] Lemons
+- [ ] Olive oil
+- [ ] Dish soap
+- [ ] Cat food
+`,
+  );
+  textFiles.set(
+    `${v}\\inbox\\2026-12-08 0915.md`,
+    `Call the dentist before Friday
+Ask about the night guard
+`,
+  );
+  textFiles.set(
+    `${v}\\inbox\\Trip to Lisbon.md`,
+    `---
+tags: [travel]
+---
+
+![](attachments/tram.png)
+
+Tram 28 early, before the queues.
+
+- Pastéis de Belém
+- LX Factory on Sunday
+- Sunset at Miradouro da Graça
+`,
+  );
+  textFiles.set(
+    `${v}\\inbox\\Book list.md`,
+    `Next up, in **rough** order. #reading
+
+- The Left Hand of Darkness
+- Piranesi
+- A Psalm for the Wild-Built
+`,
+  );
+  textFiles.set(
+    `${v}\\inbox\\Old receipts.md`,
+    `---
+archived: true
+---
+
+Scanned and filed. Safe to forget.
+`,
+  );
+  binaryFiles.set(
+    `${v}\\attachments\\tram.png`,
+    Uint8Array.from(atob(DEMO_PHOTO), (c) => c.charCodeAt(0)),
+  );
+
+  // Newest first in the order a phone user would expect to see them
+  const order = [
+    `${v}\\inbox\\Groceries.md`,
+    `${v}\\inbox\\2026-12-08 0915.md`,
+    `${v}\\inbox\\Trip to Lisbon.md`,
+    `${v}\\Welcome.md`,
+    `${v}\\inbox\\Book list.md`,
+    `${v}\\Ideas.md`,
+    `${v}\\Project Board.md`,
+    `${v}\\inbox\\Old receipts.md`,
+    `${v}\\attachments\\tram.png`,
+  ];
+  order.forEach((path, i) => mtimes.set(path, SEED_TIME - i * 5 * HOUR));
 }
 seed();
 
@@ -134,7 +223,7 @@ export const mockBackend = {
       }
       for (const p of [...textFiles.keys(), ...binaryFiles.keys()]) {
         if (parentOf(p) === dir) {
-          entries.push({ name: nameOf(p), path: p, is_dir: false });
+          entries.push({ name: nameOf(p), path: p, is_dir: false, modified: mtimes.get(p) });
         }
       }
       entries.sort((a, b) =>
@@ -156,20 +245,32 @@ export const mockBackend = {
 
   async writeFile(filePath: string, content: string): Promise<void> {
     textFiles.set(filePath, content);
+    mtimes.set(filePath, Date.now());
   },
 
   async writeBinaryFile(filePath: string, contentsBase64: string): Promise<void> {
     const bin = Uint8Array.from(atob(contentsBase64), (c) => c.charCodeAt(0));
     binaryFiles.set(filePath, bin);
+    mtimes.set(filePath, Date.now());
   },
 
   async deleteFile(filePath: string): Promise<void> {
+    mtimes.delete(filePath);
     if (!textFiles.delete(filePath) && !binaryFiles.delete(filePath)) {
       dirs.delete(filePath);
     }
   },
 
   async renameFile(oldPath: string, newPath: string): Promise<void> {
+    // Like the real backend: a rename never replaces another file
+    if (oldPath !== newPath && (textFiles.has(newPath) || binaryFiles.has(newPath))) {
+      throw new Error(`Rename error: ${newPath} already exists`);
+    }
+    // A rename keeps the file's modified time
+    const mtime = mtimes.get(oldPath);
+    mtimes.delete(oldPath);
+    if (mtime !== undefined) mtimes.set(newPath, mtime);
+
     const text = textFiles.get(oldPath);
     if (text !== undefined) {
       textFiles.delete(oldPath);
@@ -191,6 +292,12 @@ export const mockBackend = {
 
   async startWatching(_vaultPath: string): Promise<void> {},
   async stopWatching(): Promise<void> {},
+
+  /** Test helper: pretend another program wrote (or touched) a file at `time`. */
+  setExternal(filePath: string, content: string, time: number = Date.now()) {
+    textFiles.set(filePath, content);
+    mtimes.set(filePath, time);
+  },
 
   /** Test/browser helper: read binary file back. */
   getBinaryFile(filePath: string): Uint8Array | undefined {

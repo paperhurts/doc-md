@@ -25,7 +25,6 @@
     { id: "preview", label: "Preview", title: "Edit formatted text (live preview)" },
   ];
   const viewMode = $derived(settingsStore.settings.viewMode);
-  let saveTimeout: ReturnType<typeof setTimeout> | undefined;
 
   // Kanban notes (frontmatter kanban: true) open as a board by default
   const isKanban = $derived(file ? isKanbanContent(file.content) : false);
@@ -72,17 +71,15 @@
 
   function handleChange(content: string) {
     if (file) {
-      const currentPath = file.path;
-      vaultStore.updateContent(currentPath, content);
-      clearTimeout(saveTimeout);
-      saveTimeout = setTimeout(() => {
-        vaultStore.saveFile(currentPath);
-      }, settingsStore.settings.autoSaveDelay);
+      // The store owns the auto-save timer, so a rename, delete or tab close
+      // can settle the pending save instead of racing it
+      vaultStore.updateContent(file.path, content);
+      vaultStore.scheduleSave(file.path);
     }
   }
 
   function handleSave() {
-    if (file) vaultStore.saveFile(file.path);
+    if (file) vaultStore.flush(file.path);
   }
 
   async function handlePasteImage(blob: File): Promise<string | null> {

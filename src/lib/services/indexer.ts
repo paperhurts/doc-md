@@ -3,9 +3,10 @@
  * Ported from Python sidecar/src/doc_md/indexer.py.
  */
 
-import type { Backlink, ForwardLink, NoteName, GraphData } from "../types";
+import type { Backlink, ForwardLink, NoteName, GraphData, VaultEntry } from "../types";
 import { parseNote, extractLinkContext } from "./parser";
 import { readFile } from "./tauri";
+import { collectNotes } from "./vaultTree";
 
 export class LinkIndex {
   forwardLinks = new Map<string, string[]>();   // path -> [target names]
@@ -16,6 +17,10 @@ export class LinkIndex {
 
   /** Cache of file contents for context extraction. */
   private contentCache = new Map<string, string>();
+  /** path -> the modified time the file had when its content was last read from disk. */
+  private readAt = new Map<string, number>();
+  /** Tail of the syncWithTree queue: syncs run one at a time. */
+  private syncQueue: Promise<unknown> = Promise.resolve();
 
   clear() {
     this.forwardLinks.clear();
@@ -24,30 +29,28 @@ export class LinkIndex {
     this.noteTags.clear();
     this.allTags.clear();
     this.contentCache.clear();
+    this.readAt.clear();
   }
 
-  /** Collect all .md/.markdown file paths from the vault tree. */
-  private collectMarkdownPaths(
-    entries: { path: string; name: string; is_dir: boolean; children?: any[] }[],
-  ): string[] {
-    const paths: string[] = [];
-    for (const entry of entries) {
-      if (entry.is_dir && entry.children) {
-        paths.push(...this.collectMarkdownPaths(entry.children));
-      } else if (entry.name.endsWith(".md") || entry.name.endsWith(".markdown")) {
-        paths.push(entry.path);
-      }
-    }
-    return paths;
+  /** The indexed text of a note, or undefined when it is not in the index. */
+  getContent(filePath: string): string | undefined {
+    return this.contentCache.get(filePath);
+  }
+
+  /** Every indexed note as [path, text]. */
+  contents(): IterableIterator<[string, string]> {
+    return this.contentCache.entries();
   }
 
   /** Build the full index for a vault. Reads all files via Rust IPC. */
   async indexVault(
-    tree: { path: string; name: string; is_dir: boolean; children?: any[] }[],
+    tree: VaultEntry[],
   ): Promise<{ notesIndexed: number; totalLinks: number; totalTags: number }> {
     this.clear();
 
-    const mdPaths = this.collectMarkdownPaths(tree);
+    const notes = collectNotes(tree);
+    const mdPaths = notes.map((n) => n.path);
+    const modifiedOf = new Map(notes.map((n) => [n.path, n.modified]));
 
     // First pass: register all note names
     for (const filePath of mdPaths) {
@@ -62,6 +65,7 @@ export class LinkIndex {
       try {
         const content = await readFile(filePath);
         this.contentCache.set(filePath, content);
+        this.readAt.set(filePath, modifiedOf.get(filePath) ?? 0);
         const parsed = parseNote(content, filePath);
 
         this.forwardLinks.set(filePath, parsed.links);
@@ -101,16 +105,7 @@ export class LinkIndex {
     this.noteNames.set(stem.toLowerCase(), filePath);
 
     // Remove old entries for this file
-    for (const [key, sources] of this.backlinks) {
-      const filtered = sources.filter((s) => s !== filePath);
-      if (filtered.length > 0) this.backlinks.set(key, filtered);
-      else this.backlinks.delete(key);
-    }
-    for (const [tag, paths] of this.allTags) {
-      const filtered = paths.filter((p) => p !== filePath);
-      if (filtered.length > 0) this.allTags.set(tag, filtered);
-      else this.allTags.delete(tag);
-    }
+    this.dropLinksAndTags(filePath);
 
     // Re-parse
     this.contentCache.set(filePath, content);
@@ -131,6 +126,71 @@ export class LinkIndex {
       existing.push(filePath);
       this.backlinks.set(key, existing);
     }
+  }
+
+  /** Remove a file's outgoing links and tags from the reverse maps. */
+  private dropLinksAndTags(filePath: string) {
+    for (const [key, sources] of this.backlinks) {
+      const filtered = sources.filter((s) => s !== filePath);
+      if (filtered.length > 0) this.backlinks.set(key, filtered);
+      else this.backlinks.delete(key);
+    }
+    for (const [tag, paths] of this.allTags) {
+      const filtered = paths.filter((p) => p !== filePath);
+      if (filtered.length > 0) this.allTags.set(tag, filtered);
+      else this.allTags.delete(tag);
+    }
+  }
+
+  /** Forget a note that was deleted or renamed away. */
+  removeFile(filePath: string) {
+    this.dropLinksAndTags(filePath);
+    for (const [name, path] of this.noteNames) {
+      if (path === filePath) this.noteNames.delete(name);
+    }
+    this.forwardLinks.delete(filePath);
+    this.noteTags.delete(filePath);
+    this.contentCache.delete(filePath);
+    this.readAt.delete(filePath);
+  }
+
+  /**
+   * Bring the index in line with a freshly listed tree without re-reading the
+   * whole vault: reads only notes that are new or whose modified time moved,
+   * and forgets notes that are gone. This is the phone's stand-in for the
+   * file watcher (it runs each time the app returns to the foreground), so
+   * it has to stay cheap on a large vault. Calls queue up; they never overlap.
+   */
+  syncWithTree(tree: VaultEntry[]): Promise<{ changed: string[]; removed: string[] }> {
+    const run = this.syncQueue.then(() => this.syncNow(tree));
+    this.syncQueue = run.catch(() => {});
+    return run;
+  }
+
+  private async syncNow(tree: VaultEntry[]): Promise<{ changed: string[]; removed: string[] }> {
+    const notes = collectNotes(tree);
+    const present = new Set(notes.map((n) => n.path));
+
+    const removed = [...this.contentCache.keys()].filter((p) => !present.has(p));
+    for (const path of removed) this.removeFile(path);
+
+    const changed: string[] = [];
+    for (const note of notes) {
+      const known = this.contentCache.has(note.path);
+      // A missing modified time (0) can't prove the file is unchanged: read it
+      if (known && note.modified && this.readAt.get(note.path) === note.modified) continue;
+      try {
+        const content = await readFile(note.path);
+        if (!known || this.contentCache.get(note.path) !== content) {
+          await this.indexFile(note.path, content);
+          changed.push(note.path);
+        }
+        this.readAt.set(note.path, note.modified);
+      } catch (e) {
+        console.error(`[indexer] Failed to read ${note.path}:`, e);
+      }
+    }
+    return { changed, removed };
   }
 
   getBacklinks(noteName: string): Backlink[] {

@@ -6,10 +6,9 @@
  * image, and its tags. Everything here is pure so it can be unit-tested and
  * recomputed cheaply; the grid renders the result as text, never as HTML.
  */
-import type { VaultEntry } from "../types";
 import { splitFrontmatter, isPinned, isArchived } from "./frontmatter";
 import { parseNote } from "./parser";
-import { noteExt, noteStem } from "./paths";
+import { noteStem } from "./paths";
 import { isTimestampName } from "./noteNames";
 
 export interface CardLine {
@@ -156,31 +155,19 @@ export function buildCard(path: string, content: string, modified = 0): NoteCard
   };
 }
 
+/**
+ * True when a note has nothing in it worth keeping: only whitespace and empty
+ * list or checklist markers (frontmatter aside). A new note in this state is
+ * never written to disk.
+ */
+export function isBlankNote(content: string): boolean {
+  const { body } = splitFrontmatter(content);
+  return body.replace(/^\s*(?:[-*+]|\d+[.)])(?:\s+\[[ xX]\])?\s*$/gm, "").trim() === "";
+}
+
 /** Newest first; ties keep a stable order by path. */
 export function compareCards(a: NoteCard, b: NoteCard): number {
   return b.modified - a.modified || a.path.localeCompare(b.path);
-}
-
-/** A markdown file in the vault tree. */
-export interface NoteFile {
-  path: string;
-  name: string;
-  modified: number;
-}
-
-/** Every markdown note in a vault tree, depth-first. */
-export function collectNotes(tree: VaultEntry[]): NoteFile[] {
-  const out: NoteFile[] = [];
-  const walk = (entries: VaultEntry[]) => {
-    for (const entry of entries) {
-      if (entry.is_dir) walk(entry.children ?? []);
-      else if (noteExt(entry.name)) {
-        out.push({ path: entry.path, name: entry.name, modified: entry.modified ?? 0 });
-      }
-    }
-  };
-  walk(tree);
-  return out;
 }
 
 /**

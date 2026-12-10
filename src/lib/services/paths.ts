@@ -8,6 +8,19 @@
  * path would vanish from it.
  */
 
+/** Strip the Windows extended-length prefix (`\\?\`) that Rust's canonicalize adds. */
+export function stripUnc(path: string): string {
+  return path.startsWith("\\\\?\\") ? path.slice(4) : path;
+}
+
+/**
+ * A form of a path for comparing two spellings of the same file: no UNC
+ * prefix, forward slashes. Never use the result as a real path.
+ */
+export function pathKey(path: string): string {
+  return stripUnc(path).replace(/\\/g, "/");
+}
+
 /** The separator a path was built with. */
 export function sepOf(path: string): "\\" | "/" {
   return path.includes("\\") ? "\\" : "/";
@@ -52,8 +65,8 @@ export function noteStem(path: string): string {
  * which on iOS happens at every app update.
  */
 export function toRelative(vaultPath: string, absPath: string): string | null {
-  const root = vaultPath.replace(/\\/g, "/").replace(/\/+$/, "");
-  const abs = absPath.replace(/\\/g, "/");
+  const root = pathKey(vaultPath).replace(/\/+$/, "");
+  const abs = pathKey(absPath);
   if (!abs.startsWith(`${root}/`)) return null;
   return abs.slice(root.length + 1);
 }

@@ -24,6 +24,10 @@ export interface AppSettings {
   transcriptionSystem: boolean;
   /** Whole-UI zoom factor (0.5–2.0). Main window only — never the sticky or capture windows. */
   uiZoom: number;
+  /** Vault-relative folder for notes made with the phone's "Take a note…" ("" = the vault itself). */
+  quickNoteFolder: string;
+  /** Phone keyboard autocorrect and auto-capitalisation in the note editor. */
+  mobileAutocorrect: boolean;
 }
 
 const DEFAULTS: AppSettings = {
@@ -43,6 +47,8 @@ const DEFAULTS: AppSettings = {
   transcriptionMic: true,
   transcriptionSystem: true,
   uiZoom: 1,
+  quickNoteFolder: "inbox",
+  mobileAutocorrect: true,
 };
 
 class SettingsStore {
