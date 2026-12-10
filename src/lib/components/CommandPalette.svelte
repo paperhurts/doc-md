@@ -26,6 +26,7 @@
   let query = $state("");
   let selectedIndex = $state(0);
   let inputEl: HTMLInputElement;
+  let listEl: HTMLDivElement;
   let mode = $state<"commands" | "files" | "templates" | "themes">("commands");
   let templates = $state<{ name: string; path: string }[]>([]);
 
@@ -126,6 +127,17 @@
     }
   });
 
+  /**
+   * Scroll the list so the highlighted row is visible (#106). The list shows
+   * about eight rows; without this the arrows walk the highlight out of sight.
+   * Called for keyboard moves only: the mouse can only highlight a row it is
+   * already over, and scrolling on hover would fight the wheel. "nearest"
+   * scrolls just far enough, and not at all when the row is already in view.
+   */
+  function revealSelected() {
+    listEl?.querySelectorAll("button")[selectedIndex]?.scrollIntoView({ block: "nearest" });
+  }
+
   function handleKeydown(e: KeyboardEvent) {
     if (e.key === "Escape") {
       if (mode !== "commands") {
@@ -140,10 +152,12 @@
     if (e.key === "ArrowDown") {
       e.preventDefault();
       selectedIndex = Math.min(selectedIndex + 1, filteredCommands.length - 1);
+      revealSelected();
     }
     if (e.key === "ArrowUp") {
       e.preventDefault();
       selectedIndex = Math.max(selectedIndex - 1, 0);
+      revealSelected();
     }
     if (e.key === "Enter" && filteredCommands.length > 0) {
       e.preventDefault();
@@ -151,10 +165,14 @@
     }
   }
 
-  // Reset selection when query changes
+  // A new filter or a different list starts again from the top: first row
+  // highlighted, and the list scrolled back up to it (the arrows may have
+  // scrolled it down; without this the highlighted row is out of sight).
   $effect(() => {
-    const _ = query;
+    void query;
+    void mode;
     selectedIndex = 0;
+    if (listEl) listEl.scrollTop = 0;
   });
 </script>
 
@@ -198,7 +216,8 @@
         </div>
       </div>
 
-      <div class="max-h-72 overflow-y-auto p-1">
+      <!-- scroll-py-1 matches p-1: a row brought into view keeps the list's padding around it -->
+      <div class="max-h-72 scroll-py-1 overflow-y-auto p-1" bind:this={listEl}>
         {#each filteredCommands as item, i (item.label)}
           <button
             class="flex w-full items-center justify-between rounded px-3 py-2 text-left text-sm"
