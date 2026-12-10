@@ -4,6 +4,8 @@
 
 ### Fixes
 - **The daily note is now picked by your local date** (#96). "Today" used to be the UTC date, so in US time zones Ctrl+D opened, and created, tomorrow's note from early evening on (7 pm Eastern in winter). A screenshot taken with no note open landed in tomorrow's note too. East of UTC the early morning got yesterday's note. The `{{date}}` and `{{datetime}}` template variables were off in the same hours and `{{datetime}}` showed UTC time; both are local now and always agree with `{{time}}`, `{{year}}`, `{{month}}` and `{{day}}`. Notes already created under the wrong date are left as they are.
+- **macOS: Ctrl+D and Ctrl+K no longer change the note** (#97). With the cursor in the editor, Ctrl+D deleted the character after the cursor before opening the daily note, and Ctrl+K deleted the rest of the line before opening the command palette; auto-save then wrote the damaged note. Ctrl+Shift+F and Ctrl+Shift+E also grew the selection behind the search box and the view-mode switch. All four now only run the app's shortcut. Windows and Linux were not affected and behave as before.
+- **Settings → Keyboard Shortcuts shows ⌘ on a Mac** (#97), and the README says which keys work on each platform.
 
 ## v0.3.0 — 2026-08-12
 
