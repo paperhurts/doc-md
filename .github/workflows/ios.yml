@@ -16,14 +16,18 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # App Store Connect has required Xcode 26 / the iOS 26 SDK for uploads
-  # since 2026-04-28. Pinned, so a runner-image update can't change the
-  # toolchain under a release; bump it deliberately.
-  XCODE_APP: /Applications/Xcode_26.6.app
+  # iOS 27 SDK: required for uploads from April 2027 (ITMS-90725), and the
+  # SDK the app is developed with on the Mac. Builds with it must adopt the
+  # UIScene lifecycle (Info.ios.plist, tauri >= 2.11). Pinned, so a
+  # runner-image update can't change the toolchain under a release; bump it
+  # deliberately.
+  XCODE_APP: /Applications/Xcode_27.2.app
 
 jobs:
   testflight:
-    runs-on: macos-26
+    # GitHub's Xcode 27 image (GA since 2026-11-23, runner-images #15397);
+    # the macos-26 image only carries Xcode 26.x.
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -51,10 +55,68 @@ jobs:
             exit 1
           fi
 
+      # Tauri's automatic signing and altool both read the App Store Connect
+      # API key from a .p8 file. altool only looks in fixed folders, by name.
+      - name: Install App Store Connect API key
+        env:
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          mkdir -p ~/private_keys
+          key_path="$HOME/private_keys/AuthKey_${APPLE_API_KEY_ID}.p8"
+          echo "$APPLE_API_KEY_P8" | base64 --decode > "$key_path"
+          chmod 600 "$key_path"
+          echo "APPLE_API_KEY_PATH=$key_path" >> "$GITHUB_ENV"
+
+      # Ten seconds instead of a full build: sign an App Store Connect API
+      # token with the key and check the account before compiling anything.
+      # A bad Key ID / Issuer ID / .p8 combination otherwise only shows up at
+      # export time as "Unauthenticated ... No profiles were found". Prints
+      # HTTP status codes and counts only, never the key or token.
+      - name: Check App Store Connect access
+        env:
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          BUNDLE_ID: com.paperhurts.docmd
+        run: |
+          ruby <<'RUBY'
+          require "openssl"; require "base64"; require "json"; require "net/http"
+          b64 = ->(s) { Base64.urlsafe_encode64(s, padding: false) }
+          key = OpenSSL::PKey::EC.new(File.read(ENV.fetch("APPLE_API_KEY_PATH")))
+          now = Time.now.to_i
+          input = [{ alg: "ES256", kid: ENV.fetch("APPLE_API_KEY_ID"), typ: "JWT" },
+                   { iss: ENV.fetch("APPLE_API_ISSUER"), iat: now, exp: now + 600, aud: "appstoreconnect-v1" }]
+                  .map { |part| b64.(part.to_json) }.join(".")
+          # ES256 wants the raw 64-byte r||s signature, not OpenSSL's DER
+          r, s = OpenSSL::ASN1.decode(key.sign(OpenSSL::Digest::SHA256.new, input)).value.map { |n| n.value.to_s(2).rjust(32, "\0") }
+          token = "#{input}.#{b64.(r + s)}"
+          get = lambda do |path|
+            uri = URI("https://api.appstoreconnect.apple.com/v1/#{path}")
+            req = Net::HTTP::Get.new(uri, "Authorization" => "Bearer #{token}")
+            res = Net::HTTP.start(uri.host, uri.port, use_ssl: true) { |http| http.request(req) }
+            [res.code.to_i, (JSON.parse(res.body)["data"] rescue nil)]
+          end
+          bundle = ENV.fetch("BUNDLE_ID")
+          code, ids = get.("bundleIds?filter%5Bidentifier%5D=#{bundle}")
+          case code
+          when 200 then nil
+          when 401 then abort "::error::App Store Connect rejected the API key (401). Check it is a TEAM key (not Individual), APPLE_API_ISSUER is the Issuer ID above the Team Keys list, and APPLE_API_KEY_ID matches the .p8 file (RELEASING.md -> iOS)"
+          when 403 then abort "::error::API key authenticated but lacks permission (403). It needs Admin access."
+          else abort "::error::App Store Connect API returned HTTP #{code}"
+          end
+          puts "API key accepted (HTTP 200)"
+          abort "::error::Bundle ID #{bundle} is not registered (developer.apple.com -> Identifiers)" if ids.to_a.empty?
+          puts "Bundle ID registered"
+          code, apps = get.("apps?filter%5BbundleId%5D=#{bundle}")
+          abort "::error::No App Store Connect app record for #{bundle} (HTTP #{code})" if code != 200 || apps.to_a.empty?
+          puts "App record found"
+          RUBY
+
       - name: Select Xcode
         run: |
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           xcodebuild -version
+          echo "iOS SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -70,24 +132,15 @@ jobs:
         with:
           targets: aarch64-apple-ios
 
+      # The Xcode path is part of the key: build-script output (swift-rs's
+      # link search paths into the Xcode toolchain) is cached with target/,
+      # so a cache from another Xcode links against paths that no longer
+      # exist ("library 'clang_rt.ios' not found" after moving 26.6 -> 27.2).
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          key: ios
-
-      # Tauri's automatic signing and altool both read the App Store Connect
-      # API key from a .p8 file. altool only looks in fixed folders, by name.
-      - name: Install App Store Connect API key
-        env:
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-        run: |
-          mkdir -p ~/private_keys
-          key_path="$HOME/private_keys/AuthKey_${APPLE_API_KEY_ID}.p8"
-          echo "$APPLE_API_KEY_P8" | base64 --decode > "$key_path"
-          chmod 600 "$key_path"
-          echo "APPLE_API_KEY_PATH=$key_path" >> "$GITHUB_ENV"
+          key: ios-${{ env.XCODE_APP }}
 
       # Automatic signing: Tauri creates/fetches the certificate and
       # provisioning profile through the API key (Admin access needed).

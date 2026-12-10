@@ -57,10 +57,15 @@ and uploads it to TestFlight. It runs on every `v*` tag and on demand:
   unique.
 - **TestFlight builds expire after 90 days.** Rerun the workflow at least
   every ~80 days, even with no changes, or the app stops opening.
-- **Xcode is pinned** (`XCODE_APP` in ios.yml, currently 26.6 on `macos-26`).
-  App Store Connect has required Xcode 26 since April 2026. Apple announced
-  that from April 2027 uploads need the iOS 27 SDK, so bump the pin before
-  then.
+- **Xcode is pinned** (`XCODE_APP` in ios.yml: Xcode 27.2 on GitHub's
+  `xcode-27` image, the same version as the Mac). Uploads need the iOS 27 SDK
+  from April 2027 (ITMS-90725). Builds with it need the UIScene lifecycle
+  (`Info.ios.plist`, Tauri ≥ 2.11). The first upload used Xcode 26.6 and
+  carried that warning; #86 moved CI to 27. A runner image only carries one
+  major Xcode, so the next major means a new `runs-on` label.
+- **First upload:** 2026-12-10 (run 48443260279, build `0.3.0.3`, Xcode 26.6).
+  The first build that showed the real app icon was the next one, built with
+  Xcode 27.
 - **Signing is automatic**, via an App Store Connect API key with **Admin**
   access (Tauri creates the certificate and provisioning profiles itself).
 
@@ -85,7 +90,16 @@ and uploads it to TestFlight. It runs on every `v*` tag and on demand:
    app on the iPhone.
 
 The workflow checks for those three secrets and for a committed
-`src-tauri/gen/apple` before building, and says which one is missing.
+`src-tauri/gen/apple` before building, and says which one is missing. Then,
+before any toolchain setup, **"Check App Store Connect access"** signs an API
+token with the key and confirms, in seconds, that the key is accepted, the
+bundle ID is registered and the app record exists.
+
+**If that check reports 401:** `gh secret set` hides what you paste, so a
+stale clipboard goes in unnoticed. That's what happened on the first setup
+(the Issuer ID). Re-run `gh secret set` for the Issuer ID and Key ID, copying
+each fresh from the Team Keys page. A garbled `.p8` fails differently (the
+key can't be parsed).
 
 ### The Xcode project (`src-tauri/gen/apple`)
 Generated on the Mac with `npx tauri ios init --ci`, after
@@ -136,7 +150,7 @@ template. Diff the result before committing. Each build also merges
   built with the iOS 27 SDK that don't adopt scenes, so the app goes black
   and quits at launch. tao gained scene support in 0.35 (tauri 2.11), and
   `Info.ios.plist` opts in with `UIApplicationSceneManifest`. CI builds with
-  Xcode 26.6 aren't affected yet.
+  Xcode 27 too (#86).
 - **Tauri CLI ≥ 2.12.** Older CLIs treat Xcode 27's booted simulators as
   physical phones and use the pre-Xcode-27 project template.
 - **swift-rs ≥ 1.0.9.** 1.0.7 compiles Tauri's iOS Swift code against the
@@ -146,6 +160,12 @@ template. Diff the result before committing. Each build also merges
   codesigning` must show 1 valid identity. "0 valid" with a certificate
   present means Apple's WWDR G3 intermediate is missing from the keychain
   (apple.com/certificateauthority, "Worldwide Developer Relations - G3").
+- **Switching Xcode versions:** swift-rs's build script output (link search
+  paths into the Xcode toolchain) is cached in `target/`, so after changing
+  Xcode a build can fail with `library 'clang_rt.ios' not found` and an old
+  `/Applications/Xcode_….app` path in the warnings. Locally, run
+  `cargo clean --target aarch64-apple-ios` in `src-tauri`. CI keys its Rust
+  cache on `XCODE_APP` for the same reason.
 - **Simulator:** Tauri wants a simulator runtime matching the SDK version
   (27.2). The Mac only has 27.0, so `tauri ios dev "<simulator>"` opens Xcode
   instead. Install the matching runtime from Xcode → Settings → Components to
@@ -162,3 +182,19 @@ npm run tauri icon src-tauri/app-icon.svg
 ```
 
 Never edit the PNGs in `src-tauri/icons/` by hand — change the SVG and rerun.
+
+**iOS icons** need two extra steps. `tauri ios init` doesn't copy them into
+the Xcode project: the first TestFlight build shipped Tauri's default logo.
+And App Store Connect rejects icons with an alpha channel (ITMS-90717),
+which `tauri icon` leaves in even with `--ios-color`. Regenerate into a
+scratch folder, flatten onto the navy background, and install into both the
+Xcode project and `src-tauri/icons/ios`:
+
+```bash
+npx tauri icon src-tauri/app-icon.svg --ios-color '#12203c' -o /tmp/docmd-icons
+python3 scripts/flatten-ios-icons.py /tmp/docmd-icons/ios src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset '#12203c'
+python3 scripts/flatten-ios-icons.py /tmp/docmd-icons/ios src-tauri/icons/ios '#12203c'
+```
+
+`#12203c` is the SVG's background (`.st1`). iOS rounds the corners itself,
+so the icon is a full square.

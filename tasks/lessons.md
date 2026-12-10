@@ -46,3 +46,6 @@ The desktop-check handoff told Sid to run `npm run tauri dev -- --no-default-fea
 
 ## 2026-12-09 — `lsof` exit status lies for multi-port checks
 `lsof -i :5420 -i :5422 >/dev/null && echo busy || echo free` reported "free" while Vite was listening on 5420: lsof exits non-zero if *any* of its search criteria matched nothing (5422 was idle). Check by output, not exit code: `out=$(lsof -nP -iTCP:5420 -iTCP:5422 -sTCP:LISTEN); [ -n "$out" ]`. The human-facing docs ("no output means free") were right all along; only my scripted shortcut was wrong.
+
+## 2026-12-10 — A build cache must key on every toolchain that leaks into its outputs
+Moving TestFlight builds from Xcode 26.6 to 27.2 failed at link time: Swatinem/rust-cache (key: OS + Cargo.lock + rustc) restored a `target/` whose swift-rs build-script output hard-coded `/Applications/Xcode_26.6.app` library paths, and cached build scripts don't rerun. Rule: when a cached artifact embeds a non-Rust toolchain path or version (Xcode, an SDK, CMake/libclang), put that version in the cache key. Here: `key: ios-${{ env.XCODE_APP }}`. Locally the equivalent is `cargo clean --target <target>` after a toolchain switch.
