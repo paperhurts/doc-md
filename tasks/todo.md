@@ -1,6 +1,6 @@
 # Session scratchpad
 
-## 2026-09-27: M1 (#72) on the Mac. IN PROGRESS
+## 2026-09-27 → 2026-12-10: M1 (#72) on the Mac. DONE, SESSION CLOSED
 
 Plan: ~/.claude/plans/vast-yawning-clover.md (three phases, two PRs).
 
@@ -31,9 +31,11 @@ Plan: ~/.claude/plans/vast-yawning-clover.md (three phases, two PRs).
 - [x] Docs: RELEASING dev loop + Xcode 27 notes, TECHNICAL_CONTEXT, MOBILE, status
 - [x] Desktop regression on the Mac: Sid passed it (tray, watcher, stickies, settings, zoom)
 - [x] Pushed + PR #85 (Phase A and B together: one PR instead of two, since the device work landed on the same branch)
-- [ ] CI green on #85 (ci build + new ios-check) → merge is Sid's call
-- [ ] Windows desktop re-test after the Tauri upgrade (Sid, next time on the PC)
-- [ ] Phase C: Apple setup → ios.yml → TestFlight
+- [x] CI green on #85; merged (b9854c8)
+- [ ] Windows desktop re-test after the Tauri upgrade → split out as #88 (Sid, next time on the PC)
+- [x] Phase C: Sid's Apple setup + 3 secrets; TestFlight 0.3.0.3 (Xcode 26.6, default icon), then **0.3.0.5** (Xcode 27.2, MD icon, no warnings). Notes survived the updates
+- [x] PR #87 merged (94b9293): preflight API check, xcode-27 image, real icon, Rust cache keyed on Xcode; #86 closed
+- [x] #72 closed; follow-ups #84, #88
 
 **Phase B:** `tauri ios init` (after signing identity exists), commit gen/apple, `tauri ios dev` on iPhone, device fixes → PR 2
 **Phase C:** Apple setup + secrets → ios.yml → TestFlight → #72 acceptance

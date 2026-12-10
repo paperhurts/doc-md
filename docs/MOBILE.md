@@ -1,7 +1,7 @@
 # Mobile App Design (Phase 13)
 
 Goal: a doc-md app on Sid's iPhone good enough to **retire Google Keep**. Android follows.
-Status: **in progress.** M1 (#72) code is on branch `issue-72-ios-foundation`: gating, phone vault, iOS config, CI. Still to do: `gen/apple`, on-device run, first TestFlight build. Epic #71. Milestones: M1 foundation #72 · M2 shell #73 · M3 sync #21 · M4 Keep import #74 · M5 photos #75 · M6 share #76. Post-MVP: widget #77 · reminders #78 · Android #79. Roadmap: PLAN.md Phase 13.
+Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPhone from TestFlight. Next: M2 shell (#73) and M3 sync (#21).
 
 ## Decisions
 
