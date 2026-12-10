@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- **The daily note is now picked by your local date** (#96). "Today" used to be the UTC date, so in US time zones Ctrl+D opened, and created, tomorrow's note from early evening on (7 pm Eastern in winter). A screenshot taken with no note open landed in tomorrow's note too. East of UTC the early morning got yesterday's note. The `{{date}}` and `{{datetime}}` template variables were off in the same hours and `{{datetime}}` showed UTC time; both are local now and always agree with `{{time}}`, `{{year}}`, `{{month}}` and `{{day}}`. Notes already created under the wrong date are left as they are.
+
 ## v0.3.0 — 2026-08-12
 
 ### Features
