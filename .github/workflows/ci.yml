@@ -53,3 +53,39 @@ jobs:
       - name: Run Rust tests
         working-directory: src-tauri
         run: cargo test
+
+  # Compile-checks the iOS target, so desktop-only code (tray, vault watcher,
+  # screenshot capture, transcription) can't leak into the phone build
+  # unnoticed. The build job above only compiles the desktop side.
+  ios-check:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      # tauri::generate_context! embeds dist/ at compile time
+      - name: Build frontend
+        run: npm run build
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ios
+
+      - name: Check iOS build
+        working-directory: src-tauri
+        run: cargo check --target aarch64-apple-ios

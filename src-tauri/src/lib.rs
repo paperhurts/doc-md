@@ -16,12 +16,17 @@ use transcription::{
     download_transcription_model, get_transcription_models, start_transcription,
     stop_transcription,
 };
-use watcher::{start_watching, stop_watching, WatcherState};
+use watcher::{start_watching, stop_watching};
+#[cfg(desktop)]
 use tauri::menu::{Menu, MenuItem};
+#[cfg(desktop)]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager};
+#[cfg(desktop)]
+use tauri::{AppHandle, Emitter};
+use tauri::Manager;
 
 /// Restore the main window from the tray.
+#[cfg(desktop)]
 fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -30,6 +35,7 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
+#[cfg(desktop)]
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show doc-md", true, None::<&str>)?;
     let stickies = MenuItem::with_id(app, "toggle-stickies", "Toggle sticky notes", true, None::<&str>)?;
@@ -93,11 +99,14 @@ pub fn run() {
             }
             app.manage(vault_state);
 
-            // Initialize watcher state (empty until a vault is opened)
-            app.manage(WatcherState::new());
-
-            // System tray: close-to-tray restore, sticky toggle, quit
-            setup_tray(app)?;
+            // Desktop only: vault watcher state (empty until a vault is
+            // opened) and the system tray (close-to-tray restore, sticky
+            // toggle, quit). Neither exists on iOS/Android.
+            #[cfg(desktop)]
+            {
+                app.manage(watcher::WatcherState::new());
+                setup_tray(app)?;
+            }
 
             Ok(())
         })
@@ -134,6 +143,8 @@ pub fn run() {
                     screenshot::on_overlay_destroyed(window.app_handle());
                 }
             }
+            #[cfg(not(desktop))]
+            let _ = (window, event);
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

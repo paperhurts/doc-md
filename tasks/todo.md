@@ -1,21 +1,39 @@
 # Session scratchpad
 
-## 2026-09-27: Mobile planning (iOS first, replace Google Keep). SESSION CLOSED
+## 2026-09-27: M1 (#72) on the Mac. IN PROGRESS
 
-Done (planning only, no app code):
-- [x] Decisions captured (iPhone first, Tauri iOS, TestFlight via CI, Mac dev loop, GitHub-API sync to `paperhurts/dm-notes`, Keep import, all notes on the home grid, no Keep colors)
-- [x] Tauri iOS facts verified against the v2 docs (signing env vars, per-platform config, Info.ios.plist, entitlements)
-- [x] docs/MOBILE.md design spec; PLAN.md Phase 13 + dependency graph
-- [x] Issues: epic #71; #72 #73 #21 #74 #75 #76 (MVP); #77 #78 #79 (post-MVP)
-- [x] PR #81 (plan) merged; PR #82 (#80 ports: HMR 5422, preview 4420) merged, #80 closed
-- [x] Plan page for Sid: https://claude.ai/artifact/QsWLmuyhSXRCFqfdKdcr5B (private; mirrors docs/MOBILE.md)
+Plan: ~/.claude/plans/vast-yawning-clover.md (three phases, two PRs).
 
-Waiting on Sid:
-- M1 Apple setup (#72): App Store Connect app record for com.paperhurts.docmd, Admin API key, GitHub secrets APPLE_API_ISSUER / APPLE_API_KEY_ID / APPLE_API_KEY_P8 / APPLE_DEVELOPMENT_TEAM
-- Mac toolchain (#72): Xcode, `brew install cocoapods gh`, `gh auth login`, rustup iOS targets, Node, iPhone Developer Mode + Web Inspector, Safari developer features
-- Create private repo `paperhurts/dm-notes`
+**Phase A (code, no Xcode needed).** Done on `issue-72-ios-foundation`, not pushed.
+- [x] package-lock.json synced (npm ci was failing)
+- [x] Rust: tray + notify watcher cfg(desktop), watcher mobile stubs, phone vault recomputed each launch + canonicalized, 2 tests
+- [x] tauri.ios.conf.json + Info.ios.plist
+- [x] platform.ts (+9 tests); App/palette/settings/FileExplorer gating (+8 tests); M1 layout stopgap; empty-vault fix
+- [x] ci.yml ios-check; ios.yml TestFlight (Xcode 26.6 on macos-26)
+- [x] Docs: RELEASING iOS section, TECHNICAL_CONTEXT gating, MOBILE/PLAN status, README
+- [x] Browser check at ?mobile=1 (390x844) + desktop unchanged
+- [ ] Sid: handoff tests (tasks/user.md) → then push + PR 1
 
-Next session: a LOCAL Claude Code session on the Mac (Claude Desktop app or `claude remote-control` in the clone):
-- Start M1 (#72) on `issue-72-ios-foundation`: gating + tauri.ios.conf.json + Info.ios.plist + ios.yml. Then Sid runs `npm run tauri ios init`, commits gen/apple, and runs `tauri ios dev` on the iPhone
-- Check 5420/5422 are free on the Mac first (`lsof -i :5420 -i :5422`)
-- M2 (#73) can proceed in mock mode in parallel
+**Mac setup**
+- [x] Disk: was 97% full (Xcode blocked). Removed 2 Ollama models (Sid OK'd), Sid uninstalled WoW → 145 GB free
+- [x] Rust 1.98.1 + aarch64-apple-ios(-sim)
+- [x] Xcode 27.2 installed (iOS 27.2 SDK + simulator); xcode-select + license done (2026-12-09)
+- [x] brew install cocoapods xcodegen
+- [ ] Sid: `sudo xcodebuild -runFirstLaunch`; Apple ID in Xcode + Apple Development certificate (0 signing identities so far)
+- [x] Local iOS `cargo check` clean, after bumping swift-rs 1.0.7 → 1.0.9 (Xcode 27 swiftbuild fix, commit 61b7ada)
+
+**Phase B: first device run, 2026-12-09.** The app installs, then iOS 27 traps it at launch (no UIScene lifecycle; tao 0.34.8 predates scenes). Sid chose to **upgrade Tauri**:
+- [x] tauri 2.10.3 → 2.13 (tao 0.38), tauri-build 2.8, dialog 2.9, global-shortcut 2.4; npm @tauri-apps/api 2.13 + plugin-dialog 2.9
+- [x] Info.ios.plist: `UIApplicationSceneManifest` (scenes opt-in)
+- [x] Verify: npm test/build, desktop cargo test, iOS cargo check, `tauri ios dev` on HK-16 (app stays up, vault created, notes saved)
+- [x] Team ID in tauri.ios.conf.json (Sid OK'd); ios.yml team secret optional
+- [x] Device fixes: no focus zoom (viewport), Stick hidden, flat vault (Documents root). Sid confirmed all three on the phone
+- [x] Docs: RELEASING dev loop + Xcode 27 notes, TECHNICAL_CONTEXT, MOBILE, status
+- [x] Desktop regression on the Mac: Sid passed it (tray, watcher, stickies, settings, zoom)
+- [x] Pushed + PR #85 (Phase A and B together: one PR instead of two, since the device work landed on the same branch)
+- [ ] CI green on #85 (ci build + new ios-check) → merge is Sid's call
+- [ ] Windows desktop re-test after the Tauri upgrade (Sid, next time on the PC)
+- [ ] Phase C: Apple setup → ios.yml → TestFlight
+
+**Phase B:** `tauri ios init` (after signing identity exists), commit gen/apple, `tauri ios dev` on iPhone, device fixes → PR 2
+**Phase C:** Apple setup + secrets → ios.yml → TestFlight → #72 acceptance

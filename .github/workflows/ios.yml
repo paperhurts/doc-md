@@ -1,0 +1,126 @@
+name: iOS (TestFlight)
+
+# Builds the iPhone app and uploads it to TestFlight. Runs on demand
+# (Actions → iOS (TestFlight) → Run workflow) and on every v* tag, next to
+# the desktop release. TestFlight builds expire after 90 days, so run it at
+# least every ~80 days even with no changes. See RELEASING.md → iOS.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+# Two uploads racing for the same version are never useful
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  # App Store Connect has required Xcode 26 / the iOS 26 SDK for uploads
+  # since 2026-04-28. Pinned, so a runner-image update can't change the
+  # toolchain under a release; bump it deliberately.
+  XCODE_APP: /Applications/Xcode_26.6.app
+
+jobs:
+  testflight:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # Fail in seconds with a readable message instead of deep inside
+      # xcodebuild when the one-time setup isn't finished.
+      # The development team comes from tauri.ios.conf.json; an
+      # APPLE_DEVELOPMENT_TEAM secret, if set, overrides it.
+      - name: Check prerequisites
+        env:
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          missing=()
+          for name in APPLE_API_ISSUER APPLE_API_KEY_ID APPLE_API_KEY_P8; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Missing repository secrets: ${missing[*]} (see RELEASING.md → iOS)"
+            exit 1
+          fi
+          if [ ! -d src-tauri/gen/apple ]; then
+            echo "::error::src-tauri/gen/apple is not committed yet. Run 'npm run tauri ios init' on the Mac first (RELEASING.md → iOS)"
+            exit 1
+          fi
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ios
+
+      # Tauri's automatic signing and altool both read the App Store Connect
+      # API key from a .p8 file. altool only looks in fixed folders, by name.
+      - name: Install App Store Connect API key
+        env:
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          mkdir -p ~/private_keys
+          key_path="$HOME/private_keys/AuthKey_${APPLE_API_KEY_ID}.p8"
+          echo "$APPLE_API_KEY_P8" | base64 --decode > "$key_path"
+          chmod 600 "$key_path"
+          echo "APPLE_API_KEY_PATH=$key_path" >> "$GITHUB_ENV"
+
+      # Automatic signing: Tauri creates/fetches the certificate and
+      # provisioning profile through the API key (Admin access needed).
+      # The run number is appended to the version as the build number, so
+      # every upload is unique, as App Store Connect requires.
+      # An unset secret arrives as an EMPTY variable, which would still
+      # override the team in tauri.ios.conf.json, so export it only when set.
+      - name: Build IPA
+        env:
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY_ID }}
+          TEAM_OVERRIDE: ${{ secrets.APPLE_DEVELOPMENT_TEAM }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          if [ -n "$TEAM_OVERRIDE" ]; then export APPLE_DEVELOPMENT_TEAM="$TEAM_OVERRIDE"; fi
+          npm run tauri ios build -- --ci --export-method app-store-connect --build-number "$BUILD_NUMBER"
+
+      - name: Keep the IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: doc-md-ios-${{ github.run_number }}
+          path: src-tauri/gen/apple/build/arm64/*.ipa
+          retention-days: 14
+
+      - name: Upload to TestFlight
+        env:
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+        run: |
+          ipa=$(ls src-tauri/gen/apple/build/arm64/*.ipa)
+          xcrun altool --upload-app --type ios --file "$ipa" \
+            --apiKey "$APPLE_API_KEY_ID" --apiIssuer "$APPLE_API_ISSUER"
+
+      - name: Remove API key
+        if: always()
+        run: rm -f ~/private_keys/AuthKey_*.p8

@@ -21,6 +21,13 @@ Vite dev server runs on port **5420** (configured in `vite.config.ts`). With `TA
 # PowerShell
 Get-NetTCPConnection -LocalPort 5420 | Select-Object -ExpandProperty OwningProcess | ForEach-Object { Stop-Process -Id $_ -Force }
 ```
+On the Mac (the iOS dev loop; the Windows port registry doesn't exist there), check before starting a dev server:
+```bash
+lsof -i :5420 -i :5422   # no output = free
+```
+
+### iOS
+All `tauri ios` commands need macOS with Xcode. The dev loop, the one-time `gen/apple` generation and the TestFlight pipeline are in RELEASING.md → iOS.
 
 ## Architecture Overview
 
@@ -34,6 +41,14 @@ The Python sidecar was eliminated in PR #18 because:
 - Simpler architecture (no IPC protocol, no process management)
 - Faster startup (no sidecar boot time)
 - All Python logic was simple enough to port to TypeScript
+
+### Desktop vs mobile
+One codebase; desktop-only features are gated on both sides.
+- **Rust**: `cfg(desktop)` covers the tray (`lib.rs`), the `notify` vault watcher (`watcher.rs`), screenshot capture (`screenshot.rs`) and transcription (`transcription/`, also behind the `transcription` feature). Their crates sit in the desktop-target dependency block of `Cargo.toml`. On iOS/Android the same commands exist as stubs (watcher: no-ops; capture/transcription: return an error), so `generate_handler!` stays unconditional. CI's `ios-check` job runs `cargo check --target aarch64-apple-ios` on every PR.
+- **Phone vault**: always the app's Documents folder itself, named "doc-md" (`VaultState::new`, `commands/vault.rs`), **recomputed every launch**, never read from `vault-config.json`. iOS moves the app container (new UUID in the absolute path) when the app updates, so a stored path would break. The path is canonicalized to match `list_files` output (`/var` → `/private/var`). `Info.ios.plist` makes the folder visible in Files → On My iPhone → doc-md.
+- **Frontend**: `src/lib/services/platform.ts` (`isIOS` / `isAndroid` / `isMobile`) detects the platform from the user agent, synchronously so the shell can be chosen before mount. `?mobile=1` forces the mobile path in a plain browser (mock mode). On mobile, `App.svelte` skips close-to-tray, stickies, screenshot and zoom init; `CommandPalette` hides commands marked `desktopOnly`; `SettingsPanel` hides the Display/Screenshot/Transcription sections; `FileExplorer` has no folder picker.
+- **Generated-file churn**: tauri-build rewrites `src-tauri/gen/schemas/acl-manifests.json` for whichever target built last. An iOS build drops the desktop-only `global-shortcut` plugin from it. Don't commit that variant: `git checkout -- src-tauri/gen/schemas/acl-manifests.json`, or run a desktop `cargo check` before committing.
+- **M1 layout stopgap** (until the mobile shell, #73): on mobile the backlinks panel is hidden and the file tree is a "Files" toggle that closes when a note opens.
 
 ### Data flow
 ```
@@ -62,7 +77,7 @@ User action → Svelte component → VaultStore → Tauri IPC (file I/O only) �
 - Mock engine: `startTranscription()` outside Tauri runs a 1.2 s interval over a canned script, alternating sources, each line partial-then-final; model downloads emit fake progress. Fully drives the UI at :5420 and in Vitest (fake timers).
 
 ### Transcription engine (`src-tauri/src/transcription/`, Cargo feature `transcription`, default-ON)
-- **Feature gate**: `all(desktop, feature = "transcription")`; deps (`whisper-rs`, `cpal`, `ureq`) are optional + desktop-target-gated. Default-ON so CI/release always build it; `cargo tauri dev --no-default-features` for lean dev builds. **Build toolchain: CMake + LLVM/libclang** (whisper.cpp via CMake, bindgen needs libclang — the `WHISPER_DONT_GENERATE_BINDINGS` shortcut does NOT work on Windows: the shipped bindings are Linux-generated and their glibc struct-size asserts fail under MSVC).
+- **Feature gate**: `all(desktop, feature = "transcription")`; deps (`whisper-rs`, `cpal`, `ureq`) are optional + desktop-target-gated. Default-ON so CI/release always build it; `cargo tauri dev -- --no-default-features` for lean dev builds. **Build toolchain: CMake + LLVM/libclang** (whisper.cpp via CMake, bindgen needs libclang — the `WHISPER_DONT_GENERATE_BINDINGS` shortcut does NOT work on Windows: the shipped bindings are Linux-generated and their glibc struct-size asserts fail under MSVC).
 - **audio.rs**: mic = default input device; system audio = WASAPI loopback — `build_input_stream` on the default *output* device using `default_output_config()` (input-config calls fail on render devices). Callbacks downmix + linear-resample to 16 kHz mono (`chunker::to_mono_16k`) and send over mpsc. Streams die on default-device switch: capture loop rebuilds with 1 s backoff, gives up with a status event after 5 straight failures (mic failure message includes the Windows privacy-settings hint).
 - **chunker.rs** (pure, unit-tested): energy-based VAD. Finals flush at a >= 700 ms trailing-silence boundary (natural pause = clean cut — the plan's overlap+dedup was dropped for v1 simplicity; hard cap 12 s can clip mid-word, documented tradeoff) or at the 12 s cap; partial snapshots of the growing buffer every >= 2.5 s (throttled to 3x the last inference cost so slow machines don't fall behind); all-silent audio is discarded. Timestamps derive from consumed-sample counts.
 - **Silence synthesis**: WASAPI loopback emits nothing while the machine is quiet — the engine thread synthesizes zero-samples from wall-clock gaps (> 400 ms) for the system source so pause-flushes fire and timestamps track real time.

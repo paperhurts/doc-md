@@ -40,3 +40,9 @@ Round-0 report "preview doesn't work / doesn't swap documents" was written off a
 
 ## 2026-08-09 — Mock-mode green does not clear the desktop app
 User test of #47 failed on bugs that were invisible in browser mock mode: Vite dep re-optimization reloading the app mid-flow, overlay window timing (IPC latency), FS watcher noise from repo-as-vault. Pattern: mock mode validates logic, NOT windowing/IPC/dev-server behavior. Before handing off desktop features: (1) pre-bundle every lazily-imported Tauri module in optimizeDeps, (2) reason about window show/hide timing against slow IPC, (3) assume the user's vault is hostile (their code repo). Also: I cannot drive the native window remotely — desktop flows need the user's hands; write the handoff steps to be diagnosable from their prose.
+
+## 2026-12-09 — Run every command before putting it in a handoff
+The desktop-check handoff told Sid to run `npm run tauri dev -- --no-default-features`. npm eats the first `--`, so the Tauri CLI got `--no-default-features` as its own option and refused it. Tauri's runner (cargo) arguments go after a `--` that Tauri sees: `npx tauri dev -- --no-default-features`, or `npm run tauri dev -- -- --no-default-features`. The README had carried the same wrong form (`cargo tauri dev --no-default-features`) since the transcription work. Rule: every command in tasks/user.md or the docs gets executed, or at least `--help`-checked, by me first. The user's first run must not be its first run.
+
+## 2026-12-09 — `lsof` exit status lies for multi-port checks
+`lsof -i :5420 -i :5422 >/dev/null && echo busy || echo free` reported "free" while Vite was listening on 5420: lsof exits non-zero if *any* of its search criteria matched nothing (5422 was idle). Check by output, not exit code: `out=$(lsof -nP -iTCP:5420 -iTCP:5422 -sTCP:LISTEN); [ -n "$out" ]`. The human-facing docs ("no output means free") were right all along; only my scripted shortcut was wrong.
