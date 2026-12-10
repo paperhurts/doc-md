@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- **Undo right after switching tabs no longer replaces the note with the previous tab's text** (#91). Before, pressing Ctrl+Z in a tab you had just switched to brought back the other tab's text, and auto-save wrote it over the note. Each open note now has its own editor, so Undo only undoes edits made in the note you are looking at. A tab's undo history starts fresh each time you switch to it.
+- **Undo no longer reverts changes that came from outside the editor** (#91): another program changing the open file, or transcript lines being added. Undoing one of those used to save the older text over the file. Your own edits from before such a change can still be undone.
+
 ## v0.3.0 — 2026-08-12
 
 ### Features

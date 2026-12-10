@@ -7,6 +7,7 @@
   import { applyFormat, type SelectionInfo, type FormatAction } from "../editor/toolbar";
   import { minimalChange, isPureAppend } from "../editor/diff";
   import { transcriptFollow } from "../stores/transcriptFollow.svelte";
+  import { Transaction } from "@codemirror/state";
 
   let {
     content = "",
@@ -151,8 +152,9 @@
     }
   });
 
-  // Update editor content when the prop changes externally (switching files,
-  // transcript appends, FS-watcher refreshes). Dispatch only the changed span
+  // Update editor content when the prop changes externally (transcript
+  // appends, FS-watcher refreshes; a different FILE gets a different editor,
+  // see EditorPane's {#key file}). Dispatch only the changed span
   // so CM maps the cursor through it and the scroll position survives —
   // full-document replacement yanked the user to the top of the file.
   $effect(() => {
@@ -168,7 +170,12 @@
           untrack(() => transcriptFollow.shouldFollow) && isPureAppend(change, oldDoc.length);
         syncingExternal = true;
         try {
-          view.dispatch({ changes: change });
+          // Not an edit the user made, so it stays out of the undo history:
+          // Undo must never bring back text the note no longer has (the
+          // parent would store it and auto-save it over the file, #91). The
+          // user's own earlier edits stay undoable; CodeMirror rebases them
+          // over this change.
+          view.dispatch({ changes: change, annotations: Transaction.addToHistory.of(false) });
         } finally {
           syncingExternal = false;
         }

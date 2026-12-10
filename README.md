@@ -129,7 +129,10 @@ doc-md/
 | Ctrl+Shift+E | Cycle view mode (MD source → Split → Preview-edit) |
 | Ctrl+= / Ctrl+- | Zoom the UI in / out (also Ctrl+Scroll; browser-style, persisted) |
 | Ctrl+0 | Reset UI zoom to 100% |
+| Ctrl+Z / Ctrl+Shift+Z | Undo / redo your edits in the current note |
 | Escape | Close modals, cancel rename |
+
+Undo belongs to the note you are in: it never reaches into another tab, and its history starts fresh each time you switch to a tab. Changes that did not come from your typing (another program changing the file, transcript lines) are not undone.
 
 ## Writing Notes
 
