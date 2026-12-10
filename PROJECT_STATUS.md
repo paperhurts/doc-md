@@ -6,7 +6,7 @@
 ## Current State
 - **Ports (#80, 2026-09-27):** HMR websocket moved off Tauri's default 1421 to **5422**; `vite preview` pinned to **4420** (strictPort). With dev on 5420, doc-md stays in its 5420 block of the machine port registry (`%APPDATA%\server-start\config.toml`).
 
-**Now: Phase 13 (mobile, #71), M1 (#72).** doc-md **runs on Sid's iPhone** (dev build, 2026-12-09). Branch `issue-72-ios-foundation`, not pushed. It waits on the desktop re-test after the Tauri 2.13 upgrade (tasks/user.md), then the push + PR, then Phase C (Apple setup → TestFlight). See "Recent Work (2026-12-09)".
+**Now: Phase 13 (mobile, #71), M1 (#72).** doc-md **runs on Sid's iPhone** (dev build, 2026-12-09). **PR #85** (branch `issue-72-ios-foundation`) is open, with the Mac desktop re-test passed. Next: CI green → merge (Sid's call), a Windows re-test after the Tauri upgrade, then Phase C (Apple setup → TestFlight). See "Recent Work (2026-12-09)".
 
 Phases 1-9 complete; Phase 10 (Plugin System) not started. v0.2.0 shipped the July 2026 wave (user-tested 2026-07-18):
 - Preview-edit view mode (#36) — CM6 live preview, 3 view modes, Ctrl+Shift+E

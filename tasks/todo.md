@@ -29,8 +29,11 @@ Plan: ~/.claude/plans/vast-yawning-clover.md (three phases, two PRs).
 - [x] Team ID in tauri.ios.conf.json (Sid OK'd); ios.yml team secret optional
 - [x] Device fixes: no focus zoom (viewport), Stick hidden, flat vault (Documents root). Sid confirmed all three on the phone
 - [x] Docs: RELEASING dev loop + Xcode 27 notes, TECHNICAL_CONTEXT, MOBILE, status
-- [ ] Desktop regression on the Mac (handoff, tasks/user.md); Windows when Sid is back on it
-- [ ] Push + PR (Phase A and B together: one PR instead of two, since the device work landed on the same branch)
+- [x] Desktop regression on the Mac: Sid passed it (tray, watcher, stickies, settings, zoom)
+- [x] Pushed + PR #85 (Phase A and B together: one PR instead of two, since the device work landed on the same branch)
+- [ ] CI green on #85 (ci build + new ios-check) → merge is Sid's call
+- [ ] Windows desktop re-test after the Tauri upgrade (Sid, next time on the PC)
+- [ ] Phase C: Apple setup → ios.yml → TestFlight
 
 **Phase B:** `tauri ios init` (after signing identity exists), commit gen/apple, `tauri ios dev` on iPhone, device fixes → PR 2
 **Phase C:** Apple setup + secrets → ios.yml → TestFlight → #72 acceptance
