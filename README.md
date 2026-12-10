@@ -70,7 +70,7 @@ cargo tauri build
 # Faster dev builds without the Whisper transcription engine
 # (skips the whisper.cpp compile; transcription notes show
 # "not available in this build" instead)
-cargo tauri dev --no-default-features
+cargo tauri dev -- --no-default-features
 ```
 
 ## Testing

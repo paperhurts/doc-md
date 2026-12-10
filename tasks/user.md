@@ -10,7 +10,7 @@ Branch `issue-72-ios-foundation` (local on the Mac, **not pushed yet**).
 
 ## Test: desktop app on the Mac (~10 min first build)
 1. Tell me you're done with the phone for now. I'll stop the phone's dev server, since the desktop app needs the same port.
-2. Run `npm run tauri dev -- --no-default-features` in `~/dev/doc-md`. That flag skips the Whisper engine, which would need CMake.
+2. Run `npx tauri dev -- --no-default-features` in `~/dev/doc-md`. The flag after `--` goes to cargo and skips the Whisper engine, which would need CMake. (With npm it needs two: `npm run tauri dev -- -- --no-default-features`.)
 3. Expect:
    - The doc-md window opens, and a doc-md icon appears in the **menu bar** with Show / Toggle sticky notes / Quit.
    - **Open a vault folder:** make a scratch folder with a `.md` file in it. Edit that file in TextEdit and save; doc-md updates within a second (the file watcher).

@@ -5,7 +5,7 @@ edition = "2021"
 
 [features]
 # Local Whisper transcription. Default-ON so CI/release always build it;
-# lean dev builds: cargo tauri dev --no-default-features
+# lean dev builds: cargo tauri dev -- --no-default-features
 default = ["transcription"]
 transcription = ["dep:whisper-rs", "dep:cpal", "dep:ureq"]
 
