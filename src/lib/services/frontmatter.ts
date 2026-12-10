@@ -109,6 +109,20 @@ export function splitFrontmatter(content: string): SplitNote {
   return { block: content.slice(0, parsed.length), body: content.slice(parsed.length) };
 }
 
+/**
+ * Put a block and a body back together after the body was edited on its own
+ * (the phone editor hides the block). The body comes from the editor with
+ * `\n` line endings, so the block is brought to `\n` too rather than leaving
+ * the file with a mix; and a block that ended the file gets the blank line
+ * that has to separate it from text.
+ */
+export function composeNote(block: string, body: string): string {
+  if (!block) return body;
+  let head = block.replace(/\r\n/g, "\n");
+  if (body && !head.endsWith("\n")) head += "\n\n";
+  return head + body;
+}
+
 /** Inline value of a top-level key ("" for a key with only a nested value); undefined when absent. */
 export function getField(content: string, key: string): string | undefined {
   const parsed = parseBlock(content);

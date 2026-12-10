@@ -53,13 +53,21 @@ const DEFAULTS: AppSettings = {
 
 class SettingsStore {
   settings = $state<AppSettings>({ ...DEFAULTS });
+  /** Defaults for this shell: the built-in ones plus any platform overrides given to init(). */
+  private defaults: AppSettings = { ...DEFAULTS };
 
-  init() {
+  /**
+   * Load saved settings. `platformDefaults` replace the built-in defaults for
+   * values the user has not set (the phone shell starts with larger text).
+   */
+  init(platformDefaults: Partial<AppSettings> = {}) {
+    this.defaults = { ...DEFAULTS, ...platformDefaults };
+    this.settings = { ...this.defaults };
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        this.settings = { ...DEFAULTS, ...parsed };
+        this.settings = { ...this.defaults, ...parsed };
       }
     } catch {
       // Corrupted settings — use defaults
@@ -74,7 +82,7 @@ class SettingsStore {
   }
 
   reset() {
-    this.settings = { ...DEFAULTS };
+    this.settings = { ...this.defaults };
     localStorage.removeItem(STORAGE_KEY);
     this.applyCSS();
   }

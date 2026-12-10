@@ -9,6 +9,7 @@ import {
   getTags,
   setTags,
   cleanLabel,
+  composeNote,
 } from "./frontmatter";
 import { parseNote } from "./parser";
 
@@ -61,6 +62,31 @@ describe("splitFrontmatter", () => {
 
   it("leaves a body that starts with indented text alone", () => {
     expect(lossless("---\na: b\n---\n\n    code\n").body).toBe("    code\n");
+  });
+});
+
+describe("composeNote", () => {
+  it("is the inverse of splitFrontmatter for an untouched note", () => {
+    for (const note of ["Body", "---\npinned: true\n---\n\nBody\n", "---\na: b\n---\nBody", ""]) {
+      const { block, body } = splitFrontmatter(note);
+      expect(composeNote(block, body)).toBe(note);
+    }
+  });
+
+  it("separates a block that ended the file from newly typed text", () => {
+    const { block } = splitFrontmatter("---\npinned: true\n---");
+    expect(composeNote(block, "first words")).toBe("---\npinned: true\n---\n\nfirst words");
+    expect(composeNote(block, "")).toBe("---\npinned: true\n---");
+  });
+
+  it("brings a CRLF block in line with the editor's LF body", () => {
+    const { block } = splitFrontmatter("---\r\npinned: true\r\n---\r\n\r\nold\r\n");
+    expect(composeNote(block, "new\ntext\n")).toBe("---\npinned: true\n---\n\nnew\ntext\n");
+  });
+
+  it("a body that now starts with its own fence stays part of the body", () => {
+    // Typed in the phone editor: it is text until the note is next opened
+    expect(composeNote("", "---\nk: v\n---\n")).toBe("---\nk: v\n---\n");
   });
 });
 

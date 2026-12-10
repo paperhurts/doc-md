@@ -90,6 +90,8 @@ class VaultStore {
    * the note was renamed or deleted. */
   private writeQueue: Promise<unknown> = Promise.resolve();
   private restoringSession = false;
+  /** False until the first index build is done; refreshFromDisk waits for it. */
+  private ready = false;
 
   get activeFile(): OpenFile | undefined {
     return this.openFiles.find((f) => f.path === this.activeFilePath);
@@ -120,6 +122,7 @@ class VaultStore {
         // Reopen first: the note you were in shows up while the index builds
         await this.restoreSession();
         await this.buildIndex();
+        this.ready = true;
         this.refreshBacklinks();
         await this.startFileWatcher();
       }
@@ -131,6 +134,7 @@ class VaultStore {
   async openVault(path: string) {
     try {
       await this.flushAll();
+      this.ready = false;
       const config = await setCurrentVault(path);
       this.vault = config;
       this.openFiles = [];
@@ -138,6 +142,7 @@ class VaultStore {
       await this.refreshTree();
       await this.restoreSession();
       await this.buildIndex();
+      this.ready = true;
       this.refreshBacklinks();
       await this.startFileWatcher();
     } catch (e) {
@@ -514,7 +519,8 @@ class VaultStore {
    * app returns to the foreground (and, later, after a sync).
    */
   async refreshFromDisk() {
-    if (!this.vault) return;
+    // Not during start-up: the first index build is already reading everything
+    if (!this.vault || !this.ready) return;
     // Our own unsaved text goes to disk first, so nothing read back is older
     await this.flushAll();
     await this.refreshTree();

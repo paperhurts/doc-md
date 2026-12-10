@@ -5,6 +5,8 @@
 import { ViewPlugin, type ViewUpdate, EditorView } from "@codemirror/view";
 import { keymap } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
+import { undo, redo } from "@codemirror/commands";
+import { startCompletion } from "@codemirror/autocomplete";
 
 const MOD = typeof navigator !== "undefined" && /Mac/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
@@ -39,6 +41,46 @@ export const FORMAT_BUTTONS: {
   { action: "checkbox", label: "☑", group: 3 },
   { action: "blockquote", label: ">", group: 3 },
 ];
+
+/**
+ * Everything a toolbar button can ask of the editor: the formatting actions,
+ * plus what the phone's keyboard toolbar adds (there is no Ctrl+Z on a
+ * touch keyboard, and `[[` / `#` are two keyboard layers away).
+ * - `link-note`: insert `[[]]` and open the note-name suggestions
+ * - `tag`: insert `#`
+ * - `blur`: drop focus, which puts the on-screen keyboard away
+ */
+export type EditorCommand = FormatAction | "undo" | "redo" | "link-note" | "tag" | "blur";
+
+/** Run a toolbar command against the editor. */
+export function runEditorCommand(view: EditorView, command: EditorCommand): void {
+  switch (command) {
+    case "undo":
+      undo(view);
+      view.focus();
+      break;
+    case "redo":
+      redo(view);
+      view.focus();
+      break;
+    case "link-note":
+      applyFormat(view, "wikilink");
+      // Suggestions normally open on typed input; a button press is not that
+      startCompletion(view);
+      break;
+    case "tag": {
+      const { from, to } = view.state.selection.main;
+      view.dispatch({ changes: { from, to, insert: "#" }, selection: { anchor: from + 1 } });
+      view.focus();
+      break;
+    }
+    case "blur":
+      view.contentDOM.blur();
+      break;
+    default:
+      applyFormat(view, command);
+  }
+}
 
 /** Apply a markdown formatting action to the current selection. */
 export function applyFormat(view: EditorView, action: FormatAction): void {
@@ -155,15 +197,20 @@ function cycleHeading(view: EditorView, pos: number): void {
 
 function toggleLinePrefix(view: EditorView, pos: number, prefix: string): void {
   const line = view.state.doc.lineAt(pos);
-  if (line.text.startsWith(prefix)) {
-    view.dispatch({
-      changes: { from: line.from, to: line.from + prefix.length, insert: "" },
-    });
-  } else {
-    view.dispatch({
-      changes: { from: line.from, to: line.from, insert: prefix },
-    });
-  }
+  const sel = view.state.selection.main;
+  const removing = line.text.startsWith(prefix);
+  // A bare cursor is placed explicitly. Left to itself it stays put, which
+  // on an empty line means BEFORE the new "- [ ] ", so the next keystroke
+  // would land in front of the marker. Selections map through as before.
+  const shifted = removing
+    ? Math.max(line.from, sel.head - prefix.length)
+    : sel.head + prefix.length;
+  view.dispatch({
+    changes: removing
+      ? { from: line.from, to: line.from + prefix.length, insert: "" }
+      : { from: line.from, to: line.from, insert: prefix },
+    ...(sel.empty ? { selection: { anchor: shifted } } : {}),
+  });
 }
 
 /** ViewPlugin that tracks selection changes and fires a callback with position info. */

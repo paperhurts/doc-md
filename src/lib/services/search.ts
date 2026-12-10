@@ -92,6 +92,19 @@ export class SearchIndex {
     });
   }
 
+  /**
+   * Paths of the notes matching a query, best match first, with no snippets
+   * and no small result cap: for filtering a list of notes rather than
+   * showing a results panel.
+   */
+  searchPaths(query: string, limit = 500): string[] {
+    if (!query.trim()) return [];
+    return this.index
+      .search(query)
+      .slice(0, limit)
+      .map((hit) => hit.id as string);
+  }
+
   /** Generate a context snippet with <mark> highlighting around matching terms. */
   private generateSnippet(content: string, query: string, maxLength = 200): string {
     const terms = query
