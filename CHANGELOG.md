@@ -7,6 +7,7 @@
 - **macOS: Ctrl+D and Ctrl+K no longer change the note** (#97). With the cursor in the editor, Ctrl+D deleted the character after the cursor before opening the daily note, and Ctrl+K deleted the rest of the line before opening the command palette; auto-save then wrote the damaged note. Ctrl+Shift+F and Ctrl+Shift+E also grew the selection behind the search box and the view-mode switch. All four now only run the app's shortcut. Windows and Linux were not affected and behave as before.
 - **Settings → Keyboard Shortcuts shows ⌘ on a Mac** (#97), and the README says which keys work on each platform.
 - **Command palette: arrow keys move one row at a time** (#106). Each key press was handled twice, so Down and Up skipped every second command, Enter on "Open file…" or "Switch theme…" went straight on to pick the first entry, and Escape inside one of those lists closed the palette instead of going back.
+- **Command palette: the list scrolls with the arrow keys** (#106). The highlight used to walk off the bottom of the list, out of sight. The highlighted row now stays in view, and typing a filter or leaving a sub-list takes the list back to the top.
 
 ## v0.3.0 — 2026-08-12
 

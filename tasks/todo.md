@@ -69,5 +69,9 @@ Branch `issue-106-palette-keys`, stacked on `issue-97-mac-ctrl-d` in the same wo
 - [x] Fix: one `handleKeydown` binding in `CommandPalette.svelte`
 - [x] `npm test` (169), `npm run build`, browser check with real key presses
 - [x] CHANGELOG, PROJECT_STATUS, handoff in `tasks/user.md`
-- [ ] Sid: 20-second check, then push #97 and #106 (rebase both onto `origin/main` first)
+- [x] Sid: row-by-row confirmed; second report: the list does not scroll with the arrows
+- [x] Failing tests first, then `revealSelected()` + reset to the top on a new filter or list (8 tests in the file, 173 in all)
+- [x] Browser check: all 17 rows down and up, each highlighted row inside the list's box; filter after scrolling
+- [x] Lesson written (walk a list to its end)
+- [ ] Sid: 30-second scroll check, then push #106 (after #97)
 - [ ] Sid: delete the unused `.claude/worktrees/issue-106-palette-keys`?

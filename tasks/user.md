@@ -1,17 +1,19 @@
-# Command palette arrow keys (#106): fixed, ready for a 20-second check (2026-12-10)
+# Command palette keys (#106): scrolling fixed too, ready for a 30-second check (2026-12-10)
 
-You found this while testing #97: Down in the palette jumped two rows, so "New note" needed the mouse.
+Two reports from you, both fixed on branch `issue-106-palette-keys`:
+1. **Down jumped two rows**, so "New note" needed the mouse. The palette listened for keys in two places, so every press counted twice. That also made Enter run a command twice and made Esc inside "Open file…" close the whole palette. You confirmed row-by-row works.
+2. **The highlight walked off the bottom and the list did not scroll.** The list now scrolls to keep the highlighted row in view.
 
-**Cause:** the palette listened for keys in two places, so every key press counted twice. That also made Enter run a command twice and made Esc inside "Open file…" close the whole palette. It was already like this before #97.
+Both were already in the app before #97.
 
-**To check:** the server you started for #97 (port 5423) already serves the fix, because both fixes live in the same folder. If you stopped it, start it again with the command in the #97 section below.
+**To check:** the app you have running from this folder picks the fix up by itself. If the palette still behaves the old way, quit that app and start it again with the command in the #97 section below.
 
-1. Reload http://localhost:5423.
-2. Press **Cmd+K**, then **Down** once. **"New note" is highlighted.** Down again: "New from template…". Up: back to "New note".
-3. Press **Enter**. **One "Note name:" box appears.** Press Esc to cancel it.
-4. Press Cmd+K, then Enter on "Open file…". **The list of notes shows and no note opens by itself.** Press Esc once: **you are back at the command list**, and the palette is still open.
+1. Press **Cmd+K** and hold **Down**. The highlight goes down one row at a time and **the list scrolls with it**, all the way to "Settings" at the bottom.
+2. Hold **Up**. It scrolls back to "Open file…" at the top.
+3. Press Down until you are near the bottom, then type `e`. **The list jumps back to the top**, with the first row highlighted.
+4. Clear the box, press **Down** once and **Enter**: one "Note name:" box. Esc cancels it.
 
-Nothing is pushed. This fix is on its own branch, `issue-106-palette-keys`, which sits on top of the #97 branch. When you say both passed, I push them and open two PRs, #97 first.
+Nothing is pushed for this fix yet. It sits on top of the #97 branch, so #97 merges first.
 
 One leftover to decide: I made a spare copy of the project at `.claude/worktrees/issue-106-palette-keys` and then could not use it. It holds a fresh copy of `main` and its installed packages (about 150 MB), nothing of yours. Say "delete it" and I remove it.
 
