@@ -1,6 +1,6 @@
-# Ctrl+D / Ctrl+K on the Mac no longer change the note (#97): ready for your test (2026-12-10)
+# Ctrl+D / Ctrl+K on the Mac no longer change the note (#97): tested, PR open (2026-12-10)
 
-Nothing is pushed. When you say the checks below passed, I push branch `issue-97-mac-ctrl-d` and open the PR.
+You ran check 2 (the real app) on 2026-12-10 and every step passed; in check 1 (the browser) you got as far as step 5 without a problem. Branch `issue-97-mac-ctrl-d` is pushed and its PR is open; merging it closes #97. Nothing more for you to do here except say when to merge. The steps are kept for the record.
 
 ## What was wrong
 On a Mac, with the cursor in a note:
@@ -62,10 +62,11 @@ The first run in this folder builds the Rust side from scratch: several minutes 
 If any step differs, tell me which step and what the line looked like afterwards.
 
 ## What I checked, and what I did not
-- `npm test`: 165 pass, 16 of them new. 13 of the new ones fail without the change; the other 3 are controls that pass either way.
+- `npm test`: 182 pass on the branch as pushed (rebased onto the #96 fix), 16 of them new. 13 of the new ones fail without the change; the other 3 are controls that pass either way.
 - `npm run build`: fine.
 - In the Claude app's browser on this Mac: all the keys in check 1, with the note's text compared before and after, plus every ⌘ and Ctrl key the README now lists for the Mac. With the fix switched off, Ctrl+K cut the Welcome line down to "This ".
-- **Not checked by me:** the desktop app (check 2), Windows, Linux. Windows and Linux run the same code as before for these keys.
+- **The desktop app (check 2) was your check:** passed on 2026-12-10.
+- **Not checked by anyone:** Windows, Linux. They run the same code as before for these keys.
 
 ## When this merges
 `CHANGELOG.md`, `PROJECT_STATUS.md` and this file will conflict with the #73 and #91 branches, because all three add text in the same places. Keep everyone's text. No code file overlaps.

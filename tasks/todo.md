@@ -48,7 +48,7 @@ Plan: ~/.claude/plans/vast-yawning-clover.md (three phases, two PRs).
 **Phase B:** `tauri ios init` (after signing identity exists), commit gen/apple, `tauri ios dev` on iPhone, device fixes → PR 2
 **Phase C:** Apple setup + secrets → ios.yml → TestFlight → #72 acceptance
 
-## 2026-12-10: #97 macOS Ctrl+D / Ctrl+K change the note. WAITING FOR SID'S TEST
+## 2026-12-10: #97 macOS Ctrl+D / Ctrl+K change the note. TESTED, PR OPEN
 Branch `issue-97-mac-ctrl-d`, worktree `.claude/worktrees/nervous-khorana-5783cf`. The plan was the eight steps in the task that started this session.
 - [x] Branch from `main`
 - [x] Window shortcuts checked against CodeMirror's Mac-only bindings: Ctrl+D, Ctrl+K, Ctrl+Shift+F and Ctrl+Shift+E collide; Ctrl+S, Ctrl+comma, Ctrl+Shift+G and the zoom keys do not
@@ -58,4 +58,6 @@ Branch `issue-97-mac-ctrl-d`, worktree `.claude/worktrees/nervous-khorana-5783cf
 - [x] `npm test` (165), `npm run build`, browser check in mock mode
 - [x] CHANGELOG, PROJECT_STATUS, TECHNICAL_CONTEXT, handoff in `tasks/user.md`
 - [x] Follow-ups filed: #100, #101, #102, #103, #104
-- [ ] Sid: handoff test, then push + PR
+- [x] Sid: handoff test passed in the real app (2026-12-10)
+- [x] Rebased onto PR #105 (182 tests, build green), pushed, PR open
+- [ ] Merge when Sid says so; then close #97
