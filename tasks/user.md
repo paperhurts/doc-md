@@ -1,3 +1,73 @@
+# Test this: Undo after switching tabs (#91, 2026-12-09)
+
+Branch `issue-91-undo-across-tabs`, **not pushed**. When the checks below pass, tell me and I'll push and open the PR.
+
+## What was wrong
+In the desktop app (v0.3.0 and earlier): open one note, open a second note, press Cmd+Z in the second one. The second note turned into a copy of the first, and a second later auto-save wrote that into the second note's file. Redo brought it back, but only if you noticed in time.
+
+## What changed
+Each open note now has its own editor, so Undo only undoes what you typed in the note you are looking at.
+
+Two things behave differently, on purpose:
+- **A tab's undo history starts fresh each time you switch to it.** Type in A, go to B, come back to A: Cmd+Z in A does nothing. (Before the fix, that Cmd+Z was the bug.) Keeping the history across tab switches is #95.
+- **Transcript lines, and changes another program makes to an open note, can no longer be undone from doc-md.** Undoing them used to save the older text over the file. What you typed before they arrived can still be undone.
+
+## Where to run it
+The fix is in its own folder (a git worktree), not in `~/dev/doc-md`:
+
+```bash
+cd /Users/codegirl/dev/doc-md/.claude/worktrees/bold-poincare-5e545c
+```
+
+Both checks use port **5425**. Port 5420 was taken tonight by the M2 session's dev server (branch `issue-73-mobile-shell`), so `http://localhost:5420` shows that branch, without this fix. I did not touch that server, and I left nothing of mine running.
+
+## 1. Browser check (2 minutes, demo notes only)
+
+```bash
+npx vite --port 5425 --strictPort
+```
+
+Open http://localhost:5425 in any browser. It shows a demo vault that lives in memory; none of your notes are involved.
+
+1. Click `Ideas.md`, then `Welcome.md`.
+2. Click in the Welcome text and press Cmd+Z. **Nothing changes**: the note still starts with "Welcome to doc-md". (Before the fix, the Ideas text appeared here.)
+3. Type a word in Welcome. Click the `Ideas.md` tab and type a word there.
+4. Click the `Welcome.md` tab: **your word is there.** Press Cmd+Z: nothing happens, because the history started fresh when you came back.
+5. Click the `Ideas.md` tab: **its word is there too.**
+
+Stop the server with Ctrl+C.
+
+## 2. The real app, on your vault (5 minutes)
+If another doc-md window is open, quit it first (tray icon → Quit), so you know which one you are testing. Then, in the same folder:
+
+```bash
+npx tauri dev --config '{"build":{"devUrl":"http://localhost:5425","beforeDevCommand":"npx vite --port 5425 --strictPort"}}' -- --no-default-features
+```
+
+The long `--config` part only moves this run to port 5425. I ran this exact command tonight: the first build took 8 minutes and is cached now, so the window should come up much faster.
+
+This was a data-loss bug, so use two throwaway notes, not ones you care about:
+
+1. Click **+** above the file list, name the note `undo test a`, type `AAA` in it. Click **+** again, name it `undo test b`, type `BBB`. Wait two seconds for auto-save.
+2. In `undo test b`, press Cmd+Z a few times. **Only `BBB` goes away.** The note never shows `AAA` or the other note's title.
+3. Click the `undo test a` tab: **`AAA` is still there.**
+4. A change from outside: leave `undo test a` open in doc-md. In Finder, open the same file with TextEdit, add a line, and save. Within a few seconds **the new line shows up in doc-md**. Click in the doc-md editor and press Cmd+Z: **the new line stays.**
+5. Select a word: the formatting toolbar appears and Bold works. Switch between MD, Split and Preview: the text stays the same.
+6. Delete the two test notes (right-click → Delete), then quit from the tray icon, or press Ctrl+C in the terminal.
+
+If a note ever shows the wrong text, Cmd+Shift+Z (Redo) puts it back. Tell me which step it was and what you saw.
+
+## What I checked, and what I could not
+- **Automated:** 11 new tests. Six of them fail without the fix; all pass with it. The full suite and the production build pass.
+- **By hand, in a browser (mock mode):** the steps in check 1, plus Cmd+D from inside a note (the daily note opens and you can keep typing without clicking), the formatting toolbar, the three view modes, and a kanban note.
+- **Not by hand:** the desktop app itself. I started it once to make sure the command in check 2 works, then closed it without touching your notes. Step 4 (a change from another program) is covered by an automated test of the same code, but only you can try it in the real app.
+
+## Found while testing, filed, not fixed
+- **#96:** in the evening, the daily-note shortcut opens *tomorrow's* note. The date is taken in UTC.
+- **#97:** on a Mac, **Ctrl**+D inside a note deletes the character after the cursor before opening the daily note. **Cmd**+D is fine.
+
+---
+
 # doc-md is on your iPhone 🎉 (M1 done, 2026-12-10)
 
 ## What you have

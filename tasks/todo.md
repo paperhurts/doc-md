@@ -1,5 +1,21 @@
 # Session scratchpad
 
+## 2026-12-09: #91 undo after a tab switch overwrites the note. BUILT, waiting on Sid's test
+
+Branch `issue-91-undo-across-tabs` (from `main`), not pushed.
+
+- [x] Failing tests first: `EditorPane.svelte.test.ts` (new) and two in `Editor.svelte.test.ts`; six fail on `main`
+- [x] Fix: `{#key file}` around `<Editor>` in `EditorPane.svelte`; focus hand-off and toolbar reset on a remount
+- [x] Fix: external-sync dispatch in `Editor.svelte` is `addToHistory(false)`
+- [x] `npm test` (160 pass), `npm run build`
+- [x] By hand in browser mock mode (port 5425; 5420 belonged to the M2 session's server)
+- [x] Desktop dev app builds and starts from the worktree on port 5425 (command in `tasks/user.md`)
+- [x] Docs: CHANGELOG (Unreleased), README, TECHNICAL_CONTEXT, PROJECT_STATUS, lessons, `tasks/user.md`
+- [x] Filed: #95 (per-tab undo history, cursor, scroll), #96 (daily note uses the UTC date), #97 (Mac Ctrl+D deletes a character)
+- [ ] Sid: handoff test (`tasks/user.md`)
+- [ ] Then: push, PR (closes #91), CI
+- [ ] When this meets `issue-73-mobile-shell`: code merges cleanly; resolve the doc conflicts (CHANGELOG `## Unreleased`, PROJECT_STATUS, `tasks/user.md`, `tasks/todo.md`)
+
 ## 2026-09-27 → 2026-12-10: M1 (#72) on the Mac. DONE, SESSION CLOSED
 
 Plan: ~/.claude/plans/vast-yawning-clover.md (three phases, two PRs).

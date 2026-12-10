@@ -237,7 +237,40 @@ The Mac session resumed; Xcode 27.2 is installed. **doc-md now runs on Sid's iPh
   - key build caches on every toolchain their outputs embed
 - **Everyday iPhone builds:** Actions → iOS (TestFlight) → Run workflow on `main`, or a `v*` tag. Each build expires 90 days after upload, so rebuild every ~80 days. This first one expires Mar 9, 2027.
 
+## Recent Work (2026-12-09, #91 undo across tabs)
+Branch `issue-91-undo-across-tabs`, cut from `main`, **not pushed** (Sid's handoff test first: `tasks/user.md`).
+
+**The bug** (in v0.3.0 and earlier, desktop): open note A, open note B, press Ctrl+Z in B. B showed A's text and auto-save wrote it to B's file. `EditorPane` reused one CodeMirror view for every tab, so a tab switch was an ordinary change in the undo history.
+
+**Fix:**
+- `EditorPane.svelte`: one `<Editor>` per open file (`{#key file}`, keyed on the open-file object, so a rename does not remount it). On a remount it hands keyboard focus to the new editor if the old one had it, and clears the floating toolbar's selection.
+- `Editor.svelte`: external content (watcher refresh, transcript append) is dispatched with `addToHistory(false)`. Undo can't revert it, so it can't save out-of-date text over the file.
+- Why and how: `docs/TECHNICAL_CONTEXT.md` → "Editor, tabs and undo".
+
+**Behaviour changes to know about:**
+- A tab's undo history starts fresh each time you switch to it. (Before, undo across a switch was the bug.) Keeping history, cursor and scroll per tab is #95.
+- Transcript lines and changes made by other programs can no longer be undone from the editor.
+
+**Verified:**
+- 11 new tests (9 in `EditorPane.svelte.test.ts`, 2 in `Editor.svelte.test.ts`). Six of them fail on `main`, all pass on the branch.
+- `npm test` (160 tests, 18 files) and `npm run build`.
+- By hand in browser mock mode (Chromium): the three repro steps; typing in one tab, switching away and back; Ctrl+D from the editor keeps typing in the daily note; the formatting toolbar on a remounted editor; MD / Split / Preview with unsaved edits; a kanban note's source view. No console errors.
+- The desktop dev app builds and starts from this worktree with the command in `tasks/user.md`.
+
+**Not verified:** the fix by hand inside the desktop app (WebKit), including the real file watcher. That is Sid's handoff test.
+
+**Merging with `issue-73-mobile-shell`:** a trial merge auto-merges every code file (`Editor.svelte`, `EditorPane.svelte`) plus README and TECHNICAL_CONTEXT. The conflicts are in docs both branches edit in the same place: `CHANGELOG.md` (both add `## Unreleased` at the top: keep one heading and both sets of entries), `PROJECT_STATUS.md`, `tasks/user.md`, `tasks/todo.md`. That branch's `PROJECT_STATUS.md` still says #91 is unfixed; update it when the two meet.
+
+**Found on the way, filed, not fixed:**
+- #96: the daily note uses the UTC date, so in the evening Ctrl+D opens tomorrow's note.
+- #97: on a Mac, Ctrl+D in the editor deletes a character before opening the daily note (Cmd+D is fine).
+- Already fixed on `issue-73-mobile-shell`, still present on `main`: typing in tab B within the auto-save delay cancels tab A's pending save (one shared timer in `EditorPane`).
+
 ## Open Issues
+- #91 — **Bug:** Undo after switching tabs replaces the note with the previous tab's text. Fixed on `issue-91-undo-across-tabs`; open until Sid's test passes and the PR merges
+- #95 — Keep each tab's undo history, cursor and scroll position when switching tabs (follow-up to #91; do after `issue-73-mobile-shell` merges)
+- #96 — **Bug:** Daily note uses the UTC date: in the evening Ctrl+D opens tomorrow's note
+- #97 — **Bug:** macOS: Ctrl+D in the editor deletes a character before opening the daily note
 - #21 — M3: Vault sync via private GitHub repo (GitHub API sync engine; design in docs/MOBILE.md)
 - #43 — Code signing + notarization for release builds (workflow wired; awaiting Azure/Apple credentials, see docs/SIGNING.md)
 - #46 — Accessibility audit of the app (screen reader support)
