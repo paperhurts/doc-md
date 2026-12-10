@@ -253,7 +253,7 @@ Branch `issue-91-undo-across-tabs`, cut from `main`. **Sid's handoff test passed
 
 **Verified:**
 - 11 new tests (9 in `EditorPane.svelte.test.ts`, 2 in `Editor.svelte.test.ts`). Six of them fail on `main`, all pass on the branch.
-- `npm test` (160 tests, 18 files) and `npm run build`.
+- `npm test` (160 tests, 18 files) and `npm run build`. After `main` (PR #105, the #96 fix) was merged into the branch on 2026-12-10: 177 tests, 19 files, build passes.
 - By hand in browser mock mode (Chromium): the three repro steps; typing in one tab, switching away and back; Ctrl+D from the editor keeps typing in the daily note; the formatting toolbar on a remounted editor; MD / Split / Preview with unsaved edits; a kanban note's source view. No console errors.
 - The desktop dev app builds and starts from this worktree with the command in `tasks/user.md`.
 
@@ -261,16 +261,38 @@ Branch `issue-91-undo-across-tabs`, cut from `main`. **Sid's handoff test passed
 
 **Merging with `issue-73-mobile-shell`:** a trial merge auto-merges every code file (`Editor.svelte`, `EditorPane.svelte`) plus README and TECHNICAL_CONTEXT. The conflicts are in docs both branches edit in the same place: `CHANGELOG.md` (both add `## Unreleased` at the top: keep one heading and both sets of entries), `PROJECT_STATUS.md`, `tasks/user.md`, `tasks/todo.md`. That branch's `PROJECT_STATUS.md` still says #91 is unfixed; update it when the two meet.
 
-**Found on the way, filed, not fixed:**
-- #96: the daily note uses the UTC date, so in the evening Ctrl+D opens tomorrow's note.
-- #97: on a Mac, Ctrl+D in the editor deletes a character before opening the daily note (Cmd+D is fine).
+**Found on the way and filed:**
+- #96: the daily note used the UTC date, so in the evening Ctrl+D opened tomorrow's note. Fixed since and merged as PR #105 (next section).
+- #97: on a Mac, Ctrl+D in the editor deletes a character before opening the daily note (Cmd+D is fine). Fixed on `issue-97-mac-ctrl-d`, not merged yet.
 - Already fixed on `issue-73-mobile-shell`, still present on `main`: typing in tab B within the auto-save delay cancels tab A's pending save (one shared timer in `EditorPane`).
+
+## Recent Work (2026-12-10, #96 daily note uses the local date)
+Branch `issue-96-daily-note-local-date`, merged to `main` as PR #105; #96 closed. Sid ran the handoff checks on the morning of 2026-12-10 and they passed. At that hour the browser step cannot tell the old code from the new (the two only differ from 7 pm to midnight Eastern); the automated step can, because it sets the clock itself.
+
+**The bug** (v0.3.0 and earlier, every platform): "today" was the UTC date. `templates.ts` built it with `new Date().toISOString()`, which is always UTC. West of UTC the daily-note shortcut opened and created tomorrow's note from early evening on (7 pm Eastern in winter); east of UTC the early morning got yesterday's. A screenshot taken with no note open went to the same wrong note. `{{date}}` and `{{datetime}}` were UTC while `{{time}}`, `{{year}}`, `{{month}}` and `{{day}}` were local, so one template could show two different days.
+
+**Fix** (`src/lib/services/templates.ts` only):
+- New `formatLocalDate(date)`: `YYYY-MM-DD` from `getFullYear()`, `getMonth() + 1`, `getDate()`.
+- `getDailyNotePath` uses it for the file name and title.
+- `getTemplateVars` cuts `date`, `year`, `month` and `day` from that one string, and `datetime` is now `date` + local `time`.
+
+**Behaviour change to know about:** `{{datetime}}` used to be UTC time and is now local time. Nothing in the app's own templates uses it. Existing notes are not renamed or moved.
+
+**Verified:**
+- `src/lib/services/templates.test.ts`, 17 new tests: 23:30 in New York, 00:30 in Tokyo, 23:30 on New Year's Eve in Los Angeles, 00:05 on a single-digit day in Berlin summer time, and the Windows path separator. Each pins the time zone (`vi.stubEnv("TZ", …)`) and the clock (`vi.setSystemTime`), and asserts `getTimezoneOffset()` so a platform that ignored `TZ` would fail loudly. All 17 fail on `main`'s `templates.ts`, all pass with the fix.
+- `npm test` (166 tests, 18 files) and `npm run build`.
+- By hand in browser mock mode (Chromium), with the browser's time zone and clock overridden: at 23:36 New York time the shortcut (Cmd+D and Ctrl+D) opens `daily/2026-12-09.md` headed `# 2026-12-09`, while UTC is already on the 10th; at 00:30 Tokyo time it opens `daily/2026-12-10.md`, while UTC is still on the 9th. No console errors apart from the missing favicon.
+
+**Not verified:** the desktop app and the phone by hand. The changed code is plain date arithmetic shared by every platform, with no Tauri call involved.
+
+**Merging with `issue-73-mobile-shell` and `issue-91-undo-across-tabs`:** neither touches `templates.ts`, and the README edit (Daily Notes and Templates sections) is away from their README hunks. A trial merge with each (`git merge-tree`, nothing written) merges all code and the README cleanly. It conflicts only in the four docs where all three branches add at the same spot: `CHANGELOG.md` (keep one `## Unreleased` heading and every entry), `PROJECT_STATUS.md` (this section), `tasks/user.md` and `tasks/todo.md`. On `issue-91-undo-across-tabs`, `PROJECT_STATUS.md` and `tasks/user.md` still list #96 as filed and not fixed; update them when the branches meet. `issue-97-mac-ctrl-d` (the Ctrl+D key handling, another session's branch) had no commits yet when this was checked.
+
+**Noticed on the way, nothing changed:** the local `main` branch was one merge behind `origin/main` (PR #90, docs only) when this branch was cut, so the branch starts from `origin/main`.
 
 ## Open Issues
 - #91 — **Bug:** Undo after switching tabs replaces the note with the previous tab's text. Fixed on `issue-91-undo-across-tabs`, user-tested 2026-12-10; closes when the PR merges
 - #95 — Keep each tab's undo history, cursor and scroll position when switching tabs (follow-up to #91; do after `issue-73-mobile-shell` merges)
-- #96 — **Bug:** Daily note uses the UTC date: in the evening Ctrl+D opens tomorrow's note
-- #97 — **Bug:** macOS: Ctrl+D in the editor deletes a character before opening the daily note
+- #97 — **Bug:** macOS: Ctrl+D in the editor deletes a character before opening the daily note. Fixed on `issue-97-mac-ctrl-d`; open until its PR merges
 - #21 — M3: Vault sync via private GitHub repo (GitHub API sync engine; design in docs/MOBILE.md)
 - #43 — Code signing + notarization for release builds (workflow wired; awaiting Azure/Apple credentials, see docs/SIGNING.md)
 - #46 — Accessibility audit of the app (screen reader support)

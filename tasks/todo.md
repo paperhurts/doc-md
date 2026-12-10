@@ -14,8 +14,17 @@ Branch `issue-91-undo-across-tabs` (from `main`), pushed.
 - [x] Filed: #95 (per-tab undo history, cursor, scroll), #96 (daily note uses the UTC date), #97 (Mac Ctrl+D deletes a character)
 - [x] Sid: handoff test (`tasks/user.md`) passed 2026-12-10
 - [x] Pushed, PR opened (closes #91)
+- [x] 2026-12-10: `main` moved (PR #105, #96). Merged it into the branch, kept both sides in CHANGELOG, PROJECT_STATUS, `tasks/user.md`, `tasks/todo.md`; 177 tests and the build pass
 - [ ] CI green, then merge (Sid's call)
 - [ ] When this meets `issue-73-mobile-shell`: code merges cleanly; resolve the doc conflicts (CHANGELOG `## Unreleased`, PROJECT_STATUS, `tasks/user.md`, `tasks/todo.md`)
+
+## 2026-12-10: #96 daily note uses the local date. DONE, merged as PR #105
+- [x] Failing test first: `src/lib/services/templates.test.ts` (17 tests, all fail on `main`)
+- [x] Fix: `formatLocalDate` in `templates.ts`, used by `getDailyNotePath` and `getTemplateVars`
+- [x] `npm test` (166), `npm run build`, browser mock-mode check with the clock at 23:36 New York and 00:30 Tokyo
+- [x] Docs: CHANGELOG (Unreleased → Fixes), README (Daily Notes, Templates), PROJECT_STATUS, tasks/user.md
+- [x] Sid OK'd the handoff (2026-12-10) → pushed, PR opened
+- [x] Sid said yes to auto-merge → PR #105 merges when CI passes, which closes #96
 
 ## 2026-09-27 → 2026-12-10: M1 (#72) on the Mac. DONE, SESSION CLOSED
 

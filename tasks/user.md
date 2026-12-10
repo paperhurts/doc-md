@@ -62,9 +62,21 @@ If a note ever shows the wrong text, Cmd+Shift+Z (Redo) puts it back. Tell me wh
 - **By hand, in a browser (mock mode):** the steps in check 1, plus Cmd+D from inside a note (the daily note opens and you can keep typing without clicking), the formatting toolbar, the three view modes, and a kanban note.
 - **Not by hand:** the desktop app itself. I started it once to make sure the command in check 2 works, then closed it without touching your notes. Step 4 (a change from another program) is covered by an automated test of the same code, but only you can try it in the real app.
 
-## Found while testing, filed, not fixed
-- **#96:** in the evening, the daily-note shortcut opens *tomorrow's* note. The date is taken in UTC.
-- **#97:** on a Mac, **Ctrl**+D inside a note deletes the character after the cursor before opening the daily note. **Cmd**+D is fine.
+## Found while testing
+- **#96:** in the evening, the daily-note shortcut opened *tomorrow's* note, because the date was taken in UTC. Fixed and merged since (next section).
+- **#97:** on a Mac, **Ctrl**+D inside a note deletes the character after the cursor before opening the daily note. **Cmd**+D is fine. A fix is on branch `issue-97-mac-ctrl-d`, waiting for its own test.
+
+---
+
+# The daily note uses your local date (#96): done, merged 2026-12-10
+
+Merged to `main` as PR #105. Nothing left for you to do.
+
+- **What was wrong:** doc-md took "today" from UTC time. From 7 pm Eastern until midnight, Cmd+D opened, and created, **tomorrow's** daily note. A screenshot taken with no note open went there too, and `{{date}}` in a template was a day ahead.
+- **What changed:** "today" is the date on your computer's clock, for the daily note, for screenshots that go to it, and for the template variables. `{{datetime}}` shows local time now. It used to show UTC time.
+- **Your older notes:** nothing is renamed or moved. A daily note you made on an evening before this fix is still in the file dated one day later.
+- **What you tested:** the automated check (17 tests that set the clock themselves) and the browser check, in the morning. In the morning the old and the new code open the same note, so the first evening you press Cmd+D after 7 pm in a build that has this fix is the live confirmation: it opens today's note.
+- **Not checked by hand:** the desktop app and the phone. The change is date arithmetic in one file that every platform shares.
 
 ---
 

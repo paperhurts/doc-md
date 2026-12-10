@@ -5,6 +5,7 @@
 ### Fixes
 - **Undo right after switching tabs no longer replaces the note with the previous tab's text** (#91). Before, pressing Ctrl+Z in a tab you had just switched to brought back the other tab's text, and auto-save wrote it over the note. Each open note now has its own editor, so Undo only undoes edits made in the note you are looking at. A tab's undo history starts fresh each time you switch to it.
 - **Undo no longer reverts changes that came from outside the editor** (#91): another program changing the open file, or transcript lines being added. Undoing one of those used to save the older text over the file. Your own edits from before such a change can still be undone.
+- **The daily note is now picked by your local date** (#96). "Today" used to be the UTC date, so in US time zones Ctrl+D opened, and created, tomorrow's note from early evening on (7 pm Eastern in winter). A screenshot taken with no note open landed in tomorrow's note too. East of UTC the early morning got yesterday's note. The `{{date}}` and `{{datetime}}` template variables were off in the same hours and `{{datetime}}` showed UTC time; both are local now and always agree with `{{time}}`, `{{year}}`, `{{month}}` and `{{day}}`. Notes already created under the wrong date are left as they are.
 
 ## v0.3.0 — 2026-08-12
 
