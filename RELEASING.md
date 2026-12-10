@@ -160,6 +160,12 @@ template. Diff the result before committing. Each build also merges
   codesigning` must show 1 valid identity. "0 valid" with a certificate
   present means Apple's WWDR G3 intermediate is missing from the keychain
   (apple.com/certificateauthority, "Worldwide Developer Relations - G3").
+- **Switching Xcode versions:** swift-rs's build script output (link search
+  paths into the Xcode toolchain) is cached in `target/`, so after changing
+  Xcode a build can fail with `library 'clang_rt.ios' not found` and an old
+  `/Applications/Xcode_….app` path in the warnings. Locally, run
+  `cargo clean --target aarch64-apple-ios` in `src-tauri`. CI keys its Rust
+  cache on `XCODE_APP` for the same reason.
 - **Simulator:** Tauri wants a simulator runtime matching the SDK version
   (27.2). The Mac only has 27.0, so `tauri ios dev "<simulator>"` opens Xcode
   instead. Install the matching runtime from Xcode → Settings → Components to
