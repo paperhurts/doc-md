@@ -131,7 +131,7 @@ The 📷 button uses `<input type="file" accept="image/*">`, which on iOS offers
 ## Build & distribution, iOS (#72)
 
 - All `tauri ios` commands run only on macOS hosts. **`gen/apple` is generated once on Sid's Mac** (`npm run tauri ios init`), after the M1 branch has `tauri.ios.conf.json`, because init reads the identifier. From then on it's committed like any source.
-- `ios.yml` runs on manual trigger and on version tags, on a `macos-26` runner with Xcode pinned to 26.6. App Store Connect has required Xcode 26 since April 2026.
+- `ios.yml` runs on manual trigger and on version tags, on GitHub's `xcode-27` runner with Xcode pinned to 27.2 (iOS 27 SDK, required for uploads from April 2027; #86).
   1. `rustup target add aarch64-apple-ios`, then `npm ci`.
   2. `npm run tauri ios build -- --export-method app-store-connect --build-number <run number>`, which writes `src-tauri/gen/apple/build/arm64/doc-md.ipa`.
   3. `xcrun altool --upload-app --type ios --file <ipa> --apiKey $APPLE_API_KEY_ID --apiIssuer $APPLE_API_ISSUER`. altool reads the key from `~/private_keys/AuthKey_<KEY_ID>.p8`.

@@ -16,14 +16,18 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # App Store Connect has required Xcode 26 / the iOS 26 SDK for uploads
-  # since 2026-04-28. Pinned, so a runner-image update can't change the
-  # toolchain under a release; bump it deliberately.
-  XCODE_APP: /Applications/Xcode_26.6.app
+  # iOS 27 SDK: required for uploads from April 2027 (ITMS-90725), and the
+  # SDK the app is developed with on the Mac. Builds with it must adopt the
+  # UIScene lifecycle (Info.ios.plist, tauri >= 2.11). Pinned, so a
+  # runner-image update can't change the toolchain under a release; bump it
+  # deliberately.
+  XCODE_APP: /Applications/Xcode_27.2.app
 
 jobs:
   testflight:
-    runs-on: macos-26
+    # GitHub's Xcode 27 image (GA since 2026-11-23, runner-images #15397);
+    # the macos-26 image only carries Xcode 26.x.
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -112,6 +116,7 @@ jobs:
         run: |
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           xcodebuild -version
+          echo "iOS SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
