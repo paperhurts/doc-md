@@ -58,9 +58,11 @@ and uploads it to TestFlight. It runs on every `v*` tag and on demand:
 - **TestFlight builds expire after 90 days.** Rerun the workflow at least
   every ~80 days, even with no changes, or the app stops opening.
 - **Xcode is pinned** (`XCODE_APP` in ios.yml, currently 26.6 on `macos-26`).
-  App Store Connect has required Xcode 26 since April 2026. Apple announced
-  that from April 2027 uploads need the iOS 27 SDK, so bump the pin before
-  then.
+  App Store Connect has required Xcode 26 since April 2026. From April 2027
+  uploads need the iOS 27 SDK; until then every upload carries Apple warning
+  90725 saying so. Moving CI to Xcode 27 is #86. The app is already ready for
+  it (scenes, Tauri 2.13).
+- **First upload:** 2026-12-10 (run 48443260279, build `0.3.0.3`).
 - **Signing is automatic**, via an App Store Connect API key with **Admin**
   access (Tauri creates the certificate and provisioning profiles itself).
 
@@ -85,7 +87,16 @@ and uploads it to TestFlight. It runs on every `v*` tag and on demand:
    app on the iPhone.
 
 The workflow checks for those three secrets and for a committed
-`src-tauri/gen/apple` before building, and says which one is missing.
+`src-tauri/gen/apple` before building, and says which one is missing. Then,
+before any toolchain setup, **"Check App Store Connect access"** signs an API
+token with the key and confirms, in seconds, that the key is accepted, the
+bundle ID is registered and the app record exists.
+
+**If that check reports 401:** `gh secret set` hides what you paste, so a
+stale clipboard goes in unnoticed. That's what happened on the first setup
+(the Issuer ID). Re-run `gh secret set` for the Issuer ID and Key ID, copying
+each fresh from the Team Keys page. A garbled `.p8` fails differently (the
+key can't be parsed).
 
 ### The Xcode project (`src-tauri/gen/apple`)
 Generated on the Mac with `npx tauri ios init --ci`, after
