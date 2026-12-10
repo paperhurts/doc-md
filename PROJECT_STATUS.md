@@ -230,6 +230,7 @@ The Mac session resumed; Xcode 27.2 is installed. **doc-md now runs on Sid's iPh
   - Real MD app icon: `tauri ios init` doesn't copy `icons/ios`. Icons regenerated with `--ios-color '#12203c'` and flattened to RGB by `scripts/flatten-ios-icons.py`, since Apple rejects alpha (ITMS-90717).
 - **TestFlight `0.3.0.5`** (no warnings) installed on Sid's iPhone: MD icon, and notes survived the updates. **M1 (#72) closed.**
 - **Filed:** #84 (reopen open notes after reload), #86 (Xcode 27, done), #88 (Windows re-test).
+- **Repo settings (Sid's OK):** "Allow auto-merge" turned on, and `ios-check` added next to `build` as a required check on `main`. Merge-after-CI now goes through GitHub auto-merge rather than Claude polling CI, which the desktop app's built-in instructions rule out. See RELEASING.md step 4.
 - **Lessons added:**
   - run every handed-off command first
   - check ports by `lsof` output, not exit status
