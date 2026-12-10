@@ -99,8 +99,8 @@ export interface PhoneEditorOptions {
 
 export function phoneEditorExtensions({ autocorrect }: PhoneEditorOptions): Extension[] {
   return [
-    // CodeMirror switches these off by default (right for code, wrong for
-    // notes typed with thumbs)
+    // CodeMirror keeps these off, and for now so do we unless the user opts
+    // in: see `mobileAutocorrect` in settings.svelte.ts for what goes wrong
     EditorView.contentAttributes.of({
       autocapitalize: autocorrect ? "sentences" : "off",
       autocorrect: autocorrect ? "on" : "off",

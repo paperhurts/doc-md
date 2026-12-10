@@ -26,7 +26,13 @@ export interface AppSettings {
   uiZoom: number;
   /** Vault-relative folder for notes made with the phone's "Take a note…" ("" = the vault itself). */
   quickNoteFolder: string;
-  /** Phone keyboard autocorrect and auto-capitalisation in the note editor. */
+  /**
+   * Phone keyboard autocorrect, auto-capitalisation and spell check in the
+   * note editor. Off by default, like CodeMirror itself: with them on, the
+   * iOS 27.2 simulator wrote TWO line breaks for Return on a checklist line
+   * (the next item's "- [ ] " plus an empty line), so typing carried on below
+   * the new checkbox. Experimental until that is solved (#98).
+   */
   mobileAutocorrect: boolean;
 }
 
@@ -48,7 +54,7 @@ const DEFAULTS: AppSettings = {
   transcriptionSystem: true,
   uiZoom: 1,
   quickNoteFolder: "inbox",
-  mobileAutocorrect: true,
+  mobileAutocorrect: false,
 };
 
 class SettingsStore {

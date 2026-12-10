@@ -14,8 +14,13 @@
  * and any page pan iOS applies is undone.
  */
 
-/** Below this, the gap is browser chrome or rounding, not a keyboard. */
-const KEYBOARD_MIN = 80;
+/**
+ * Below this, the gap is not a keyboard. It has to be more than the safe-area
+ * insets added together (96px on an iPhone Pro Max): for a moment at start-up
+ * iOS reports a visual viewport that leaves them out. The smallest iPhone
+ * keyboard is over 200px.
+ */
+const KEYBOARD_MIN = 120;
 
 /** How many px at the bottom of the layout viewport are covered (by the keyboard). */
 export function keyboardInset(layoutHeight: number, visibleHeight: number, offsetTop: number): number {

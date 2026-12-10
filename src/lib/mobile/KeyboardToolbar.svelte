@@ -67,12 +67,17 @@
 <style>
   .kb-toolbar {
     display: flex;
-    align-items: stretch;
-    height: 46px;
+    align-items: flex-start;
     flex-shrink: 0;
     background: var(--bg-secondary);
     border-top: 1px solid var(--border);
-    padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+    /* With the on-screen keyboard up, the toolbar sits on it. Without one (a
+       hardware keyboard, or the simulator) it is at the bottom of the screen
+       and has to clear the home indicator. */
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  :global(html.kb-open) .kb-toolbar {
+    padding-bottom: 0;
   }
 
   .kb-scroll {
@@ -95,6 +100,7 @@
        all on a 390px phone next to the hide button */
     flex: 1 0 38px;
     min-width: 38px;
+    height: 46px;
     padding: 0 4px;
     border: none;
     background: transparent;

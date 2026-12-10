@@ -12,17 +12,17 @@ Sid's calls: download the iOS 27.2 simulator runtime; frontmatter hidden in the 
 - [x] 2. Store hardening + #84: save queue, rename/delete ordering, no silent overwrites (TS + Rust), linkIndex.removeFile, session restore (fa0ed34)
 - [x] 3. Modified times (Rust + mock) + `syncWithTree` + `refreshFromDisk` (fa0ed34)
 - [x] 4–7. Shell built: routing, note screen, keyboard toolbar, viewport tracking, home grid, drawer, sheets, settings, debug log, lifecycle; M1 stopgaps removed from App.svelte (a8ad289, d11ba1f)
-- [ ] **4. Keyboard go/no-go on the simulator: NOT DONE.** The desktop app's simulator access request timed out (Sid away). Nothing has run on iOS yet. Device: iPhone 18 Pro Max, iOS 27.2, UDID 399AB99B-D6AE-464D-AB74-7C204E453A95
+- [x] 4. Keyboard go/no-go on the simulator (iPhone 18 Pro Max, iOS 27.2): PASSED late on 2026-12-09. Keyboard opens from "Take a note…", toolbar flush on the keyboard, no page pan, ☐ button, Return continues a checklist, checkbox taps with keyboard open and closed. Fixed there: toolbar home-indicator padding, keyboard threshold. Autocorrect turned off by default: with it on, Return wrote two line breaks (#98)
 - [x] Verify: 327 vitest, build, 26 cargo (`--no-default-features`), iOS cargo check, 10 screenshots at 390×844 in `.verify/` (Midnight + Hot Dog Stand), desktop unchanged + tabs survive a reload + rename guard (browser)
 - [x] Docs: MOBILE ("As built"), README ("On the phone"), PLAN, PROJECT_STATUS, CHANGELOG (Unreleased), TECHNICAL_CONTEXT, RELEASING
 - [x] Issues: #73 amended + progress, #84, #75, #21, #74 notes; filed #91 (desktop undo bug, found in review), #92, #93, #94
 - [x] Handoff written: tasks/user.md
-- [ ] Sid: grant simulator access → I run the step-4 exit checks and fix what turns up
 - [ ] Sid: desktop check on the Mac + iPhone check (tasks/user.md)
 - [ ] After Sid confirms: push `issue-73-mobile-shell`, open the PR (closes #84; #73 after TestFlight), bind it, watch CI
-- [ ] #91 on its own branch (failing test first)
+- [ ] #91: Sid started a separate session for it (own worktree and branch); check its result before telling Sid it is done
+- [ ] #98: after Sid's phone test, decide whether autocorrect can be on by default
 
-**If the simulator check fails** (toolbar not on the keyboard, page pans, keyboard doesn't open from "Take a note…"): stop and re-plan with Sid, per the plan. The pieces to look at are `services/viewport.ts`, `.m-shell` in `mobile.css`, and `newNote()` in `MobileApp.svelte`.
+**Simulator how-to for next time** is in RELEASING.md → Mac toolchain notes → Simulator (slow first boot on this 8 GB Mac, reading the app's debug log and saved notes from the Mac).
 
 ## 2026-09-27 → 2026-12-10: M1 (#72) on the Mac. DONE, SESSION CLOSED
 
