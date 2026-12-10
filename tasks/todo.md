@@ -62,7 +62,7 @@ Branch `issue-97-mac-ctrl-d`, worktree `.claude/worktrees/nervous-khorana-5783cf
 - [x] Rebased onto PR #105 (182 tests, build green), pushed, PR open
 - [ ] Merge when Sid says so; then close #97
 
-## 2026-12-10: #106 palette arrow keys move two rows. WAITING FOR SID'S TEST
+## 2026-12-10: #106 palette keys (two rows per press, no scrolling). TESTED, PR OPEN
 Branch `issue-106-palette-keys`, stacked on `issue-97-mac-ctrl-d` in the same worktree (Sid's test server was running from it, so no branch switch that changes files).
 - [x] Issue filed (#106)
 - [x] Failing test first (`CommandPalette.keys.test.ts`: 4 of 4 failed)
@@ -73,5 +73,7 @@ Branch `issue-106-palette-keys`, stacked on `issue-97-mac-ctrl-d` in the same wo
 - [x] Failing tests first, then `revealSelected()` + reset to the top on a new filter or list (8 tests in the file, 173 in all)
 - [x] Browser check: all 17 rows down and up, each highlighted row inside the list's box; filter after scrolling
 - [x] Lesson written (walk a list to its end)
-- [ ] Sid: 30-second scroll check, then push #106 (after #97)
-- [ ] Sid: delete the unused `.claude/worktrees/issue-106-palette-keys`?
+- [x] Sid: scroll check passed in the real app (2026-12-10)
+- [x] Unused `.claude/worktrees/issue-106-palette-keys` deleted with Sid's OK
+- [x] Rebased onto the pushed #97 branch (190 tests, build green), pushed, PR open
+- [ ] Merge PR #107 (#97), then this PR, when Sid says so; then close #97 and #106

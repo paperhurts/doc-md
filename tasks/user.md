@@ -1,4 +1,6 @@
-# Command palette keys (#106): scrolling fixed too, ready for a 30-second check (2026-12-10)
+# Command palette keys (#106): tested, PR open (2026-12-10)
+
+You ran the checks below in the real app on 2026-12-10 and they passed. Branch `issue-106-palette-keys` is pushed and its PR is open. It sits on top of the #97 branch, so the #97 PR (#107) merges first. Nothing more for you to do here except say when to merge. The steps are kept for the record.
 
 Two reports from you, both fixed on branch `issue-106-palette-keys`:
 1. **Down jumped two rows**, so "New note" needed the mouse. The palette listened for keys in two places, so every press counted twice. That also made Enter run a command twice and made Esc inside "Open file…" close the whole palette. You confirmed row-by-row works.
@@ -6,16 +8,12 @@ Two reports from you, both fixed on branch `issue-106-palette-keys`:
 
 Both were already in the app before #97.
 
-**To check:** the app you have running from this folder picks the fix up by itself. If the palette still behaves the old way, quit that app and start it again with the command in the #97 section below.
+**The check you ran** (in the app started with the command in the #97 section below):
 
 1. Press **Cmd+K** and hold **Down**. The highlight goes down one row at a time and **the list scrolls with it**, all the way to "Settings" at the bottom.
 2. Hold **Up**. It scrolls back to "Open file…" at the top.
 3. Press Down until you are near the bottom, then type `e`. **The list jumps back to the top**, with the first row highlighted.
 4. Clear the box, press **Down** once and **Enter**: one "Note name:" box. Esc cancels it.
-
-Nothing is pushed for this fix yet. It sits on top of the #97 branch, so #97 merges first.
-
-One leftover to decide: I made a spare copy of the project at `.claude/worktrees/issue-106-palette-keys` and then could not use it. It holds a fresh copy of `main` and its installed packages (about 150 MB), nothing of yours. Say "delete it" and I remove it.
 
 ---
 
