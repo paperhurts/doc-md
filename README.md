@@ -2,7 +2,7 @@
 
 A local-first markdown knowledge management app — an Obsidian alternative built with **Tauri 2** (Rust) and **Svelte 5**.
 
-Notes are stored as **plain markdown files** on disk. No proprietary formats, no cloud lock-in. Targets **Windows, macOS, iOS, and Android** from a single codebase. The iPhone app is in progress (design: [docs/MOBILE.md](docs/MOBILE.md); build and dev loop: [RELEASING.md → iOS](RELEASING.md#ios-testflight)).
+Notes are stored as **plain markdown files** on disk. No proprietary formats, no cloud lock-in. Targets **Windows, macOS, iOS, and Android** from a single codebase. An iPhone build runs via a private TestFlight beta. The Keep-style phone UI and sync are next (design: [docs/MOBILE.md](docs/MOBILE.md); build and dev loop: [RELEASING.md → iOS](RELEASING.md#ios-testflight)).
 
 **⬇️ [Download the latest release](https://paperhurts.github.io/doc-md/)** — installers for Windows, macOS, and Linux, with install instructions. (Or browse [raw releases](https://github.com/paperhurts/doc-md/releases).)
 

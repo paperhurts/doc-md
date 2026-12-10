@@ -1,12 +1,12 @@
 # Project Status
 
-**Last updated**: 2026-09-27 (M1 Mac session)
+**Last updated**: 2026-12-10 (M1 done: doc-md on the iPhone via TestFlight)
 **Release**: v0.3.0 **PUBLISHED** 2026-08-12 (7 artifacts, all platforms, unsigned — #43 on hold). Took 3 tag attempts; release CI hardened: ubuntu-24.04 runner (libspa needs newer pipewire than 22.04; Linux artifacts need glibc ≥ 2.39), macOS 10.15 deployment target (whisper std::filesystem), Apple signing env gated on non-empty credentials (empty GitHub secret = empty env var = tauri-cli tries to sign). Windows attempt-1 failure was only a transient WiX download.
 
 ## Current State
 - **Ports (#80, 2026-09-27):** HMR websocket moved off Tauri's default 1421 to **5422**; `vite preview` pinned to **4420** (strictPort). With dev on 5420, doc-md stays in its 5420 block of the machine port registry (`%APPDATA%\server-start\config.toml`).
 
-**Now: Phase 13 (mobile, #71), M1 (#72).** doc-md **runs on Sid's iPhone** (dev build, 2026-12-09). **PR #85** (branch `issue-72-ios-foundation`) is open, with the Mac desktop re-test passed. Next: CI green → merge (Sid's call), a Windows re-test after the Tauri upgrade, then Phase C (Apple setup → TestFlight). See "Recent Work (2026-12-09)".
+**Now: Phase 13 (mobile, #71). M1 (#72) is DONE (2026-12-10).** doc-md runs on Sid's iPhone from **TestFlight** (build `0.3.0.5`, Xcode 27 / iOS 27 SDK, MD icon), and notes survive app updates. Next: **#88** Windows desktop re-test after the Tauri 2.13 upgrade, then **M2 mobile shell (#73)** and **M3 sync (#21)**. #84 (reopen open notes after reload) fits with M2. See "Recent Work (2026-12-10)".
 
 Phases 1-9 complete; Phase 10 (Plugin System) not started. v0.2.0 shipped the July 2026 wave (user-tested 2026-07-18):
 - Preview-edit view mode (#36) — CM6 live preview, 3 view modes, Ctrl+Shift+E
@@ -31,7 +31,7 @@ Test infrastructure added (#35): Vitest (59 TS tests) + cargo tests (7), browser
 | 8. Command Palette | **COMPLETE** | — |
 | 9. Polish | **COMPLETE** | — |
 | 10. Plugin System | **NOT STARTED** | — |
-| 13. Mobile (iOS first) | **IN PROGRESS** | M1 Phase A done (branch); M1 device + TestFlight, then M2–M6. See #71 + docs/MOBILE.md |
+| 13. Mobile (iOS first) | **IN PROGRESS** | M1 done (TestFlight, 2026-12-10); next M2 shell #73, M3 sync #21, then M4–M6. See #71 + docs/MOBILE.md |
 
 ## What's been built
 - **File management**: Open vault, file tree with icons, create/rename/delete notes, FS watcher for live external changes
@@ -214,10 +214,34 @@ The Mac session resumed; Xcode 27.2 is installed. **doc-md now runs on Sid's iPh
   - Phase C TestFlight (Apple setup + 3 secrets).
   - Desktop re-test after the Tauri upgrade, and CI after the push.
 
+## Recent Work (2026-12-10, TestFlight)
+- **PR #85 merged:** M1 code, Tauri 2.13, `gen/apple`, CI `ios-check` and `ios.yml`.
+- **Phase C setup by Sid:**
+  - App ID `com.paperhurts.docmd`
+  - App Store Connect app record
+  - Admin Team API key
+  - 3 secrets: `APPLE_API_ISSUER`, `APPLE_API_KEY_ID`, `APPLE_API_KEY_P8`
+  - Internal tester group `Me`
+- **First TestFlight upload** (`0.3.0.3`, Xcode 26.6) succeeded after a stale-clipboard Issuer ID secret was fixed. It had Apple warning 90725 (iOS 27 SDK needed from April 2027) and Tauri's default icon.
+- **PR #87 merged:**
+  - `ios.yml` preflight: an App Store Connect API check, which fails a bad key in about 1 s.
+  - Builds on the `xcode-27` image with Xcode 27.2 (#86 closed).
+  - Rust cache keyed on `XCODE_APP`: a 26.6 cache had baked in Xcode 26.6 link paths.
+  - Real MD app icon: `tauri ios init` doesn't copy `icons/ios`. Icons regenerated with `--ios-color '#12203c'` and flattened to RGB by `scripts/flatten-ios-icons.py`, since Apple rejects alpha (ITMS-90717).
+- **TestFlight `0.3.0.5`** (no warnings) installed on Sid's iPhone: MD icon, and notes survived the updates. **M1 (#72) closed.**
+- **Filed:** #84 (reopen open notes after reload), #86 (Xcode 27, done), #88 (Windows re-test).
+- **Lessons added:**
+  - run every handed-off command first
+  - check ports by `lsof` output, not exit status
+  - key build caches on every toolchain their outputs embed
+- **Everyday iPhone builds:** Actions → iOS (TestFlight) → Run workflow on `main`, or a `v*` tag. Each build expires 90 days after upload, so rebuild every ~80 days. This first one expires Mar 9, 2027.
+
 ## Open Issues
 - #21 — M3: Vault sync via private GitHub repo (GitHub API sync engine; design in docs/MOBILE.md)
 - #43 — Code signing + notarization for release builds (workflow wired; awaiting Azure/Apple credentials, see docs/SIGNING.md)
 - #46 — Accessibility audit of the app (screen reader support)
 - #57 — Per-theme default font scale (user wants to hand-tune values)
 - #58 — Make per-sticky themes restart-proof
-- #71 — Epic: Mobile app (iOS first) to replace Google Keep. Sub-issues: #72 M1 foundation, #73 M2 shell, #21 M3 sync, #74 M4 Keep import, #75 M5 photos, #76 M6 share extension, #77 widget, #78 reminders, #79 Android
+- #84 — Reopen the open notes (and active note) after a reload or restart (do with or before M2)
+- #88 — Re-test the Windows desktop app after the Tauri 2.13 upgrade
+- #71 — Epic: Mobile app (iOS first) to replace Google Keep. Sub-issues: #72 M1 foundation (done 2026-12-10), #73 M2 shell, #21 M3 sync, #74 M4 Keep import, #75 M5 photos, #76 M6 share extension, #77 widget, #78 reminders, #79 Android
