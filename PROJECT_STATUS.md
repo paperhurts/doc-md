@@ -271,6 +271,15 @@ On branch `issue-97-mac-ctrl-d` (worktree `.claude/worktrees/nervous-khorana-578
 - **Merge notes:** `CHANGELOG.md`, `PROJECT_STATUS.md` and `tasks/user.md` will conflict with `issue-73-mobile-shell` and `issue-91-undo-across-tabs` (each adds text at the same spots; keep all of it). No source file overlaps with either branch.
 - **Found on the way, filed:** #100 (Ctrl/Cmd+I does not italicise), #101 (app shortcuts also run CodeMirror's `Mod` binding on every platform: Cmd/Ctrl+D leaves a selection in the daily note, Cmd/Ctrl+Shift+G opens the find panel behind the graph), #102 (shortcut hints still say Ctrl on a Mac; two wrong hints), #103 (zoom badge flashes on any settings change), #104 (search ignores its result limit; the repo's one `tsc` error).
 
+## Recent Work (2026-12-10, #106 palette arrow keys)
+Sid found it while testing #97. On branch `issue-106-palette-keys`, **stacked on `issue-97-mac-ctrl-d`** in the same worktree. **Not pushed: waiting for Sid's test** (top of `tasks/user.md`).
+- **Bug:** in the command palette every key was handled twice. Down and Up moved two rows, so "New note" could not be reached from the keyboard; Enter ran the command twice (Enter on "Open file…" opened the first note straight away); Escape inside a sub-list closed the palette. On `main` too, not from #97.
+- **Cause and fix:** `CommandPalette.svelte` bound `handleKeydown` on the text box and on the backdrop around it; the text box's keys bubble to the backdrop. The text box binding is gone.
+- **Tests:** `CommandPalette.keys.test.ts`, 4 tests, all failed before the fix. 169 vitest; `npm run build` green. Checked in the browser pane with real key presses.
+- `SearchModal.svelte` and `DialogHost.svelte` bind their key handler in the same two places. Left alone: closing or cancelling twice has no visible effect. Noted on #106.
+- **Order of merging:** #97 first, then this branch (it sits on top of #97). Both need a rebase first: `origin/main` has moved on to PR #105.
+- **Stray folder:** `.claude/worktrees/issue-106-palette-keys` (branch `issue-106-palette-arrow-keys`, no commits) is a checkout I made before finding that this session may not write outside its own worktree. Unused. Sid to say whether to delete it.
+
 ## Open Issues
 - #21 — M3: Vault sync via private GitHub repo (GitHub API sync engine; design in docs/MOBILE.md)
 - #43 — Code signing + notarization for release builds (workflow wired; awaiting Azure/Apple credentials, see docs/SIGNING.md)
@@ -286,3 +295,4 @@ On branch `issue-97-mac-ctrl-d` (worktree `.claude/worktrees/nervous-khorana-578
 - #102 — Shortcut hints: ⌘ on macOS everywhere, and two hints that are wrong
 - #103 — Zoom badge flashes "100%" on any settings change
 - #104 — Search ignores its result limit (and the one `tsc` error)
+- #106 — Command palette arrow keys moved two rows. Fixed on `issue-106-palette-keys` (stacked on #97), waiting for Sid's test

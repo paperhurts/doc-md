@@ -61,3 +61,13 @@ Branch `issue-97-mac-ctrl-d`, worktree `.claude/worktrees/nervous-khorana-5783cf
 - [x] Sid: handoff test passed in the real app (2026-12-10)
 - [x] Rebased onto PR #105 (182 tests, build green), pushed, PR open
 - [ ] Merge when Sid says so; then close #97
+
+## 2026-12-10: #106 palette arrow keys move two rows. WAITING FOR SID'S TEST
+Branch `issue-106-palette-keys`, stacked on `issue-97-mac-ctrl-d` in the same worktree (Sid's test server was running from it, so no branch switch that changes files).
+- [x] Issue filed (#106)
+- [x] Failing test first (`CommandPalette.keys.test.ts`: 4 of 4 failed)
+- [x] Fix: one `handleKeydown` binding in `CommandPalette.svelte`
+- [x] `npm test` (169), `npm run build`, browser check with real key presses
+- [x] CHANGELOG, PROJECT_STATUS, handoff in `tasks/user.md`
+- [ ] Sid: 20-second check, then push #97 and #106 (rebase both onto `origin/main` first)
+- [ ] Sid: delete the unused `.claude/worktrees/issue-106-palette-keys`?

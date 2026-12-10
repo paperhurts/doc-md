@@ -1,3 +1,22 @@
+# Command palette arrow keys (#106): fixed, ready for a 20-second check (2026-12-10)
+
+You found this while testing #97: Down in the palette jumped two rows, so "New note" needed the mouse.
+
+**Cause:** the palette listened for keys in two places, so every key press counted twice. That also made Enter run a command twice and made Esc inside "Open file…" close the whole palette. It was already like this before #97.
+
+**To check:** the server you started for #97 (port 5423) already serves the fix, because both fixes live in the same folder. If you stopped it, start it again with the command in the #97 section below.
+
+1. Reload http://localhost:5423.
+2. Press **Cmd+K**, then **Down** once. **"New note" is highlighted.** Down again: "New from template…". Up: back to "New note".
+3. Press **Enter**. **One "Note name:" box appears.** Press Esc to cancel it.
+4. Press Cmd+K, then Enter on "Open file…". **The list of notes shows and no note opens by itself.** Press Esc once: **you are back at the command list**, and the palette is still open.
+
+Nothing is pushed. This fix is on its own branch, `issue-106-palette-keys`, which sits on top of the #97 branch. When you say both passed, I push them and open two PRs, #97 first.
+
+One leftover to decide: I made a spare copy of the project at `.claude/worktrees/issue-106-palette-keys` and then could not use it. It holds a fresh copy of `main` and its installed packages (about 150 MB), nothing of yours. Say "delete it" and I remove it.
+
+---
+
 # Ctrl+D / Ctrl+K on the Mac no longer change the note (#97): tested, PR open (2026-12-10)
 
 You ran check 2 (the real app) on 2026-12-10 and every step passed; in check 1 (the browser) you got as far as step 5 without a problem. Branch `issue-97-mac-ctrl-d` is pushed and its PR is open; merging it closes #97. Nothing more for you to do here except say when to merge. The steps are kept for the record.
