@@ -1,6 +1,6 @@
-# Test this: the daily note uses your local date (#96, 2026-12-10)
+# The daily note uses your local date (#96, 2026-12-10): OK'd, PR open
 
-Branch `issue-96-daily-note-local-date`, **not pushed**. When the checks below pass, tell me and I'll push and open the PR.
+Branch `issue-96-daily-note-local-date`. You OK'd this handoff on 2026-12-10, so it is pushed and the PR is open. Merging it is your call. The steps below are kept in case you want to run them again.
 
 ## What was wrong
 doc-md took "today" from UTC time, not from your clock. From 7 pm Eastern until midnight, UTC is already on tomorrow, so Cmd+D opened, and created, **tomorrow's** daily note. A screenshot taken with no note open went into tomorrow's note as well, and `{{date}}` in a template was a day ahead.

@@ -238,7 +238,7 @@ The Mac session resumed; Xcode 27.2 is installed. **doc-md now runs on Sid's iPh
 - **Everyday iPhone builds:** Actions → iOS (TestFlight) → Run workflow on `main`, or a `v*` tag. Each build expires 90 days after upload, so rebuild every ~80 days. This first one expires Mar 9, 2027.
 
 ## Recent Work (2026-12-10, #96 daily note uses the local date)
-Branch `issue-96-daily-note-local-date`, cut from `origin/main` (`f93f2cf`), **not pushed** (Sid's handoff test first: `tasks/user.md`).
+Branch `issue-96-daily-note-local-date`, cut from `origin/main` (`f93f2cf`). Sid OK'd the handoff (`tasks/user.md`) on 2026-12-10; the branch is pushed and a PR against `main` is open.
 
 **The bug** (v0.3.0 and earlier, every platform): "today" was the UTC date. `templates.ts` built it with `new Date().toISOString()`, which is always UTC. West of UTC the daily-note shortcut opened and created tomorrow's note from early evening on (7 pm Eastern in winter); east of UTC the early morning got yesterday's. A screenshot taken with no note open went to the same wrong note. `{{date}}` and `{{datetime}}` were UTC while `{{time}}`, `{{year}}`, `{{month}}` and `{{day}}` were local, so one template could show two different days.
 
@@ -261,7 +261,7 @@ Branch `issue-96-daily-note-local-date`, cut from `origin/main` (`f93f2cf`), **n
 **Noticed on the way, nothing changed:** the local `main` branch was one merge behind `origin/main` (PR #90, docs only) when this branch was cut, so the branch starts from `origin/main`.
 
 ## Open Issues
-- #96 — **Bug:** Daily note uses the UTC date: in the evening Ctrl+D opens tomorrow's note. Fixed on `issue-96-daily-note-local-date`; open until Sid's test passes and the PR merges
+- #96 — **Bug:** Daily note uses the UTC date: in the evening Ctrl+D opens tomorrow's note. Fixed on `issue-96-daily-note-local-date` (PR open); closes when the PR merges
 - #21 — M3: Vault sync via private GitHub repo (GitHub API sync engine; design in docs/MOBILE.md)
 - #43 — Code signing + notarization for release builds (workflow wired; awaiting Azure/Apple credentials, see docs/SIGNING.md)
 - #46 — Accessibility audit of the app (screen reader support)

@@ -1,11 +1,12 @@
 # Session scratchpad
 
-## 2026-12-10: #96 daily note uses the local date. Branch `issue-96-daily-note-local-date`, NOT PUSHED
+## 2026-12-10: #96 daily note uses the local date. Branch `issue-96-daily-note-local-date`, pushed, PR open
 - [x] Failing test first: `src/lib/services/templates.test.ts` (17 tests, all fail on `main`)
 - [x] Fix: `formatLocalDate` in `templates.ts`, used by `getDailyNotePath` and `getTemplateVars`
 - [x] `npm test` (166), `npm run build`, browser mock-mode check with the clock at 23:36 New York and 00:30 Tokyo
 - [x] Docs: CHANGELOG (Unreleased → Fixes), README (Daily Notes, Templates), PROJECT_STATUS, tasks/user.md
-- [ ] Sid: handoff test (`tasks/user.md`) → then push + PR, close #96
+- [x] Sid OK'd the handoff (2026-12-10) → pushed, PR opened
+- [ ] Sid: merge the PR (closes #96). If #99 merges first, this branch needs `main` merged in and the four doc conflicts resolved
 
 ## 2026-09-27 → 2026-12-10: M1 (#72) on the Mac. DONE, SESSION CLOSED
 
