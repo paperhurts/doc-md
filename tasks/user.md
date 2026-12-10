@@ -1,3 +1,15 @@
+# The daily note uses your local date (#96): done, merged 2026-12-10
+
+Merged to `main` as PR #105. Nothing left for you to do.
+
+- **What was wrong:** doc-md took "today" from UTC time. From 7 pm Eastern until midnight, Cmd+D opened, and created, **tomorrow's** daily note. A screenshot taken with no note open went there too, and `{{date}}` in a template was a day ahead.
+- **What changed:** "today" is the date on your computer's clock, for the daily note, for screenshots that go to it, and for the template variables. `{{datetime}}` shows local time now. It used to show UTC time.
+- **Your older notes:** nothing is renamed or moved. A daily note you made on an evening before this fix is still in the file dated one day later.
+- **What you tested:** the automated check (17 tests that set the clock themselves) and the browser check, in the morning. In the morning the old and the new code open the same note, so the first evening you press Cmd+D after 7 pm in a build that has this fix is the live confirmation: it opens today's note.
+- **Not checked by hand:** the desktop app and the phone. The change is date arithmetic in one file that every platform shares.
+
+---
+
 # doc-md is on your iPhone 🎉 (M1 done, 2026-12-10)
 
 ## What you have

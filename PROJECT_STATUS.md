@@ -237,6 +237,29 @@ The Mac session resumed; Xcode 27.2 is installed. **doc-md now runs on Sid's iPh
   - key build caches on every toolchain their outputs embed
 - **Everyday iPhone builds:** Actions → iOS (TestFlight) → Run workflow on `main`, or a `v*` tag. Each build expires 90 days after upload, so rebuild every ~80 days. This first one expires Mar 9, 2027.
 
+## Recent Work (2026-12-10, #96 daily note uses the local date)
+Branch `issue-96-daily-note-local-date`, merged to `main` as PR #105; #96 closed. Sid ran the handoff checks on the morning of 2026-12-10 and they passed. At that hour the browser step cannot tell the old code from the new (the two only differ from 7 pm to midnight Eastern); the automated step can, because it sets the clock itself.
+
+**The bug** (v0.3.0 and earlier, every platform): "today" was the UTC date. `templates.ts` built it with `new Date().toISOString()`, which is always UTC. West of UTC the daily-note shortcut opened and created tomorrow's note from early evening on (7 pm Eastern in winter); east of UTC the early morning got yesterday's. A screenshot taken with no note open went to the same wrong note. `{{date}}` and `{{datetime}}` were UTC while `{{time}}`, `{{year}}`, `{{month}}` and `{{day}}` were local, so one template could show two different days.
+
+**Fix** (`src/lib/services/templates.ts` only):
+- New `formatLocalDate(date)`: `YYYY-MM-DD` from `getFullYear()`, `getMonth() + 1`, `getDate()`.
+- `getDailyNotePath` uses it for the file name and title.
+- `getTemplateVars` cuts `date`, `year`, `month` and `day` from that one string, and `datetime` is now `date` + local `time`.
+
+**Behaviour change to know about:** `{{datetime}}` used to be UTC time and is now local time. Nothing in the app's own templates uses it. Existing notes are not renamed or moved.
+
+**Verified:**
+- `src/lib/services/templates.test.ts`, 17 new tests: 23:30 in New York, 00:30 in Tokyo, 23:30 on New Year's Eve in Los Angeles, 00:05 on a single-digit day in Berlin summer time, and the Windows path separator. Each pins the time zone (`vi.stubEnv("TZ", …)`) and the clock (`vi.setSystemTime`), and asserts `getTimezoneOffset()` so a platform that ignored `TZ` would fail loudly. All 17 fail on `main`'s `templates.ts`, all pass with the fix.
+- `npm test` (166 tests, 18 files) and `npm run build`.
+- By hand in browser mock mode (Chromium), with the browser's time zone and clock overridden: at 23:36 New York time the shortcut (Cmd+D and Ctrl+D) opens `daily/2026-12-09.md` headed `# 2026-12-09`, while UTC is already on the 10th; at 00:30 Tokyo time it opens `daily/2026-12-10.md`, while UTC is still on the 9th. No console errors apart from the missing favicon.
+
+**Not verified:** the desktop app and the phone by hand. The changed code is plain date arithmetic shared by every platform, with no Tauri call involved.
+
+**Merging with `issue-73-mobile-shell` and `issue-91-undo-across-tabs`:** neither touches `templates.ts`, and the README edit (Daily Notes and Templates sections) is away from their README hunks. A trial merge with each (`git merge-tree`, nothing written) merges all code and the README cleanly. It conflicts only in the four docs where all three branches add at the same spot: `CHANGELOG.md` (keep one `## Unreleased` heading and every entry), `PROJECT_STATUS.md` (this section), `tasks/user.md` and `tasks/todo.md`. On `issue-91-undo-across-tabs`, `PROJECT_STATUS.md` and `tasks/user.md` still list #96 as filed and not fixed; update them when the branches meet. `issue-97-mac-ctrl-d` (the Ctrl+D key handling, another session's branch) had no commits yet when this was checked.
+
+**Noticed on the way, nothing changed:** the local `main` branch was one merge behind `origin/main` (PR #90, docs only) when this branch was cut, so the branch starts from `origin/main`.
+
 ## Open Issues
 - #21 — M3: Vault sync via private GitHub repo (GitHub API sync engine; design in docs/MOBILE.md)
 - #43 — Code signing + notarization for release builds (workflow wired; awaiting Azure/Apple credentials, see docs/SIGNING.md)

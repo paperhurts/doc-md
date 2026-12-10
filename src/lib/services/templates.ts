@@ -7,28 +7,37 @@ export function applyTemplate(template: string, vars: Record<string, string>): s
   return template.replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? `{{${key}}}`);
 }
 
-/** Get standard template variables for the current moment. */
-export function getTemplateVars(title: string): Record<string, string> {
-  const now = new Date();
-  return {
-    date: now.toISOString().split("T")[0],
-    time: now.toTimeString().split(" ")[0].slice(0, 5),
-    title,
-    datetime: now.toISOString().slice(0, 16).replace("T", " "),
-    year: String(now.getFullYear()),
-    month: String(now.getMonth() + 1).padStart(2, "0"),
-    day: String(now.getDate()).padStart(2, "0"),
-  };
+/**
+ * Format a date as YYYY-MM-DD in the user's own time zone.
+ *
+ * Deliberately not `toISOString()`: that is always UTC, so in the evening west
+ * of UTC (and in the early morning east of it) it names a different day than
+ * the one on the user's calendar. That made "today's" daily note tomorrow's
+ * for US users from early evening on (#96).
+ */
+export function formatLocalDate(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-/** Get today's daily note filename. */
+/** Get standard template variables for the current moment, in local time. */
+export function getTemplateVars(title: string): Record<string, string> {
+  const now = new Date();
+  // Every date variable is cut from the one local date string, so {{date}},
+  // {{datetime}}, {{year}}, {{month}} and {{day}} cannot disagree.
+  const date = formatLocalDate(now);
+  const [year, month, day] = date.split("-");
+  const time = now.toTimeString().split(" ")[0].slice(0, 5);
+  return { date, time, title, datetime: `${date} ${time}`, year, month, day };
+}
+
+/** Get today's daily note filename ("today" being the user's local date). */
 export function getDailyNotePath(vaultPath: string, folder = "daily"): {
   filePath: string;
   fileName: string;
   title: string;
 } {
-  const now = new Date();
-  const dateStr = now.toISOString().split("T")[0];
+  const dateStr = formatLocalDate(new Date());
   const sep = vaultPath.includes("\\") ? "\\" : "/";
   const fileName = `${dateStr}.md`;
   const filePath = `${vaultPath}${sep}${folder}${sep}${fileName}`;

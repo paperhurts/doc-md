@@ -156,13 +156,17 @@ The graph (Ctrl+Shift+G) visualizes connections between notes:
 - Click any node to open that note. Scroll to zoom, drag to rearrange.
 
 ### Daily Notes
-Press Ctrl+D to open today's note (`daily/YYYY-MM-DD.md`). If it doesn't exist, it's created from a template. The `daily/` folder is created automatically.
+Press Ctrl+D to open today's note (`daily/YYYY-MM-DD.md`). If it doesn't exist, it's created from a template. The `daily/` folder is created automatically. "Today" is the date on your computer's clock, in your own time zone.
 
 ### Templates
 Create `.md` files in a `_templates/` folder in your vault. Use template variables:
 - `{{date}}` — today's date (YYYY-MM-DD)
 - `{{title}}` — the note's name
 - `{{time}}` — current time (HH:MM)
+- `{{datetime}}` — date and time together (YYYY-MM-DD HH:MM)
+- `{{year}}`, `{{month}}`, `{{day}}` — the parts of today's date (`2026`, `12`, `09`)
+
+Dates and times are in your local time zone.
 
 Use Ctrl+K → "New from template" to create a note from a template.
 
