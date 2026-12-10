@@ -2,6 +2,8 @@ export interface VaultEntry {
   name: string;
   path: string;
   is_dir: boolean;
+  /** Last-modified time in ms since the epoch. Absent when the backend could not read it. */
+  modified?: number;
   children?: VaultEntry[];
 }
 

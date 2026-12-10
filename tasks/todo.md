@@ -1,5 +1,25 @@
 # Session scratchpad
 
+## 2026-12-09: M2 mobile shell (#73) + reopen open notes (#84). IN PROGRESS
+
+Plan (approved by Sid 2026-12-09): `~/.claude/plans/jolly-churning-bentley-of-af44620e-d5c3-4565-90c2-30b83263278c.md`.
+Branch `issue-73-mobile-shell`, one PR. Not pushed until Sid passes the handoff test.
+
+Sid's calls: download the iOS 27.2 simulator runtime; frontmatter hidden in the phone editor; photo buttons wait for M5 (#75).
+
+- [x] 0. Branch, baseline green (149 vitest), simulator runtime download started
+- [ ] 1. Pure services + tests: frontmatter, paths, noteNames, noteCards, session
+- [ ] 2. Store hardening + #84: save queue, rename/delete ordering, no silent overwrites (TS + Rust), linkIndex.removeFile, session restore
+- [ ] 3. Modified times (Rust + mock) + `syncWithTree` + `refreshFromDisk`
+- [ ] 4. Keyboard spike on the simulator (go / no-go): routing, bare note screen, viewport tracking, keyboard toolbar
+- [ ] 5. Note screen: title/rename, drafts, body-only editing, pin/labels/archive/delete, footer
+- [ ] 6. Home: grid, chips, search, long-press sheet, bottom bar + FAB, drawer
+- [ ] 7. Settings, themes, lifecycle, remove M1 stopgaps from App.svelte
+- [ ] Verify: vitest, build, cargo test, iOS cargo check, 390×844 screenshots in 2 themes (`.verify/`), desktop unchanged, simulator run
+- [ ] Docs: MOBILE, README, PLAN, PROJECT_STATUS, CHANGELOG, TECHNICAL_CONTEXT, RELEASING
+- [ ] Issues: comment #73/#84, amend #73 + note #75 (photo buttons), file follow-ups (wikilink taps, atomic writes, one frontmatter detector, undo across tabs), comment #21/#74 (stored "updated" time)
+- [ ] Handoff in tasks/user.md → Sid tests on the iPhone → push + PR
+
 ## 2026-09-27 → 2026-12-10: M1 (#72) on the Mac. DONE, SESSION CLOSED
 
 Plan: ~/.claude/plans/vast-yawning-clover.md (three phases, two PRs).

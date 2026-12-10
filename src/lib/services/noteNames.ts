@@ -1,0 +1,76 @@
+/**
+ * File-name rules for notes created or renamed in the app.
+ *
+ * On the phone the title field IS the file name, and the vault syncs to
+ * Windows, so a title has to be a legal file name everywhere and must never
+ * silently replace another note.
+ */
+
+/** Characters Windows forbids in file names, plus the ones that break `[[wikilinks]]`. */
+const ILLEGAL = /[\\/:*?"<>|[\]#^\u0000-\u001f\u007f]/g;
+/** Device names Windows reserves, with or without an extension. */
+const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+/** Most file systems cap a name at 255 bytes; leave room for ".md" and a " 12" suffix. */
+const MAX_BYTES = 200;
+
+const encoder = new TextEncoder();
+
+/**
+ * Turn what the user typed into a usable file-name stem. Returns "" when
+ * nothing usable is left (the caller then keeps or generates a name).
+ */
+export function sanitizeTitle(raw: string): string {
+  let name = raw
+    .replace(ILLEGAL, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    // A leading dot hides the file from the tree; Windows drops trailing dots and spaces
+    .replace(/^[. ]+/, "")
+    .replace(/[. ]+$/, "");
+  if (RESERVED.test(name)) name = `${name}_`;
+  if (encoder.encode(name).length > MAX_BYTES) {
+    const chars = [...name];
+    while (chars.length && encoder.encode(chars.join("")).length > MAX_BYTES) chars.pop();
+    name = chars.join("").trim();
+  }
+  return name;
+}
+
+/** Stem for an untitled note: `YYYY-MM-DD HHmm` in local time. */
+export function timestampName(now: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ` +
+    `${pad(now.getHours())}${pad(now.getMinutes())}`
+  );
+}
+
+/** True for stems made by `timestampName` (and their ` 2` duplicates): the note is untitled. */
+export function isTimestampName(stem: string): boolean {
+  return /^\d{4}-\d{2}-\d{2} \d{4}( \d+)?$/.test(stem);
+}
+
+/**
+ * A file name `<stem><ext>` that collides with none of `siblings` (file names
+ * in the same folder), adding ` 2`, ` 3`… as needed. Comparison ignores case,
+ * because Windows and default macOS volumes do. Pass the note's current file
+ * name as `self` when renaming, so a note never collides with itself.
+ */
+export function uniqueFileName(
+  stem: string,
+  ext: string,
+  siblings: Iterable<string>,
+  self?: string,
+): string {
+  const selfKey = self?.toLowerCase();
+  const taken = new Set<string>();
+  for (const name of siblings) {
+    const key = name.toLowerCase();
+    if (key !== selfKey) taken.add(key);
+  }
+  let candidate = `${stem}${ext}`;
+  for (let n = 2; taken.has(candidate.toLowerCase()); n++) {
+    candidate = `${stem} ${n}${ext}`;
+  }
+  return candidate;
+}
