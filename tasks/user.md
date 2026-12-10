@@ -1,21 +1,74 @@
-# doc-md is on your iPhone 🎉 (M1 done, 2026-12-10)
+# M2 is built: the Keep-style phone UI (2026-12-09)
 
-## What you have
-- **doc-md from TestFlight**, build `0.3.0.5`, on your iPhone. It works without the Mac, and your notes live in Files → On My iPhone → doc-md as plain `.md` files.
-  - Notes survive app updates.
-  - Today's screens are the desktop layout squeezed onto the phone, with a temporary **Files** button. The Keep-style phone UI is M2 (#73).
-- **New iPhone builds:** GitHub → Actions → **iOS (TestFlight)** → Run workflow (on `main`), or any `v*` release tag.
-  - About 20 minutes, plus Apple's processing time.
-  - TestFlight builds expire **90 days after upload** (this one on Mar 9, 2027), so rebuild every ~80 days even with no changes.
-- **Live-edit loop on the Mac**, when you want to see changes instantly on the phone: RELEASING.md → iOS → "Dev loop on the Mac".
-  - Plug in the phone, unlocked, then `npx tauri ios dev "HK-16" --host <Mac IP>`.
-  - The dev build *replaces* the TestFlight one until you reinstall from TestFlight. Your notes stay.
+Branch `issue-73-mobile-shell`, **not pushed**. It needs two checks I can't do alone: one in the iOS simulator (needs your OK) and one on your iPhone (needs your thumbs). Screenshots of what to expect are in `.verify/` (`m2-midnight-*.jpg`, `m2-hotdogstand-*.jpg`).
 
-## Next time you're on the Windows PC: #88 (about 10 min)
-Tauri was upgraded 2.10 → 2.13 for the iPhone, and that changes the desktop app too. Mac and Linux are verified; Windows isn't yet.
-1. `git pull`, then `npm ci`, then `cargo tauri dev`.
-2. Run through the #88 checklist: tray, file watcher, stickies, screenshot hotkey, transcription, zoom, image paste.
+## What changed
+- **On the phone:** a home grid of note cards instead of the squeezed desktop layout. Tap a card to open the note; the toolbar sits above the keyboard. Pin, archive, labels and delete from the note's buttons or by pressing and holding a card.
+- **On desktop:** the layout is the same. Three behaviours are new:
+  - Your open tabs come back after a restart (#84).
+  - "New note" with a name that already exists makes "Name 2" instead of replacing the note. Renaming onto an existing name is refused with a message.
+  - Closing a tab right after typing no longer drops the last edit.
+- **What I could not verify:** anything about the real iOS keyboard. In the browser there is no keyboard, so toolbar position, the keyboard opening from "Take a note…", and checkbox taps while typing are untested until steps 1 and 3 below.
 
-## What's next (your pick)
-- **M2 mobile shell (#73):** Keep-style home grid, a full-screen note editor, and the keyboard toolbar. Pairs well with **#84**, reopening your last note after the app reloads.
-- **M3 sync (#21):** notes sync between the phone and desktop through your private `paperhurts/dm-notes` repo. That's the step that actually lets you retire Google Keep.
+## 1. Let me use the simulator (1 minute, optional but worth it)
+The Claude desktop app asked for access to the **iPhone 18 Pro Max (iOS 27.2)** simulator while you were away, and the request timed out. Open the simulator panel in the Claude desktop app and grant it, then tell me. I'll run the keyboard checks there and fix what I find before you spend time on the phone.
+
+If you'd rather skip it, go straight to step 3.
+
+## 2. Desktop check on the Mac (5 minutes)
+The dev server for my browser checks is stopped, so port 5420 is free.
+
+```bash
+npx tauri dev -- --no-default-features
+```
+
+1. Open two notes. Quit the app (tray → Quit), run the command again. **Both tabs are back, same one active.**
+2. Right-click a note → Rename → type the name of another existing note. **A message says the name is in use; both notes are untouched.**
+3. Click **+**, name the new note after an existing one. **You get "Name 2"; the original is untouched.**
+4. Type in a note and close its tab within a second. Reopen it. **The text is there.**
+5. Everything else looks and works as before (tree, tabs, preview, backlinks, search, graph, stickies).
+
+## 3. iPhone check (15 minutes)
+Plug in the phone, unlocked, on the home screen. Then (same command as M1; `192.168.0.204` is the Mac's address right now, `ipconfig getifaddr en0` if it changed):
+
+```bash
+npx tauri ios dev "HK-16" --host 192.168.0.204
+```
+
+This replaces the TestFlight build with a dev build until you reinstall from TestFlight. Your notes stay.
+
+**Home**
+1. You see your notes as cards, newest first. Nothing sits under the clock or the home bar.
+2. The clock and battery at the top are readable (try a dark and a light theme in ☰ → Settings).
+3. Type in the search bar: the grid narrows. Clear it.
+4. Press and hold a card: a sheet with Pin, Archive, Labels, Delete. Pin it: it moves to **Pinned**.
+
+**A new note**
+5. Tap **Take a note…**. **The keyboard opens by itself** and the cursor is in the note.
+6. **The toolbar sits right on top of the keyboard**, with no gap and no second "Done" bar. The page did not slide up.
+7. Type a few words. Autocorrect and capital letters behave like in other apps.
+8. Tap ☐ in the toolbar, type an item, press Return: a new checkbox appears. Add three items.
+9. **Tap a checkbox while the keyboard is open.** It ticks, and the keyboard stays.
+10. Tap ⌄ (right end of the toolbar): the keyboard goes away. Tap a checkbox again: it toggles **without** bringing the keyboard back.
+11. Tap the title, type "Test: list?", press Done. The title becomes "Test list".
+12. Tap ← . The note is a card on the home grid.
+13. Tap **Take a note…**, type nothing, tap ←. **No empty card appears.**
+
+**In a note**
+14. Open the test note → 📌 pins it. ⋮ → Labels: add a label, tick an existing one. ⋮ → Archive: you're back on the grid and the note is gone from it (☰ → Archive has it).
+15. Open a long note, tap near the bottom: the cursor stays visible above the toolbar while you type.
+16. Open a note, switch to another app for a few seconds, come back. **The same note is still open**, and what you typed is there.
+17. ☰ → Archive → hold the test note → Delete → OK. It's gone.
+
+**Files app**
+18. Files → On My iPhone → doc-md → inbox: the notes you made are `.md` files. The pinned one starts with `pinned: true` between `---` lines.
+
+**If something is off:** ☰ → Settings → Debug log → Copy, and paste it to me along with what you saw. It records the keyboard and screen sizes.
+
+## 4. Then
+Tell me the results. If it passes I push the branch and open the PR (closes #84, and #73 once the build is on TestFlight).
+
+## Also waiting on you
+- **#91, a bug I found while reviewing the editor (not caused by M2, it is in v0.3.0):** on desktop, press Undo right after switching tabs and the note you're looking at is replaced by the previous tab's text, then auto-saved. Until it's fixed, avoid Ctrl+Z immediately after changing tabs; Ctrl+Y brings the text back if it happens. The fix is small and should go on its own branch before or alongside this PR.
+- **#88, Windows re-test** (about 10 minutes next time you're on the PC): `git pull`, `npm ci`, `cargo tauri dev`, then the #88 checklist plus step 2 above.
+- **TestFlight:** the current build `0.3.0.5` expires Mar 9, 2027. After this PR merges: GitHub → Actions → iOS (TestFlight) → Run workflow on `main` to get the new UI without the Mac.

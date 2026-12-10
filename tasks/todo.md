@@ -7,18 +7,22 @@ Branch `issue-73-mobile-shell`, one PR. Not pushed until Sid passes the handoff 
 
 Sid's calls: download the iOS 27.2 simulator runtime; frontmatter hidden in the phone editor; photo buttons wait for M5 (#75).
 
-- [x] 0. Branch, baseline green (149 vitest), simulator runtime download started
-- [ ] 1. Pure services + tests: frontmatter, paths, noteNames, noteCards, session
-- [ ] 2. Store hardening + #84: save queue, rename/delete ordering, no silent overwrites (TS + Rust), linkIndex.removeFile, session restore
-- [ ] 3. Modified times (Rust + mock) + `syncWithTree` + `refreshFromDisk`
-- [ ] 4. Keyboard spike on the simulator (go / no-go): routing, bare note screen, viewport tracking, keyboard toolbar
-- [ ] 5. Note screen: title/rename, drafts, body-only editing, pin/labels/archive/delete, footer
-- [ ] 6. Home: grid, chips, search, long-press sheet, bottom bar + FAB, drawer
-- [ ] 7. Settings, themes, lifecycle, remove M1 stopgaps from App.svelte
-- [ ] Verify: vitest, build, cargo test, iOS cargo check, 390×844 screenshots in 2 themes (`.verify/`), desktop unchanged, simulator run
-- [ ] Docs: MOBILE, README, PLAN, PROJECT_STATUS, CHANGELOG, TECHNICAL_CONTEXT, RELEASING
-- [ ] Issues: comment #73/#84, amend #73 + note #75 (photo buttons), file follow-ups (wikilink taps, atomic writes, one frontmatter detector, undo across tabs), comment #21/#74 (stored "updated" time)
-- [ ] Handoff in tasks/user.md → Sid tests on the iPhone → push + PR
+- [x] 0. Branch, baseline green (149 vitest), simulator runtime downloaded (iOS 27.2, 8.3 GB)
+- [x] 1. Pure services + tests: frontmatter, paths, noteNames, noteCards, session (commit 1bba611)
+- [x] 2. Store hardening + #84: save queue, rename/delete ordering, no silent overwrites (TS + Rust), linkIndex.removeFile, session restore (fa0ed34)
+- [x] 3. Modified times (Rust + mock) + `syncWithTree` + `refreshFromDisk` (fa0ed34)
+- [x] 4–7. Shell built: routing, note screen, keyboard toolbar, viewport tracking, home grid, drawer, sheets, settings, debug log, lifecycle; M1 stopgaps removed from App.svelte (a8ad289, d11ba1f)
+- [ ] **4. Keyboard go/no-go on the simulator: NOT DONE.** The desktop app's simulator access request timed out (Sid away). Nothing has run on iOS yet. Device: iPhone 18 Pro Max, iOS 27.2, UDID 399AB99B-D6AE-464D-AB74-7C204E453A95
+- [x] Verify: 327 vitest, build, 26 cargo (`--no-default-features`), iOS cargo check, 10 screenshots at 390×844 in `.verify/` (Midnight + Hot Dog Stand), desktop unchanged + tabs survive a reload + rename guard (browser)
+- [x] Docs: MOBILE ("As built"), README ("On the phone"), PLAN, PROJECT_STATUS, CHANGELOG (Unreleased), TECHNICAL_CONTEXT, RELEASING
+- [x] Issues: #73 amended + progress, #84, #75, #21, #74 notes; filed #91 (desktop undo bug, found in review), #92, #93, #94
+- [x] Handoff written: tasks/user.md
+- [ ] Sid: grant simulator access → I run the step-4 exit checks and fix what turns up
+- [ ] Sid: desktop check on the Mac + iPhone check (tasks/user.md)
+- [ ] After Sid confirms: push `issue-73-mobile-shell`, open the PR (closes #84; #73 after TestFlight), bind it, watch CI
+- [ ] #91 on its own branch (failing test first)
+
+**If the simulator check fails** (toolbar not on the keyboard, page pans, keyboard doesn't open from "Take a note…"): stop and re-plan with Sid, per the plan. The pieces to look at are `services/viewport.ts`, `.m-shell` in `mobile.css`, and `newNote()` in `MobileApp.svelte`.
 
 ## 2026-09-27 → 2026-12-10: M1 (#72) on the Mac. DONE, SESSION CLOSED
 

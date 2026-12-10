@@ -1,12 +1,12 @@
 # Project Status
 
-**Last updated**: 2026-12-10 (M1 done: doc-md on the iPhone via TestFlight)
+**Last updated**: 2026-12-09 (M2 phone shell built, waiting on the simulator check and Sid's iPhone test)
 **Release**: v0.3.0 **PUBLISHED** 2026-08-12 (7 artifacts, all platforms, unsigned — #43 on hold). Took 3 tag attempts; release CI hardened: ubuntu-24.04 runner (libspa needs newer pipewire than 22.04; Linux artifacts need glibc ≥ 2.39), macOS 10.15 deployment target (whisper std::filesystem), Apple signing env gated on non-empty credentials (empty GitHub secret = empty env var = tauri-cli tries to sign). Windows attempt-1 failure was only a transient WiX download.
 
 ## Current State
 - **Ports (#80, 2026-09-27):** HMR websocket moved off Tauri's default 1421 to **5422**; `vite preview` pinned to **4420** (strictPort). With dev on 5420, doc-md stays in its 5420 block of the machine port registry (`%APPDATA%\server-start\config.toml`).
 
-**Now: Phase 13 (mobile, #71). M1 (#72) is DONE (2026-12-10).** doc-md runs on Sid's iPhone from **TestFlight** (build `0.3.0.5`, Xcode 27 / iOS 27 SDK, MD icon), and notes survive app updates. Next: **#88** Windows desktop re-test after the Tauri 2.13 upgrade, then **M2 mobile shell (#73)** and **M3 sync (#21)**. #84 (reopen open notes after reload) fits with M2. See "Recent Work (2026-12-10)".
+**Now: Phase 13 (mobile, #71). M2 (#73) and #84 are BUILT on `issue-73-mobile-shell`, NOT pushed.** The Keep-style phone shell works in browser mock mode (screenshots in `.verify/`). Two checks are left before the push: the keyboard check in the iOS simulator (waiting for Sid to grant simulator access in the Claude desktop app) and Sid's test on the iPhone (`tasks/user.md`). Then PR, then **M3 sync (#21)**. **#91** (desktop: Undo after a tab switch overwrites the note) was found in review and should be fixed first, on its own branch. **#88** (Windows re-test after Tauri 2.13) is still open and now also covers this branch's desktop changes. M1 (#72) is done: doc-md runs on Sid's iPhone from TestFlight (build `0.3.0.5`). See "Recent Work (2026-12-09, M2 phone shell)".
 
 Phases 1-9 complete; Phase 10 (Plugin System) not started. v0.2.0 shipped the July 2026 wave (user-tested 2026-07-18):
 - Preview-edit view mode (#36) — CM6 live preview, 3 view modes, Ctrl+Shift+E
@@ -31,7 +31,7 @@ Test infrastructure added (#35): Vitest (59 TS tests) + cargo tests (7), browser
 | 8. Command Palette | **COMPLETE** | — |
 | 9. Polish | **COMPLETE** | — |
 | 10. Plugin System | **NOT STARTED** | — |
-| 13. Mobile (iOS first) | **IN PROGRESS** | M1 done (TestFlight, 2026-12-10); next M2 shell #73, M3 sync #21, then M4–M6. See #71 + docs/MOBILE.md |
+| 13. Mobile (iOS first) | **IN PROGRESS** | M1 done (TestFlight, 2026-12-10); M2 shell #73 built (2026-12-09), awaiting iPhone test; next M3 sync #21, then M4–M6. See #71 + docs/MOBILE.md |
 
 ## What's been built
 - **File management**: Open vault, file tree with icons, create/rename/delete notes, FS watcher for live external changes
@@ -236,12 +236,45 @@ The Mac session resumed; Xcode 27.2 is installed. **doc-md now runs on Sid's iPh
   - key build caches on every toolchain their outputs embed
 - **Everyday iPhone builds:** Actions → iOS (TestFlight) → Run workflow on `main`, or a `v*` tag. Each build expires 90 days after upload, so rebuild every ~80 days. This first one expires Mar 9, 2027.
 
+## Recent Work (2026-12-09, M2 phone shell)
+Plan approved by Sid: `~/.claude/plans/jolly-churning-bentley-of-af44620e-d5c3-4565-90c2-30b83263278c.md`. Branch `issue-73-mobile-shell`, 5 commits, **not pushed** (handoff first).
+
+**Sid's calls:** install the iOS 27.2 simulator runtime (done, 8.3 GB); hide frontmatter in the phone editor; photo buttons move to M5 (#75).
+
+**Built:**
+- **Phone shell** (`src/MobileApp.svelte`, `src/lib/mobile/`), mounted by `main.ts` on iOS/Android or `?mobile=1`. `App.svelte` is back to its pre-M1 form (diff against `64fb793^` is empty).
+  - Home: 2-column card grid (Pinned / Others, newest first), search that filters the grid, label chips, drawer (Notes, Archive, Labels, Folders, Settings), long-press sheet (Pin, Archive, Labels, Delete).
+  - Note: title field = file name, body-only editing (frontmatter hidden), pin / labels / archive / delete, "Edited …" footer, keyboard toolbar (☐ • H B I `[[` `#` undo redo, hide).
+  - Settings: theme, text size, autocorrect, quick-notes folder (`inbox`), sync placeholder, debug log.
+- **#84:** open notes restored after a reload or restart, on desktop and phone (`services/session.ts`).
+- **Shared plumbing** (changes desktop too): auto-save moved into `vaultStore` on one write queue; create/rename never overwrite another note (TS + Rust `rename_file`); closing a tab writes a pending edit; `VaultEntry.modified` from Rust; `linkIndex.syncWithTree` + `vaultStore.refreshFromDisk` for the phone's foreground refresh; drafts.
+- Design decisions and how the iOS keyboard is handled: `docs/MOBILE.md` → "As built".
+
+**Verified:**
+- 327 vitest (178 new), 26 cargo `--no-default-features` (4 new), `npm run build`, `cargo check --target aarch64-apple-ios`.
+- Browser, mock mode, 390×844: every flow exercised by hand; 10 screenshots in `.verify/` (Midnight and Hot Dog Stand).
+- Desktop in the browser: layout unchanged; two tabs survive a reload.
+
+**Not verified yet:**
+- **iOS simulator** (the keyboard go/no-go from the plan): the Claude desktop app's simulator access request timed out while Sid was away. Nothing was run in the simulator.
+- **The real iPhone.** Everything about the on-screen keyboard is untested on iOS: toolbar position, page panning, the keyboard opening from "Take a note…", checkbox taps with the keyboard up, autocorrect, the status-bar strip.
+- **Windows** (#88).
+
+**Found in review:** #91, a data-loss bug on desktop that predates this branch: Undo right after switching tabs puts the previous tab's text into the current note and auto-save writes it. Confirmed in mock mode. Not fixed here (separate branch).
+
+**Filed:** #91 (bug), #92 wikilink taps + backlinks on the phone, #93 atomic note writes, #94 one frontmatter detector. Notes left on #21 and #74 (sorting needs a stored "updated" time once sync or import rewrites files) and #75 (photo buttons).
+
 ## Open Issues
+- #91 — **Bug:** Undo after switching tabs replaces the note with the previous tab's text, and saves it (desktop, predates M2; fix first)
+- #92 — Mobile: tap a wikilink to open the note, and show backlinks
+- #93 — Write notes atomically (temp file + rename)
+- #94 — One frontmatter detector instead of four
+- #73 — M2: Mobile shell. Built on `issue-73-mobile-shell`; open until the iPhone test passes and the PR merges
 - #21 — M3: Vault sync via private GitHub repo (GitHub API sync engine; design in docs/MOBILE.md)
 - #43 — Code signing + notarization for release builds (workflow wired; awaiting Azure/Apple credentials, see docs/SIGNING.md)
 - #46 — Accessibility audit of the app (screen reader support)
 - #57 — Per-theme default font scale (user wants to hand-tune values)
 - #58 — Make per-sticky themes restart-proof
-- #84 — Reopen the open notes (and active note) after a reload or restart (do with or before M2)
-- #88 — Re-test the Windows desktop app after the Tauri 2.13 upgrade
-- #71 — Epic: Mobile app (iOS first) to replace Google Keep. Sub-issues: #72 M1 foundation (done 2026-12-10), #73 M2 shell, #21 M3 sync, #74 M4 Keep import, #75 M5 photos, #76 M6 share extension, #77 widget, #78 reminders, #79 Android
+- #84 — Reopen the open notes (and active note) after a reload or restart. Built with M2 on `issue-73-mobile-shell`; closes with that PR
+- #88 — Re-test the Windows desktop app after the Tauri 2.13 upgrade (now also covers the M2 branch's desktop changes: auto-save queue, rename/create guards, tabs reopening)
+- #71 — Epic: Mobile app (iOS first) to replace Google Keep. Sub-issues: #72 M1 foundation (done 2026-12-10), #73 M2 shell (built 2026-12-09), #21 M3 sync, #74 M4 Keep import, #75 M5 photos, #76 M6 share extension, #77 widget, #78 reminders, #79 Android

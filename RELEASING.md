@@ -167,9 +167,10 @@ template. Diff the result before committing. Each build also merges
   `cargo clean --target aarch64-apple-ios` in `src-tauri`. CI keys its Rust
   cache on `XCODE_APP` for the same reason.
 - **Simulator:** Tauri wants a simulator runtime matching the SDK version
-  (27.2). The Mac only has 27.0, so `tauri ios dev "<simulator>"` opens Xcode
-  instead. Install the matching runtime from Xcode → Settings → Components to
-  use the simulator. Not needed for the phone.
+  (27.2); with only an older one, `tauri ios dev "<simulator>"` opens Xcode
+  instead. The iOS 27.2 runtime was installed on 2026-12-09
+  (`xcodebuild -downloadPlatform iOS`, 8.3 GB; Xcode → Settings → Components
+  does the same). Not needed for the phone.
 
 ## Icons
 

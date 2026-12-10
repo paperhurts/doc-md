@@ -2,7 +2,7 @@
 
 A local-first markdown knowledge management app — an Obsidian alternative built with **Tauri 2** (Rust) and **Svelte 5**.
 
-Notes are stored as **plain markdown files** on disk. No proprietary formats, no cloud lock-in. Targets **Windows, macOS, iOS, and Android** from a single codebase. An iPhone build runs via a private TestFlight beta. The Keep-style phone UI and sync are next (design: [docs/MOBILE.md](docs/MOBILE.md); build and dev loop: [RELEASING.md → iOS](RELEASING.md#ios-testflight)).
+Notes are stored as **plain markdown files** on disk. No proprietary formats, no cloud lock-in. Targets **Windows, macOS, iOS, and Android** from a single codebase. An iPhone build runs via a private TestFlight beta, with its own Keep-style phone UI (see [On the phone](#on-the-phone)). Sync is next (design: [docs/MOBILE.md](docs/MOBILE.md); build and dev loop: [RELEASING.md → iOS](RELEASING.md#ios-testflight)).
 
 **⬇️ [Download the latest release](https://paperhurts.github.io/doc-md/)** — installers for Windows, macOS, and Linux, with install instructions. (Or browse [raw releases](https://github.com/paperhurts/doc-md/releases).)
 
@@ -83,16 +83,18 @@ npm test
 cd src-tauri && cargo test --lib
 ```
 
-Running `npm run dev` and opening http://localhost:5420 in a plain browser starts the app in **mock mode**. Add `?mobile=1` (http://localhost:5420/?mobile=1) to get the phone build's behavior: desktop-only features hidden. In mock mode an in-memory demo vault backs all file operations, so the full UI (including kanban, live preview, and image paste) works without Tauri. This mode powers the automated screenshot verification in `.verify/` (git-ignored).
+Running `npm run dev` and opening http://localhost:5420 in a plain browser starts the app in **mock mode**. Add `?mobile=1` (http://localhost:5420/?mobile=1) to get the phone UI instead of the desktop one; a phone-sized window (390×844) shows it as it looks on an iPhone. In mock mode an in-memory demo vault backs all file operations, so the full UI (including kanban, live preview, and image paste) works without Tauri. This mode powers the screenshot verification in `.verify/` (git-ignored).
 
 ## Project Structure
 
 ```
 doc-md/
 ├── src/                    # Svelte 5 frontend
-│   ├── App.svelte
+│   ├── App.svelte          # Desktop shell (3 panes)
+│   ├── MobileApp.svelte    # Phone shell (home grid + one note); picked in main.ts
 │   └── lib/
 │       ├── components/     # UI components (editor, graph, search, etc.)
+│       ├── mobile/         # Phone screens: home grid, note, drawer, sheets, settings
 │       ├── editor/         # CodeMirror setup, theme, wikilink plugin, autocomplete
 │       ├── services/       # Tauri IPC, parser, indexer, search
 │       ├── stores/         # Svelte 5 rune-based state management
@@ -108,6 +110,20 @@ doc-md/
 ├── PROJECT_STATUS.md       # Current project state
 └── docs/TECHNICAL_CONTEXT.md  # Architecture and dev setup details
 ```
+
+## On the phone
+
+The iPhone app is the same notes in a layout made for a thumb. It keeps your vault in the app's own folder, visible in Files → On My iPhone → doc-md as plain `.md` files.
+
+- **Home** is a grid of note cards, newest first, with pinned notes on top. Each card shows the title, the first lines, checklist items, the first image and the note's labels.
+- **Search** by typing in the bar at the top; the grid narrows as you type. Tap a **label chip** to see only that label.
+- **Take a note…** (or the **+** button) starts a note and opens the keyboard. The checkbox button next to it starts a checklist. A new note is saved once you type something; an empty one is not kept. New notes go to `inbox/` (Settings → New notes go to).
+- **In a note:** the field at the top is the title, and it is the note's file name. A note you leave untitled is named by date and time. The toolbar above the keyboard adds checklist items, bullets, headings, bold, italic, `[[` note links, `#` labels, undo and redo.
+- **Pin, archive, labels, delete:** the pin and ⋮ buttons in a note, or press and hold a card on the home grid. These are stored in the note's frontmatter (`pinned: true`, `archived: true`, `tags: [a, b]`), so the desktop app sees them too. The phone hides that block while you edit.
+- **Menu (☰):** Notes, Archive, your labels, your folders, and Settings (theme, text size, autocorrect).
+- The app reopens the note you were in if iOS reloads it in the background.
+
+Not on the phone yet: sync, photos from the camera, following a `[[link]]` by tapping it, graph view, kanban boards as boards (they open as text), and transcription.
 
 ## Keyboard Shortcuts
 

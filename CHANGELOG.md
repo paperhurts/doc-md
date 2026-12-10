@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Features
+- **iPhone app** (#71, #72) — doc-md runs on iOS, built in CI and installed through TestFlight. The vault is the app's own folder, visible in Files → On My iPhone → doc-md.
+- **Keep-style phone UI** (#73) — a home grid of note cards (pinned first, newest first), search that narrows the grid as you type, label chips, and a menu with Archive, labels and folders. Notes open full screen with a title field, tappable checkboxes, and a toolbar above the keyboard (checklist, bullet, heading, bold, italic, `[[`, `#`, undo, redo). Pin, archive, labels and delete from the note or by pressing and holding a card. Pin, archive and labels are stored in the note's frontmatter, so desktop sees them too.
+- **Open notes come back after a restart** (#84) — the desktop app reopens the tabs you had open, with the same one active; the phone reopens the note you were in when iOS reloads the app.
+
+### Fixes
+- **"New note" with a name that is already taken no longer replaces the existing note.** The new note gets a number ("Ideas 2").
+- **Renaming a note onto another note's name is refused** instead of replacing that note.
+- **Closing a tab right after typing no longer drops the last edit.** Edits still waiting on the auto-save delay are written when the tab closes, and before a rename.
+- Renaming in the file tree keeps the vault's own path separator.
+
+### Infrastructure
+- Tauri 2.10 → 2.13 (required for iOS 27); iOS builds on Xcode 27.
+- Auto-save, rename and delete run on a single write queue in the vault store.
+- The file listing reports each file's modified time.
+- 178 new frontend tests and 4 new Rust tests.
+
 ## v0.3.0 — 2026-08-12
 
 ### Features
