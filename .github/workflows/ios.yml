@@ -132,11 +132,15 @@ jobs:
         with:
           targets: aarch64-apple-ios
 
+      # The Xcode path is part of the key: build-script output (swift-rs's
+      # link search paths into the Xcode toolchain) is cached with target/,
+      # so a cache from another Xcode links against paths that no longer
+      # exist ("library 'clang_rt.ios' not found" after moving 26.6 -> 27.2).
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          key: ios
+          key: ios-${{ env.XCODE_APP }}
 
       # Automatic signing: Tauri creates/fetches the certificate and
       # provisioning profile through the API key (Admin access needed).
