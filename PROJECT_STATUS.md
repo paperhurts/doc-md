@@ -261,7 +261,7 @@ Branch `issue-96-daily-note-local-date`, merged to `main` as PR #105; #96 closed
 **Noticed on the way, nothing changed:** the local `main` branch was one merge behind `origin/main` (PR #90, docs only) when this branch was cut, so the branch starts from `origin/main`.
 
 ## Recent Work (2026-12-10, #97 Mac Ctrl shortcuts)
-On branch `issue-97-mac-ctrl-d` (worktree `.claude/worktrees/nervous-khorana-5783cf`). **Sid ran the real-app handoff check on 2026-12-10 and it passed. Pushed; PR open; merging it closes #97.** (Steps: `tasks/user.md`.)
+On branch `issue-97-mac-ctrl-d` (worktree `.claude/worktrees/nervous-khorana-5783cf`). Sid ran the real-app handoff check on 2026-12-10 and it passed. **Merged to `main` as PR #107 on 2026-12-11; #97 closed.**
 - **Bug:** on macOS, Ctrl+D in the editor deleted the next character and then opened the daily note; Ctrl+K deleted the rest of the line and then opened the palette. Auto-save wrote the damaged note. Ctrl+Shift+F and Ctrl+Shift+E grew the selection behind the search box and the view-mode switch. CodeMirror's Mac-only Emacs keys ran before the app's `window` shortcuts.
 - **Fix:** `macAppShortcutGuard` in `src/lib/editor/setup.ts`: four `mac:` key bindings ahead of `defaultKeymap` that claim those keys and do nothing, so only the app's shortcut runs. Windows and Linux are untouched. Chosen over making the shortcuts Cmd-only on a Mac because it is one file that neither open branch edits, and Ctrl+D keeps working as the docs have always said.
 - **Labels:** Settings → Keyboard Shortcuts shows ⌘ on Apple devices (`shortcutList()` in the settings store, `isApple()` in `platform.ts`). The README says which keys work where.
@@ -272,13 +272,12 @@ On branch `issue-97-mac-ctrl-d` (worktree `.claude/worktrees/nervous-khorana-578
 - **Found on the way, filed:** #100 (Ctrl/Cmd+I does not italicise), #101 (app shortcuts also run CodeMirror's `Mod` binding on every platform: Cmd/Ctrl+D leaves a selection in the daily note, Cmd/Ctrl+Shift+G opens the find panel behind the graph), #102 (shortcut hints still say Ctrl on a Mac; two wrong hints), #103 (zoom badge flashes on any settings change), #104 (search ignores its result limit; the repo's one `tsc` error).
 
 ## Recent Work (2026-12-10, #106 palette arrow keys)
-Sid found it while testing #97. On branch `issue-106-palette-keys`, **stacked on `issue-97-mac-ctrl-d`** in the same worktree. **Sid's checks passed in the real app on 2026-12-10. Pushed; PR open; it merges after PR #107 (#97).** (Steps: top of `tasks/user.md`.)
+Sid found it while testing #97. On branch `issue-106-palette-keys`, **stacked on `issue-97-mac-ctrl-d`** in the same worktree. Sid's checks passed in the real app on 2026-12-10. **Merged to `main` as PR #108 on 2026-12-11; #106 closed.**
 - **Bug:** in the command palette every key was handled twice. Down and Up moved two rows, so "New note" could not be reached from the keyboard; Enter ran the command twice (Enter on "Open file…" opened the first note straight away); Escape inside a sub-list closed the palette. On `main` too, not from #97.
 - **Cause and fix:** `CommandPalette.svelte` bound `handleKeydown` on the text box and on the backdrop around it; the text box's keys bubble to the backdrop. The text box binding is gone.
 - **Tests:** `CommandPalette.keys.test.ts`, 8 tests, each written failing first (bar one guard for mouse hover). 190 vitest on the branch as pushed; `npm run build` green. Checked in the browser pane with real key presses.
 - **Second report from Sid, same day:** with one row per press, the highlight walked off the bottom of the list and nothing scrolled. Now `revealSelected()` scrolls the highlighted row into view on arrow presses (not on mouse hover), and a new filter or a different list resets the list to the top. 4 more tests (8 in the file); the browser check walks all 17 commands down and back up and compares each highlighted row's box with the list's. #97 passed Sid's real-app check on 2026-12-10.
 - `SearchModal.svelte` and `DialogHost.svelte` bind their key handler in the same two places. Left alone: closing or cancelling twice has no visible effect. Noted on #106.
-- **Order of merging:** PR #107 (#97) first, then this branch's PR. This branch contains #97's commits, so its PR shows them too until #107 is merged.
 - A spare checkout made by mistake for this fix (`.claude/worktrees/issue-106-palette-keys`, no commits) was deleted on 2026-12-10 with Sid's OK.
 
 ## Open Issues
@@ -290,10 +289,8 @@ Sid found it while testing #97. On branch `issue-106-palette-keys`, **stacked on
 - #84 — Reopen the open notes (and active note) after a reload or restart (do with or before M2)
 - #88 — Re-test the Windows desktop app after the Tauri 2.13 upgrade
 - #71 — Epic: Mobile app (iOS first) to replace Google Keep. Sub-issues: #72 M1 foundation (done 2026-12-10), #73 M2 shell, #21 M3 sync, #74 M4 Keep import, #75 M5 photos, #76 M6 share extension, #77 widget, #78 reminders, #79 Android
-- #97 — macOS: Ctrl+D / Ctrl+K in the editor changed the note. Fixed on `issue-97-mac-ctrl-d`; Sid's test passed, PR open
 - #100 — Ctrl/Cmd+I does not italicise (CodeMirror's "select parent syntax" takes the key)
 - #101 — App shortcuts also run CodeMirror's own binding for the same key (Ctrl/Cmd+D, Ctrl/Cmd+Shift+G)
 - #102 — Shortcut hints: ⌘ on macOS everywhere, and two hints that are wrong
 - #103 — Zoom badge flashes "100%" on any settings change
 - #104 — Search ignores its result limit (and the one `tsc` error)
-- #106 — Command palette keys (two rows per press, no scrolling). Fixed on `issue-106-palette-keys` (stacked on #97); Sid's test passed, PR open
