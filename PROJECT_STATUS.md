@@ -260,6 +260,17 @@ Branch `issue-96-daily-note-local-date`, merged to `main` as PR #105; #96 closed
 
 **Noticed on the way, nothing changed:** the local `main` branch was one merge behind `origin/main` (PR #90, docs only) when this branch was cut, so the branch starts from `origin/main`.
 
+## Recent Work (2026-12-10, #97 Mac Ctrl shortcuts)
+On branch `issue-97-mac-ctrl-d` (worktree `.claude/worktrees/nervous-khorana-5783cf`). **Sid ran the real-app handoff check on 2026-12-10 and it passed. Pushed; PR open; merging it closes #97.** (Steps: `tasks/user.md`.)
+- **Bug:** on macOS, Ctrl+D in the editor deleted the next character and then opened the daily note; Ctrl+K deleted the rest of the line and then opened the palette. Auto-save wrote the damaged note. Ctrl+Shift+F and Ctrl+Shift+E grew the selection behind the search box and the view-mode switch. CodeMirror's Mac-only Emacs keys ran before the app's `window` shortcuts.
+- **Fix:** `macAppShortcutGuard` in `src/lib/editor/setup.ts`: four `mac:` key bindings ahead of `defaultKeymap` that claim those keys and do nothing, so only the app's shortcut runs. Windows and Linux are untouched. Chosen over making the shortcuts Cmd-only on a Mac because it is one file that neither open branch edits, and Ctrl+D keeps working as the docs have always said.
+- **Labels:** Settings → Keyboard Shortcuts shows ⌘ on Apple devices (`shortcutList()` in the settings store, `isApple()` in `platform.ts`). The README says which keys work where.
+- **Tests:** 182 vitest on the branch as pushed, rebased onto PR #105 (16 new). `Editor.mac-keys.test.ts` makes CodeMirror load as on macOS under jsdom (`navigator.platform` set in `vi.hoisted`) and starts with a control test that proves it. `npm run build` is green.
+- **Checked in the browser pane on this Mac (mock mode):** Ctrl+D, Cmd+D, Ctrl+K, Cmd+K, Ctrl+Shift+F and Ctrl+Shift+E run their shortcut with the note's text and cursor unchanged. With the guard switched off, Ctrl+K cut line 3 of `Welcome.md` down to "This ". The desktop app (WKWebView) was Sid's check: passed.
+- **Browser-pane gotcha:** its key tool sends a lowercase `key` for `ctrl+shift+f`, which is not what a keyboard sends, and the app's Shift shortcuts then do not fire. Write the letter in upper case (`ctrl+shift+F`).
+- **Merge notes:** `CHANGELOG.md`, `PROJECT_STATUS.md` and `tasks/user.md` will conflict with `issue-73-mobile-shell` and `issue-91-undo-across-tabs` (each adds text at the same spots; keep all of it). No source file overlaps with either branch.
+- **Found on the way, filed:** #100 (Ctrl/Cmd+I does not italicise), #101 (app shortcuts also run CodeMirror's `Mod` binding on every platform: Cmd/Ctrl+D leaves a selection in the daily note, Cmd/Ctrl+Shift+G opens the find panel behind the graph), #102 (shortcut hints still say Ctrl on a Mac; two wrong hints), #103 (zoom badge flashes on any settings change), #104 (search ignores its result limit; the repo's one `tsc` error).
+
 ## Open Issues
 - #21 — M3: Vault sync via private GitHub repo (GitHub API sync engine; design in docs/MOBILE.md)
 - #43 — Code signing + notarization for release builds (workflow wired; awaiting Azure/Apple credentials, see docs/SIGNING.md)
@@ -269,3 +280,9 @@ Branch `issue-96-daily-note-local-date`, merged to `main` as PR #105; #96 closed
 - #84 — Reopen the open notes (and active note) after a reload or restart (do with or before M2)
 - #88 — Re-test the Windows desktop app after the Tauri 2.13 upgrade
 - #71 — Epic: Mobile app (iOS first) to replace Google Keep. Sub-issues: #72 M1 foundation (done 2026-12-10), #73 M2 shell, #21 M3 sync, #74 M4 Keep import, #75 M5 photos, #76 M6 share extension, #77 widget, #78 reminders, #79 Android
+- #97 — macOS: Ctrl+D / Ctrl+K in the editor changed the note. Fixed on `issue-97-mac-ctrl-d`; Sid's test passed, PR open
+- #100 — Ctrl/Cmd+I does not italicise (CodeMirror's "select parent syntax" takes the key)
+- #101 — App shortcuts also run CodeMirror's own binding for the same key (Ctrl/Cmd+D, Ctrl/Cmd+Shift+G)
+- #102 — Shortcut hints: ⌘ on macOS everywhere, and two hints that are wrong
+- #103 — Zoom badge flashes "100%" on any settings change
+- #104 — Search ignores its result limit (and the one `tsc` error)
