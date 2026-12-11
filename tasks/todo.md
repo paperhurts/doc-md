@@ -15,6 +15,7 @@ Branch `issue-91-undo-across-tabs` (from `main`), pushed.
 - [x] Sid: handoff test (`tasks/user.md`) passed 2026-12-10
 - [x] Pushed, PR opened (closes #91)
 - [x] 2026-12-10: `main` moved (PR #105, #96). Merged it into the branch, kept both sides in CHANGELOG, PROJECT_STATUS, `tasks/user.md`, `tasks/todo.md`; 177 tests and the build pass
+- [x] 2026-12-11: `main` moved again (PR #107, #97). Merged it in; only `tasks/user.md` conflicted (both sections kept); 193 tests and the build pass
 - [ ] CI green, then merge (Sid's call)
 - [ ] When this meets `issue-73-mobile-shell`: code merges cleanly; resolve the doc conflicts (CHANGELOG `## Unreleased`, PROJECT_STATUS, `tasks/user.md`, `tasks/todo.md`)
 
@@ -65,3 +66,17 @@ Plan: ~/.claude/plans/vast-yawning-clover.md (three phases, two PRs).
 
 **Phase B:** `tauri ios init` (after signing identity exists), commit gen/apple, `tauri ios dev` on iPhone, device fixes → PR 2
 **Phase C:** Apple setup + secrets → ios.yml → TestFlight → #72 acceptance
+
+## 2026-12-10: #97 macOS Ctrl+D / Ctrl+K change the note. TESTED, PR OPEN
+Branch `issue-97-mac-ctrl-d`, worktree `.claude/worktrees/nervous-khorana-5783cf`. The plan was the eight steps in the task that started this session.
+- [x] Branch from `main`
+- [x] Window shortcuts checked against CodeMirror's Mac-only bindings: Ctrl+D, Ctrl+K, Ctrl+Shift+F and Ctrl+Shift+E collide; Ctrl+S, Ctrl+comma, Ctrl+Shift+G and the zoom keys do not
+- [x] Failing test first (`Editor.mac-keys.test.ts`: 6 of 9 failed on `main`)
+- [x] Fix: `macAppShortcutGuard` in `src/lib/editor/setup.ts`
+- [x] Settings list and README say what works on each platform
+- [x] `npm test` (165), `npm run build`, browser check in mock mode
+- [x] CHANGELOG, PROJECT_STATUS, TECHNICAL_CONTEXT, handoff in `tasks/user.md`
+- [x] Follow-ups filed: #100, #101, #102, #103, #104
+- [x] Sid: handoff test passed in the real app (2026-12-10)
+- [x] Rebased onto PR #105 (182 tests, build green), pushed, PR open
+- [ ] Merge when Sid says so; then close #97

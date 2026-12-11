@@ -115,3 +115,9 @@ Single `VaultStore` class (`src/lib/stores/vault.svelte.ts`) using Svelte 5 rune
 - Types in `src/lib/types/index.ts`
 - State management in `src/lib/stores/`
 - CodeMirror extensions in `src/lib/editor/`
+
+## Keyboard shortcuts
+- **App shortcuts** (palette, daily note, search, graph, settings, zoom, view mode) are `window` keydown listeners in `src/App.svelte` and `src/lib/components/EditorPane.svelte`. They accept Ctrl or Cmd. **Formatting shortcuts** are a CodeMirror keymap (`createFormattingKeymap()` in `src/lib/editor/toolbar.ts`) bound with `Mod`, so they are Ctrl on Windows/Linux and Cmd only on macOS.
+- **The editor sees a key before `window` does**, and it runs its own binding for that key first. On macOS CodeMirror's `defaultKeymap` adds the Emacs-style Ctrl keys (`emacsStyleKeymap` in `@codemirror/commands`: Ctrl-d delete, Ctrl-k delete to end of line, and so on). `macAppShortcutGuard` in `src/lib/editor/setup.ts` claims the ones that are also app shortcuts so they do nothing in the editor (#97). **When adding a `window` shortcut that takes Ctrl, check it against `emacsStyleKeymap`, Shift variants included, and add it to the guard if it is there.** The same double handling with `Mod` keys on every platform is #101.
+- **Shortcut labels:** `isApple()` in `src/lib/services/platform.ts` picks ⌘ or Ctrl; `shortcutList()` in `src/lib/stores/settings.svelte.ts` builds the Settings list.
+- **Testing Mac key handling under jsdom:** CodeMirror decides "mac" once, from `navigator.platform`, when its module loads. `src/lib/components/Editor.mac-keys.test.ts` sets the platform in `vi.hoisted` (which runs before the file's imports) and starts with a control test that proves the Mac keymap is active.

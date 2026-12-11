@@ -111,7 +111,13 @@ doc-md/
 
 ## Keyboard Shortcuts
 
-| Shortcut | Action |
+**On macOS, press ⌘ wherever this table says Ctrl** (⌘K, ⌘D, ⌘Shift+F, and so on). Settings → Keyboard Shortcuts shows the keys for the computer you are on.
+
+- Ctrl also works on a Mac for the app's own shortcuts: command palette, settings, save, daily note, search, graph, view mode and zoom.
+- Formatting and following a wikilink need ⌘ on a Mac. Ctrl+B, Ctrl+E and the like keep their usual Mac meaning there (move the cursor), and Ctrl+Click is a right-click.
+- Two keys are the same on every platform: the system-wide screenshot hotkey is **Ctrl+Shift+S**, and zooming with the scroll wheel is **Ctrl+Scroll**.
+
+| Shortcut (Windows / Linux) | Action |
 |---|---|
 | Ctrl+K | Command palette — quick access to all commands |
 | Ctrl+, | Settings panel |
@@ -120,7 +126,7 @@ doc-md/
 | Ctrl+Shift+F | Search all notes |
 | Ctrl+Shift+G | Graph view |
 | Ctrl+B | Bold selected text |
-| Ctrl+I | Italic selected text |
+| Ctrl+I | Italic selected text (not working at the moment, see #100) |
 | Ctrl+E | Inline code |
 | Ctrl+Shift+S | Strikethrough |
 | Ctrl+Shift+H | Cycle heading (H1→H2→H3→none) |

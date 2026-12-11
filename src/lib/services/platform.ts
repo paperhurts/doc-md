@@ -46,3 +46,17 @@ export function isAndroid(): boolean {
 export function isMobile(): boolean {
   return currentPlatform() !== "desktop";
 }
+
+/**
+ * True for the `navigator.platform` of an Apple device ("MacIntel", "iPhone",
+ * "iPad"). Those are the devices where ⌘ is the shortcut key, and where
+ * CodeMirror loads its Mac keymap.
+ */
+export function isApplePlatform(platform: string): boolean {
+  return /Mac|iPhone|iPad|iPod/.test(platform);
+}
+
+/** True on macOS, iOS and iPadOS. For shortcut labels: ⌘ here, Ctrl elsewhere. */
+export function isApple(): boolean {
+  return typeof navigator !== "undefined" && isApplePlatform(navigator.platform);
+}
