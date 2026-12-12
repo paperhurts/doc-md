@@ -7,8 +7,13 @@
 //!   repository and must match one of the few shapes sync uses
 //!   (`check_api_call`). The webview can never name another repository, a
 //!   user endpoint, or anything else the token might open;
+//! - what a write may contain is checked too: a tree may only add, change or
+//!   delete plain files at the paths sync itself handles (no dot-files or
+//!   dot-folders such as `.github/`, no links, no submodules), and a commit
+//!   is a message, a tree and one parent;
 //! - a force push is refused here, whatever the caller asks.
 
+use crate::commands::files::is_skipped_name;
 use serde::Serialize;
 use serde_json::Value;
 use std::io::Read;
@@ -104,6 +109,137 @@ fn is_commits_query(query: &str) -> bool {
         && page.is_some_and(is_small_number)
 }
 
+/// The one dot-file sync writes: `* -text`, so a clone never converts line
+/// endings (see `seedRepo` in src/lib/sync/github.ts).
+const ATTRIBUTES_PATH: &str = ".gitattributes";
+const ATTRIBUTES_CONTENT: &str = "* -text\n";
+/// `ATTRIBUTES_CONTENT` in base64, as the Contents API takes it.
+const ATTRIBUTES_CONTENT_BASE64: &str = "KiAtdGV4dAo=";
+
+/// True for a repository path sync is allowed to write: a plain relative
+/// path with none of the names the vault scan skips. Those names never come
+/// from a vault, so a write to one (`.github/workflows/…`, say) is not sync.
+fn is_writable_repo_path(path: &str) -> bool {
+    if path == ATTRIBUTES_PATH {
+        return true;
+    }
+    !path.is_empty()
+        && path.len() <= 4096
+        && !path.contains('\\')
+        && !path.chars().any(char::is_control)
+        && path.split('/').all(|part| !part.is_empty() && part != ".." && !is_skipped_name(part))
+}
+
+fn only_keys(object: &serde_json::Map<String, Value>, allowed: &[&str]) -> bool {
+    object.keys().all(|key| allowed.contains(&key.as_str()))
+}
+
+/// The body of `POST git/trees`: regular files only, at paths sync handles.
+fn check_tree_body(body: Option<&Value>) -> Result<(), String> {
+    let bad = |why: &str| Err(format!("Not a tree sync writes: {}", why));
+    let Some(body) = body.and_then(Value::as_object) else {
+        return bad("no body");
+    };
+    if !only_keys(body, &["base_tree", "tree"]) {
+        return bad("unexpected field");
+    }
+    if let Some(base) = body.get("base_tree") {
+        if !base.as_str().is_some_and(is_sha) {
+            return bad("base_tree is not a SHA");
+        }
+    }
+    let Some(entries) = body.get("tree").and_then(Value::as_array) else {
+        return bad("no entries");
+    };
+    for entry in entries {
+        let Some(entry) = entry.as_object() else {
+            return bad("an entry is not an object");
+        };
+        if !only_keys(entry, &["path", "mode", "type", "sha", "content"]) {
+            return bad("unexpected field in an entry");
+        }
+        if !entry.get("path").and_then(Value::as_str).is_some_and(is_writable_repo_path) {
+            return bad("a path sync does not handle");
+        }
+        // 100644 = a regular file. Never a link (120000) or a submodule (160000).
+        if entry.get("mode").and_then(Value::as_str) != Some("100644")
+            || entry.get("type").and_then(Value::as_str) != Some("blob")
+        {
+            return bad("an entry that is not a regular file");
+        }
+        let is_attributes = entry.get("path").and_then(Value::as_str) == Some(ATTRIBUTES_PATH);
+        let valid_content = match (entry.get("sha"), entry.get("content")) {
+            // The attributes file is only ever written, with its one fixed line
+            (None, Some(content)) if is_attributes => content.as_str() == Some(ATTRIBUTES_CONTENT),
+            _ if is_attributes => false,
+            // A delete, or an existing blob
+            (Some(sha), None) => sha.is_null() || sha.as_str().is_some_and(is_sha),
+            // New text, written by GitHub
+            (None, Some(content)) => content.is_string(),
+            _ => false,
+        };
+        if !valid_content {
+            return bad("an entry needs either a blob SHA or text");
+        }
+    }
+    Ok(())
+}
+
+/// The body of `POST git/commits`: a message, a tree, and exactly one parent.
+fn check_commit_body(body: Option<&Value>) -> Result<(), String> {
+    let bad = |why: &str| Err(format!("Not a commit sync writes: {}", why));
+    let Some(body) = body.and_then(Value::as_object) else {
+        return bad("no body");
+    };
+    if !only_keys(body, &["message", "tree", "parents"]) {
+        return bad("unexpected field");
+    }
+    if !body.get("message").is_some_and(Value::is_string) {
+        return bad("no message");
+    }
+    if !body.get("tree").and_then(Value::as_str).is_some_and(is_sha) {
+        return bad("tree is not a SHA");
+    }
+    let one_parent = body
+        .get("parents")
+        .and_then(Value::as_array)
+        .is_some_and(|parents| parents.len() == 1 && parents[0].as_str().is_some_and(is_sha));
+    if !one_parent {
+        return bad("it must have exactly one parent");
+    }
+    Ok(())
+}
+
+/// The body of `PATCH git/refs/heads/<branch>`: a commit, and never forced.
+fn check_ref_body(body: Option<&Value>) -> Result<(), String> {
+    let Some(body) = body.and_then(Value::as_object) else {
+        return Err("Not a branch update sync makes: no body".to_string());
+    };
+    if body.get("force").and_then(Value::as_bool) == Some(true) {
+        return Err("Sync never force-pushes.".to_string());
+    }
+    if !only_keys(body, &["sha", "force"]) || !body.get("sha").and_then(Value::as_str).is_some_and(is_sha) {
+        return Err("Not a branch update sync makes.".to_string());
+    }
+    Ok(())
+}
+
+/// The body of the set-up commit: the fixed `.gitattributes`, on the connected branch.
+fn check_seed_body(body: Option<&Value>, branch: &str) -> Result<(), String> {
+    let bad = || Err("Not the set-up commit sync makes.".to_string());
+    let Some(body) = body.and_then(Value::as_object) else {
+        return bad();
+    };
+    if !only_keys(body, &["message", "content", "branch"])
+        || !body.get("message").is_some_and(Value::is_string)
+        || body.get("content").and_then(Value::as_str) != Some(ATTRIBUTES_CONTENT_BASE64)
+        || body.get("branch").and_then(Value::as_str) != Some(branch)
+    {
+        return bad();
+    }
+    Ok(())
+}
+
 /// Decide whether the webview may make this call. `path` is relative to the
 /// connected repository (`git/ref/heads/main`); `branch` is the connected
 /// branch. Anything not listed is refused.
@@ -113,40 +249,28 @@ pub fn check_api_call(
     branch: &str,
     body: Option<&Value>,
 ) -> Result<(), String> {
-    let allowed = match method {
+    let refused = || Err(format!("Not a GitHub call sync makes: {} {}", method, path));
+    match method {
         "GET" => {
-            path == format!("git/ref/heads/{}", branch)
+            let allowed = path == format!("git/ref/heads/{}", branch)
                 || path
                     .strip_prefix("git/trees/")
                     .and_then(|rest| rest.strip_suffix("?recursive=1"))
                     .is_some_and(is_sha)
                 || path.strip_prefix("git/blobs/").is_some_and(is_sha)
-                || path.strip_prefix("commits?").is_some_and(is_commits_query)
-        }
-        "POST" => path == "git/trees" || path == "git/commits",
-        "PATCH" => {
-            if path != format!("git/refs/heads/{}", branch) {
-                false
-            } else if body.and_then(|b| b.get("force")).and_then(Value::as_bool) == Some(true) {
-                return Err("Sync never force-pushes.".to_string());
+                || path.strip_prefix("commits?").is_some_and(is_commits_query);
+            if allowed && body.is_none() {
+                Ok(())
             } else {
-                true
+                refused()
             }
         }
+        "POST" if path == "git/trees" => check_tree_body(body),
+        "POST" if path == "git/commits" => check_commit_body(body),
+        "PATCH" if path == format!("git/refs/heads/{}", branch) => check_ref_body(body),
         // The first commit of an empty repository (see seedRepo in github.ts)
-        "PUT" => {
-            let other_branch = body
-                .and_then(|b| b.get("branch"))
-                .and_then(Value::as_str)
-                .is_some_and(|b| b != branch);
-            path == "contents/.gitattributes" && !other_branch
-        }
-        _ => false,
-    };
-    if allowed {
-        Ok(())
-    } else {
-        Err(format!("Not a GitHub call sync makes: {} {}", method, path))
+        "PUT" if path == format!("contents/{}", ATTRIBUTES_PATH) => check_seed_body(body, branch),
+        _ => refused(),
     }
 }
 
@@ -281,17 +405,143 @@ mod tests {
         }
     }
 
+    fn tree(entries: Value) -> Value {
+        json!({ "base_tree": SHA, "tree": entries })
+    }
+
+    fn file(path: &str) -> Value {
+        json!({ "path": path, "mode": "100644", "type": "blob", "content": "text" })
+    }
+
     #[test]
     fn allows_exactly_the_calls_sync_makes() {
-        let ok = |method: &str, path: &str| check_api_call(method, path, "main", None).is_ok();
-        assert!(ok("GET", "git/ref/heads/main"));
-        assert!(ok("GET", &format!("git/trees/{SHA}?recursive=1")));
-        assert!(ok("GET", &format!("git/blobs/{SHA}")));
-        assert!(ok("GET", &format!("commits?sha={SHA}&per_page=100&page=3")));
-        assert!(ok("POST", "git/trees"));
-        assert!(ok("POST", "git/commits"));
-        assert!(ok("PATCH", "git/refs/heads/main"));
-        assert!(ok("PUT", "contents/.gitattributes"));
+        let get = |path: &str| check_api_call("GET", path, "main", None).is_ok();
+        assert!(get("git/ref/heads/main"));
+        assert!(get(&format!("git/trees/{SHA}?recursive=1")));
+        assert!(get(&format!("git/blobs/{SHA}")));
+        assert!(get(&format!("commits?sha={SHA}&per_page=100&page=3")));
+
+        let with = |method: &str, path: &str, body: Value| {
+            check_api_call(method, path, "main", Some(&body))
+        };
+        // What the engine sends: new text, an existing blob, a delete, the attributes file
+        let entries = json!([
+            file("inbox/Groceries.md"),
+            { "path": "attachments/tram.png", "mode": "100644", "type": "blob", "sha": SHA },
+            { "path": "old.md", "mode": "100644", "type": "blob", "sha": null },
+            { "path": ".gitattributes", "mode": "100644", "type": "blob", "content": "* -text\n" },
+        ]);
+        with("POST", "git/trees", tree(entries)).unwrap();
+        // The first tree of a repo that only has the set-up commit has a base too,
+        // but a tree without one is still a tree
+        with("POST", "git/trees", json!({ "tree": [file("a.md")] })).unwrap();
+        with("POST", "git/commits", json!({ "message": "Sync from iPhone", "tree": SHA, "parents": [SHA] }))
+            .unwrap();
+        with("PATCH", "git/refs/heads/main", json!({ "sha": SHA, "force": false })).unwrap();
+        with(
+            "PUT",
+            "contents/.gitattributes",
+            json!({ "message": "Set up notes sync", "content": "KiAtdGV4dAo=", "branch": "main" }),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_tree_can_only_touch_paths_a_vault_can_hold() {
+        // Dot-folders never come from a vault: a write to one is not sync.
+        // (.github/workflows is where a repository runs code from.)
+        for path in [
+            ".github/workflows/run.yml",
+            ".github/CODEOWNERS",
+            "notes/.hidden.md",
+            ".gitmodules",
+            ".gitattributes/x",
+            "sub/.gitattributes",
+            "node_modules/pkg/index.js",
+            "project/target/out.md",
+            "../outside.md",
+            "a/../b.md",
+            "a//b.md",
+            "/absolute.md",
+            "back\\slash.md",
+            "",
+        ] {
+            let body = tree(json!([file(path)]));
+            assert!(
+                check_api_call("POST", "git/trees", "main", Some(&body)).is_err(),
+                "{:?} should be refused",
+                path
+            );
+        }
+    }
+
+    #[test]
+    fn the_attributes_file_only_ever_gets_its_one_line() {
+        let entry = |extra: Value| {
+            let mut entry = json!({ "path": ".gitattributes", "mode": "100644", "type": "blob" });
+            entry.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            tree(json!([entry]))
+        };
+        let check = |body: Value| check_api_call("POST", "git/trees", "main", Some(&body));
+        assert!(check(entry(json!({ "content": "* -text\n" }))).is_ok());
+        // Not other rules, not a delete, not some other blob
+        assert!(check(entry(json!({ "content": "*.md filter=evil\n" }))).is_err());
+        assert!(check(entry(json!({ "sha": null }))).is_err());
+        assert!(check(entry(json!({ "sha": SHA }))).is_err());
+    }
+
+    #[test]
+    fn a_tree_can_only_hold_regular_files() {
+        let cases = [
+            // A link, a submodule, an executable, a folder entry
+            json!({ "path": "a.md", "mode": "120000", "type": "blob", "content": "/etc/passwd" }),
+            json!({ "path": "sub", "mode": "160000", "type": "commit", "sha": SHA }),
+            json!({ "path": "run.sh", "mode": "100755", "type": "blob", "content": "x" }),
+            json!({ "path": "dir", "mode": "040000", "type": "tree", "sha": SHA }),
+            // Neither or both of sha and content; a sha that is not one
+            json!({ "path": "a.md", "mode": "100644", "type": "blob" }),
+            json!({ "path": "a.md", "mode": "100644", "type": "blob", "sha": SHA, "content": "x" }),
+            json!({ "path": "a.md", "mode": "100644", "type": "blob", "sha": "main" }),
+            json!({ "path": "a.md", "mode": "100644", "type": "blob", "content": 5 }),
+            // Something extra
+            json!({ "path": "a.md", "mode": "100644", "type": "blob", "content": "x", "extra": 1 }),
+            json!("not an object"),
+        ];
+        for entry in cases {
+            let body = tree(json!([entry.clone()]));
+            assert!(
+                check_api_call("POST", "git/trees", "main", Some(&body)).is_err(),
+                "{} should be refused",
+                entry
+            );
+        }
+        // And the body itself
+        for body in [
+            json!({ "tree": "not a list" }),
+            json!({ "base_tree": "main", "tree": [] }),
+            json!({ "tree": [], "owner": "someone" }),
+            json!([]),
+        ] {
+            assert!(check_api_call("POST", "git/trees", "main", Some(&body)).is_err(), "{}", body);
+        }
+        assert!(check_api_call("POST", "git/trees", "main", None).is_err());
+    }
+
+    #[test]
+    fn a_commit_is_a_message_a_tree_and_one_parent() {
+        let ok = json!({ "message": "Sync from Mac", "tree": SHA, "parents": [SHA] });
+        assert!(check_api_call("POST", "git/commits", "main", Some(&ok)).is_ok());
+        for body in [
+            json!({ "message": "m", "tree": SHA, "parents": [] }),
+            json!({ "message": "m", "tree": SHA, "parents": [SHA, SHA] }),
+            json!({ "message": "m", "tree": "main", "parents": [SHA] }),
+            json!({ "tree": SHA, "parents": [SHA] }),
+            json!({ "message": "m", "tree": SHA, "parents": [SHA], "author": { "name": "x" } }),
+            json!({ "message": "m", "tree": SHA, "parents": [SHA], "signature": "x" }),
+        ] {
+            assert!(check_api_call("POST", "git/commits", "main", Some(&body)).is_err(), "{}", body);
+        }
+        assert!(check_api_call("POST", "git/commits", "main", None).is_err());
     }
 
     #[test]
@@ -348,14 +598,33 @@ mod tests {
         let err = check_api_call("PATCH", "git/refs/heads/main", "main", Some(&forced)).unwrap_err();
         assert!(err.contains("force"), "{err}");
         assert!(check_api_call("PATCH", "git/refs/heads/main", "main", Some(&plain)).is_ok());
+        // A branch update names a commit and nothing else
+        for body in [json!({ "force": false }), json!({ "sha": "main" }), json!({ "sha": SHA, "x": 1 })] {
+            assert!(check_api_call("PATCH", "git/refs/heads/main", "main", Some(&body)).is_err(), "{}", body);
+        }
+        assert!(check_api_call("PATCH", "git/refs/heads/main", "main", None).is_err());
     }
 
     #[test]
     fn the_set_up_commit_only_goes_to_the_connected_branch() {
-        let here = json!({ "message": "m", "content": "", "branch": "main" });
-        let elsewhere = json!({ "message": "m", "content": "", "branch": "gh-pages" });
+        let content = "KiAtdGV4dAo="; // "* -text\n"
+        let here = json!({ "message": "m", "content": content, "branch": "main" });
+        let elsewhere = json!({ "message": "m", "content": content, "branch": "gh-pages" });
+        let no_branch = json!({ "message": "m", "content": content });
+        // Replacing an existing file needs its SHA: sync never sends one
+        let replace = json!({ "message": "m", "content": content, "branch": "main", "sha": SHA });
+        let other_content = json!({ "message": "m", "content": "Ki5tZCBmaWx0ZXI9eAo=", "branch": "main" });
         assert!(check_api_call("PUT", "contents/.gitattributes", "main", Some(&here)).is_ok());
-        assert!(check_api_call("PUT", "contents/.gitattributes", "main", Some(&elsewhere)).is_err());
+        for body in [elsewhere, no_branch, replace, other_content] {
+            assert!(check_api_call("PUT", "contents/.gitattributes", "main", Some(&body)).is_err(), "{}", body);
+        }
+        assert!(check_api_call("PUT", "contents/.gitattributes", "main", None).is_err());
+    }
+
+    #[test]
+    fn a_read_never_carries_a_body() {
+        let body = json!({ "anything": true });
+        assert!(check_api_call("GET", "git/ref/heads/main", "main", Some(&body)).is_err());
     }
 
     #[test]
