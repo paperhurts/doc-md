@@ -1,0 +1,193 @@
+/**
+ * Types shared by the sync core (docs/MOBILE.md → Sync engine, issue #21).
+ *
+ * The core is pure TypeScript: it decides what to do and talks to the outside
+ * world only through `SyncHost`. In the app the host is Rust (token, HTTPS,
+ * file bytes) plus the vault store (so a pull can never race a save); in
+ * tests and in browser mock mode it is an in-memory fake.
+ */
+
+/** A vault-relative path with `/` separators, e.g. `inbox/Groceries.md`. */
+export type RelPath = string;
+
+/** A git blob SHA: 40 hex characters. */
+export type Sha = string;
+
+/** path → blob SHA for one side (local, remote or the last-synced base). */
+export type Manifest = Map<RelPath, Sha>;
+
+/** One file as the local scan reports it. */
+export interface LocalFile {
+  path: RelPath;
+  size: number;
+  /** Last-modified time in ms since the epoch. */
+  modified: number;
+}
+
+export type HttpMethod = "GET" | "POST" | "PATCH" | "PUT";
+
+/** A GitHub response. HTTP errors are data here; only a failed transport throws. */
+export interface ApiResponse {
+  status: number;
+  body: string;
+  etag?: string | null;
+  /** Seconds GitHub asked us to wait (`retry-after`), when it said so. */
+  retryAfter?: number | null;
+}
+
+/**
+ * A change the engine wants made in the vault. Every change names the blob
+ * SHA the plan saw at that path (`expect`, null = no file): the host makes
+ * the change only if that is still what is there and no unsaved text is
+ * waiting for the file. Otherwise it answers `skipped` and the path is
+ * looked at again on the next pass.
+ */
+export type LocalChange =
+  | {
+      kind: "writeText";
+      path: RelPath;
+      text: string;
+      expect: Sha | null;
+      /** Modified time to give the file, in ms; omitted = now. */
+      modified?: number;
+    }
+  | {
+      kind: "download";
+      path: RelPath;
+      /** Blob to fetch from the repo and write to `path`. */
+      sha: Sha;
+      expect: Sha | null;
+      modified?: number;
+    }
+  | { kind: "delete"; path: RelPath; expect: Sha };
+
+export type ApplyResult = "applied" | "skipped";
+
+/** What is remembered between passes. Kept outside the vault, so it never syncs itself. */
+export interface SyncState {
+  version: 1;
+  /** `owner/name` and branch this state belongs to; a different repo starts fresh. */
+  repo: string;
+  branch: string;
+  /** Head commit at the end of the last pass; null before the first one. */
+  lastCommitSha: string | null;
+  /** ETag of the ref response that reported `lastCommitSha` (makes an unchanged head free). */
+  refEtag: string | null;
+  /** path → the blob SHA both sides had the last time they agreed. */
+  base: Record<RelPath, Sha>;
+  /** path → what the last scan saw, so unchanged files are not hashed again. */
+  hashes: Record<RelPath, { size: number; modified: number; sha: Sha }>;
+  /** False when the last pass left a path unresolved: the next pass must look at the remote tree. */
+  settled: boolean;
+}
+
+/** Everything the engine needs from outside. */
+export interface SyncHost {
+  /** Call the GitHub REST API. `path` is relative to the repo: `git/ref/heads/main`. */
+  api(method: HttpMethod, path: string, body?: unknown, etag?: string | null): Promise<ApiResponse>;
+
+  /** Every file in the vault (the tree's own skip rules applied, symlinks left out). */
+  scan(): Promise<LocalFile[]>;
+  /** Git blob SHA of each file; a path that is gone is missing from the result. */
+  hash(paths: RelPath[]): Promise<Record<RelPath, Sha>>;
+  /** A file's text, or null when it is missing or not valid UTF-8. */
+  readText(path: RelPath): Promise<string | null>;
+  /**
+   * Upload a file's bytes as a blob. Resolves to the SHA of the bytes that
+   * were actually sent (the file may have been saved since the scan), to the
+   * GitHub response when the upload was refused, or to `missing` when the
+   * file is no longer there. Throws only when GitHub cannot be reached.
+   */
+  uploadBlob(path: RelPath): Promise<{ sha: Sha } | { error: ApiResponse } | { missing: true }>;
+  /** Make one change in the vault, guarded as described on `LocalChange`. */
+  applyLocal(change: LocalChange): Promise<ApplyResult>;
+
+  loadState(): Promise<SyncState | null>;
+  saveState(state: SyncState): Promise<void>;
+
+  /** Current time in ms (injected so tests control it). */
+  now(): number;
+  /** Wait `ms` (injected so tests do not). */
+  sleep(ms: number): Promise<void>;
+}
+
+/** Per-connection settings for a pass. */
+export interface SyncConfig {
+  /** `owner/name`. */
+  repo: string;
+  branch: string;
+  /** Name of this device, for commit messages and conflict copies. */
+  device: string;
+  /** True where file names follow Windows rules (no `:`, `?`, trailing dots…). */
+  windowsPaths: boolean;
+  /** True where `Note.md` and `note.md` are the same file (Windows, default macOS). */
+  caseInsensitive: boolean;
+}
+
+/** A note both devices edited in a way that could not be merged. */
+export interface ConflictInfo {
+  /** The note; it keeps this device's text. */
+  path: RelPath;
+  /** Where the other version was saved. */
+  copyPath: RelPath;
+  /** The device the other version came from; null when unknown. */
+  device: string | null;
+}
+
+export type PassStatus =
+  /** The pass ran to the end (it may still have left paths for next time). */
+  | "ok"
+  /** GitHub could not be reached. */
+  | "offline"
+  /** The token was rejected or lost its access. */
+  | "auth"
+  /** GitHub asked us to slow down. */
+  | "rate-limited"
+  /** Other devices kept pushing; gave up after a few tries. */
+  | "busy"
+  /** Anything else; see `message`. */
+  | "error";
+
+export interface PassResult {
+  status: PassStatus;
+  /** Files sent to the repo (deletes included). */
+  pushed: number;
+  /** Files written or deleted locally. */
+  pulled: number;
+  /** Notes merged line by line. */
+  merged: number;
+  conflicts: ConflictInfo[];
+  /** Paths left for the next pass (changed mid-pass, unsaved text, deferred upload). */
+  deferred: RelPath[];
+  /** Files that cannot be synced on this device, with the reason. */
+  excluded: { path: RelPath; reason: string }[];
+  /** Local paths the pass wrote, and ones it deleted: the store refreshes these. */
+  written: RelPath[];
+  removed: RelPath[];
+  /** For "rate-limited": when to try again, ms since the epoch. */
+  retryAt?: number;
+  /** For "error", "auth", "offline": a line for the status row and the log. Never contains note text. */
+  message?: string;
+}
+
+/** What connecting would do, shown before anything is written. */
+export interface SyncPreview {
+  /** Files in the vault that sync would handle. */
+  localFiles: number;
+  /** Notes among them. */
+  localNotes: number;
+  /** Bytes in those files. */
+  localBytes: number;
+  /** Files in the repo that sync would handle. */
+  remoteFiles: number;
+  /** Only here: would be uploaded. */
+  upload: number;
+  /** Only in the repo: would be downloaded. */
+  download: number;
+  /** In both with the same content. */
+  same: number;
+  /** In both with different content: both kept. */
+  both: number;
+  /** True when the repo has no commits yet. */
+  emptyRepo: boolean;
+}

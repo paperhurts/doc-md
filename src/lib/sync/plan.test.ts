@@ -1,0 +1,277 @@
+import { describe, it, expect } from "vitest";
+import {
+  caseClashes,
+  conflictCopyPath,
+  conflictSource,
+  isConflictCopy,
+  isIgnoredPath,
+  isNotePath,
+  pathProblem,
+  plan,
+  type Action,
+} from "./plan";
+import type { Manifest } from "./types";
+
+const m = (entries: Record<string, string>): Manifest => new Map(Object.entries(entries));
+const one = (base: Manifest, local: Manifest, remote: Manifest): Action | undefined => {
+  const actions = plan(base, local, remote);
+  expect(actions.length).toBeLessThanOrEqual(1);
+  return actions[0];
+};
+
+describe("plan: every row of the base / local / remote table", () => {
+  const A = "a".repeat(40);
+  const B = "b".repeat(40);
+  const C = "c".repeat(40);
+  const none = m({});
+
+  it("same / same: nothing", () => {
+    expect(plan(m({ "n.md": A }), m({ "n.md": A }), m({ "n.md": A }))).toEqual([]);
+  });
+
+  it("changed locally / same remotely: push", () => {
+    expect(one(m({ "n.md": A }), m({ "n.md": B }), m({ "n.md": A }))).toEqual({
+      kind: "push",
+      path: "n.md",
+      sha: B,
+    });
+  });
+
+  it("new locally: push", () => {
+    expect(one(none, m({ "n.md": A }), none)).toEqual({ kind: "push", path: "n.md", sha: A });
+  });
+
+  it("deleted locally / same remotely: delete in the repo", () => {
+    expect(one(m({ "n.md": A }), none, m({ "n.md": A }))).toEqual({ kind: "pushDelete", path: "n.md" });
+  });
+
+  it("same locally / changed remotely: pull", () => {
+    expect(one(m({ "n.md": A }), m({ "n.md": A }), m({ "n.md": B }))).toEqual({
+      kind: "pull",
+      path: "n.md",
+      sha: B,
+      localSha: A,
+    });
+  });
+
+  it("new remotely: pull", () => {
+    expect(one(none, none, m({ "n.md": A }))).toEqual({
+      kind: "pull",
+      path: "n.md",
+      sha: A,
+      localSha: null,
+    });
+  });
+
+  it("same locally / deleted remotely: delete here", () => {
+    expect(one(m({ "n.md": A }), m({ "n.md": A }), none)).toEqual({
+      kind: "pullDelete",
+      path: "n.md",
+      localSha: A,
+    });
+  });
+
+  it("both changed to the same content: only the base catches up", () => {
+    expect(one(m({ "n.md": A }), m({ "n.md": B }), m({ "n.md": B }))).toEqual({
+      kind: "settle",
+      path: "n.md",
+      sha: B,
+    });
+  });
+
+  it("both created the same content: only the base catches up", () => {
+    expect(one(none, m({ "n.md": A }), m({ "n.md": A }))).toEqual({ kind: "settle", path: "n.md", sha: A });
+  });
+
+  it("both deleted: the base forgets the path", () => {
+    expect(one(m({ "n.md": A }), none, none)).toEqual({ kind: "settle", path: "n.md", sha: null });
+  });
+
+  it("both changed differently: merge", () => {
+    expect(one(m({ "n.md": A }), m({ "n.md": B }), m({ "n.md": C }))).toEqual({
+      kind: "merge",
+      path: "n.md",
+      base: A,
+      local: B,
+      remote: C,
+    });
+  });
+
+  it("both created different content: merge with no base", () => {
+    expect(one(none, m({ "n.md": A }), m({ "n.md": B }))).toEqual({
+      kind: "merge",
+      path: "n.md",
+      base: null,
+      local: A,
+      remote: B,
+    });
+  });
+
+  it("deleted locally / edited remotely: the edit wins, the file comes back", () => {
+    expect(one(m({ "n.md": A }), none, m({ "n.md": B }))).toEqual({
+      kind: "pull",
+      path: "n.md",
+      sha: B,
+      localSha: null,
+    });
+  });
+
+  it("edited locally / deleted remotely: the edit wins, the file goes back up", () => {
+    expect(one(m({ "n.md": A }), m({ "n.md": B }), none)).toEqual({ kind: "push", path: "n.md", sha: B });
+  });
+
+  it("handles many paths at once, in path order", () => {
+    const actions = plan(
+      m({ "a.md": A, "b.md": A, "c.md": A }),
+      m({ "a.md": B, "b.md": A, "d.md": C }),
+      m({ "a.md": A, "b.md": B, "c.md": A }),
+    );
+    expect(actions.map((a) => `${a.kind} ${a.path}`)).toEqual([
+      "push a.md",
+      "pull b.md",
+      "pushDelete c.md",
+      "push d.md",
+    ]);
+  });
+
+  it("is not fooled by file names that are also object properties", () => {
+    // Built as a Map: in an object literal `__proto__` would set the prototype
+    const local: Manifest = new Map([
+      ["constructor", A],
+      ["__proto__", B],
+      ["toString", C],
+    ]);
+    const actions = plan(none, local, none);
+    expect(actions.map((a) => a.path).sort()).toEqual(["__proto__", "constructor", "toString"]);
+  });
+});
+
+describe("which paths take part", () => {
+  it("ignores dot-files, dot-folders, node_modules and target, like the file tree", () => {
+    for (const path of [
+      ".gitattributes",
+      ".obsidian/app.json",
+      "inbox/.DS_Store",
+      ".doc-md/state.json",
+      "node_modules/x/readme.md",
+      "project/target/debug/note.md",
+    ]) {
+      expect(isIgnoredPath(path), path).toBe(true);
+    }
+    for (const path of ["inbox/Groceries.md", "attachments/tram.png", "targets.md", "a.b/c.md"]) {
+      expect(isIgnoredPath(path), path).toBe(false);
+    }
+  });
+
+  it("knows notes from other files", () => {
+    expect(isNotePath("inbox/Groceries.md")).toBe(true);
+    expect(isNotePath("old.markdown")).toBe(true);
+    expect(isNotePath("attachments/tram.png")).toBe(false);
+    expect(isNotePath("notes.md.bak")).toBe(false);
+  });
+
+  it("refuses paths that would leave the vault", () => {
+    for (const path of ["", "/etc/passwd", "../outside.md", "a/../../b.md", "a//b.md", "./a.md", "a/./b.md"]) {
+      expect(pathProblem(path, false), JSON.stringify(path)).not.toBeNull();
+    }
+  });
+
+  it("refuses backslashes and control characters everywhere", () => {
+    expect(pathProblem("a\\b.md", false)).not.toBeNull();
+    expect(pathProblem("a\u0000b.md", false)).not.toBeNull();
+    expect(pathProblem("tab\there.md", false)).not.toBeNull();
+  });
+
+  it("accepts ordinary names, unicode included", () => {
+    for (const path of ["inbox/Trip to Lisbon.md", "Pastéis de Belém.md", "a/b/c/d.md", "What? Why.md"]) {
+      expect(pathProblem(path, false), path).toBeNull();
+    }
+  });
+
+  it("applies Windows' extra rules only on Windows", () => {
+    for (const path of ["What?.md", "a:b.md", "inbox/con.md", "NUL", "ends with dot.", "inbox /a.md", "star*.md"]) {
+      expect(pathProblem(path, true), path).not.toBeNull();
+      expect(pathProblem(path, false), path).toBeNull();
+    }
+    expect(pathProblem("inbox/Groceries.md", true)).toBeNull();
+    expect(pathProblem("console.md", true)).toBeNull();
+  });
+
+  it("finds names that differ only by case, keeping the one this device has", () => {
+    const paths = ["inbox/Note.md", "inbox/note.md", "other.md"];
+    expect(caseClashes(paths, (p) => p === "inbox/note.md")).toEqual(["inbox/Note.md"]);
+    // None here yet: keep the first, leave out the rest
+    expect(caseClashes(paths, () => false)).toEqual(["inbox/note.md"]);
+    expect(caseClashes(["a.md", "b.md"], () => true)).toEqual([]);
+  });
+
+  it("treats composed and decomposed accents as the same name", () => {
+    const composed = "café.md";
+    const decomposed = "café.md";
+    expect(caseClashes([composed, decomposed], (p) => p === composed)).toEqual([decomposed]);
+  });
+});
+
+describe("conflict copies", () => {
+  const when = new Date(2026, 11, 11, 22, 56);
+
+  it("names the copy after the device the other version came from", () => {
+    expect(conflictCopyPath("inbox/Groceries.md", "Mac", when, [])).toBe(
+      "inbox/Groceries (conflict from Mac 2026-12-11 2256).md",
+    );
+    expect(conflictCopyPath("Welcome.md", "iPhone", when, [])).toBe(
+      "Welcome (conflict from iPhone 2026-12-11 2256).md",
+    );
+  });
+
+  it("keeps the extension of other files, and works without one", () => {
+    expect(conflictCopyPath("attachments/tram.png", "Mac", when, [])).toBe(
+      "attachments/tram (conflict from Mac 2026-12-11 2256).png",
+    );
+    expect(conflictCopyPath("LICENSE", "Mac", when, [])).toBe(
+      "LICENSE (conflict from Mac 2026-12-11 2256)",
+    );
+  });
+
+  it("says 'another device' when the device is unknown", () => {
+    expect(conflictCopyPath("n.md", null, when, [])).toBe(
+      "n (conflict from another device 2026-12-11 2256).md",
+    );
+    expect(conflictCopyPath("n.md", "  ", when, [])).toBe(
+      "n (conflict from another device 2026-12-11 2256).md",
+    );
+  });
+
+  it("makes a device name safe for a file name", () => {
+    expect(conflictCopyPath("n.md", 'Sid\'s "Mac" (work) / 2', when, [])).toBe(
+      "n (conflict from Sid's Mac work 2 2026-12-11 2256).md",
+    );
+  });
+
+  it("numbers the copy when the name is taken, ignoring case", () => {
+    const taken = ["inbox/groceries (conflict from mac 2026-12-11 2256).md", "other/x.md"];
+    expect(conflictCopyPath("inbox/Groceries.md", "Mac", when, taken)).toBe(
+      "inbox/Groceries (conflict from Mac 2026-12-11 2256) 2.md",
+    );
+  });
+
+  it("finds the note a copy belongs to", () => {
+    expect(conflictSource("inbox/Groceries (conflict from Mac 2026-12-11 2256).md")).toBe(
+      "inbox/Groceries.md",
+    );
+    expect(conflictSource("Groceries (conflict from another device 2026-12-11 2256) 2.md")).toBe(
+      "Groceries.md",
+    );
+    expect(conflictSource("attachments/tram (conflict from Mac 2026-12-11 2256).png")).toBe(
+      "attachments/tram.png",
+    );
+    expect(conflictSource("LICENSE (conflict from Mac 2026-12-11 2256)")).toBe("LICENSE");
+  });
+
+  it("does not mistake ordinary notes for copies", () => {
+    for (const path of ["inbox/Groceries.md", "Notes on conflict.md", "A (conflict).md", "x (conflict from).md"]) {
+      expect(isConflictCopy(path), path).toBe(false);
+    }
+    expect(isConflictCopy(conflictCopyPath("a/b.md", "Mac", when, []))).toBe(true);
+  });
+});
