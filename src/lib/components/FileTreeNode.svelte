@@ -2,6 +2,7 @@
   import type { VaultEntry } from "../types";
   import { vaultStore } from "../stores/vault.svelte";
   import { dialogStore } from "../stores/dialogs.svelte";
+  import { dirname, joinPath } from "../services/paths";
   import FileTreeNode from "./FileTreeNode.svelte";
 
   let { entry, depth = 0 }: { entry: VaultEntry; depth: number } = $props();
@@ -67,10 +68,11 @@
     const newName = renameValue.trim();
     if (!newName || newName === entry.name) return;
 
-    const parts = entry.path.replace(/\\/g, "/").split("/");
-    parts[parts.length - 1] = newName;
-    const newPath = parts.join("/");
-    await vaultStore.renameNote(entry.path, newPath);
+    const newPath = joinPath(dirname(entry.path), newName);
+    if (!(await vaultStore.renameNote(entry.path, newPath))) {
+      // Most often the name is taken: a rename never replaces another file
+      await dialogStore.alert(`Couldn't rename to "${newName}". Is that name already in use?`);
+    }
   }
 
   function handleRenameKeydown(e: KeyboardEvent) {

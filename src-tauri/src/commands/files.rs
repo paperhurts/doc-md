@@ -2,13 +2,23 @@ use super::vault::VaultState;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
+use std::time::UNIX_EPOCH;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct VaultEntry {
     pub name: String,
     pub path: String,
     pub is_dir: bool,
+    /// Last-modified time in milliseconds since the Unix epoch, or `None` when
+    /// the platform could not report it. The phone's home grid sorts by it,
+    /// and the frontend uses it to re-read only the notes that changed.
+    pub modified: Option<u64>,
     pub children: Option<Vec<VaultEntry>>,
+}
+
+fn modified_ms(meta: &fs::Metadata) -> Option<u64> {
+    let since_epoch = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    u64::try_from(since_epoch.as_millis()).ok()
 }
 
 fn build_tree(dir: &Path, depth: usize) -> Result<Vec<VaultEntry>, String> {
@@ -29,7 +39,10 @@ fn build_tree(dir: &Path, depth: usize) -> Result<Vec<VaultEntry>, String> {
             continue;
         }
 
-        let is_dir = path.is_dir();
+        // One stat for both answers; like `Path::is_dir`, it follows symlinks
+        let meta = fs::metadata(&path).ok();
+        let is_dir = meta.as_ref().is_some_and(|m| m.is_dir());
+        let modified = meta.as_ref().and_then(modified_ms);
         let children = if is_dir {
             Some(build_tree(&path, depth + 1)?)
         } else {
@@ -40,6 +53,7 @@ fn build_tree(dir: &Path, depth: usize) -> Result<Vec<VaultEntry>, String> {
             name,
             path: path.to_string_lossy().to_string(),
             is_dir,
+            modified,
             children,
         });
     }
@@ -156,10 +170,41 @@ pub async fn rename_file(
 ) -> Result<(), String> {
     let validated_old = vault_state.validate_path(&old_path).await?;
     let validated_new = vault_state.validate_path(&new_path).await?;
-    if let Some(parent) = validated_new.parent() {
+    rename_no_clobber(&validated_old, &validated_new)
+}
+
+/// True when both paths name the same file on disk. A case-only rename on a
+/// case-insensitive volume ("ideas.md" -> "Ideas.md") finds its target
+/// already "existing": it is the file being renamed.
+fn is_same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match (fs::metadata(a), fs::metadata(b)) {
+            (Ok(ma), Ok(mb)) => ma.dev() == mb.dev() && ma.ino() == mb.ino(),
+            _ => false,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        match (fs::canonicalize(a), fs::canonicalize(b)) {
+            (Ok(ca), Ok(cb)) => ca == cb,
+            _ => false,
+        }
+    }
+}
+
+/// Rename without ever replacing another file. `fs::rename` silently
+/// overwrites an existing target, and on the phone a note is renamed every
+/// time its title changes, so a clash would cost a whole note.
+fn rename_no_clobber(old: &Path, new: &Path) -> Result<(), String> {
+    if new.exists() && !is_same_file(old, new) {
+        return Err(format!("Rename error: {} already exists", new.display()));
+    }
+    if let Some(parent) = new.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Create dir error: {}", e))?;
     }
-    fs::rename(&validated_old, &validated_new).map_err(|e| format!("Rename error: {}", e))
+    fs::rename(old, new).map_err(|e| format!("Rename error: {}", e))
 }
 
 #[tauri::command]
@@ -173,7 +218,79 @@ pub async fn create_directory(
 
 #[cfg(test)]
 mod tests {
-    use super::decode_base64;
+    use super::{build_tree, decode_base64, rename_no_clobber};
+    use std::fs;
+
+    fn unique_temp_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("docmd-files-test-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn rename_refuses_to_replace_another_file() {
+        let root = unique_temp_dir("noclobber");
+        let (a, b) = (root.join("a.md"), root.join("b.md"));
+        fs::write(&a, "note a").unwrap();
+        fs::write(&b, "note b").unwrap();
+
+        let err = rename_no_clobber(&a, &b).unwrap_err();
+        assert!(err.contains("already exists"), "{err}");
+        // Both notes are untouched
+        assert_eq!(fs::read_to_string(&a).unwrap(), "note a");
+        assert_eq!(fs::read_to_string(&b).unwrap(), "note b");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rename_moves_to_a_free_name_and_creates_folders() {
+        let root = unique_temp_dir("move");
+        let a = root.join("a.md");
+        let target = root.join("sub").join("c.md");
+        fs::write(&a, "note a").unwrap();
+
+        rename_no_clobber(&a, &target).unwrap();
+        assert!(!a.exists());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "note a");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rename_onto_itself_is_allowed() {
+        // What a case-only rename looks like on a case-insensitive volume:
+        // the target "exists", and it is the same file
+        let root = unique_temp_dir("self");
+        let a = root.join("a.md");
+        fs::write(&a, "note a").unwrap();
+
+        rename_no_clobber(&a, &a).unwrap();
+        assert_eq!(fs::read_to_string(&a).unwrap(), "note a");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn tree_entries_carry_modified_times() {
+        let root = unique_temp_dir("mtime");
+        fs::write(root.join("note.md"), "x").unwrap();
+        fs::create_dir_all(root.join("inbox")).unwrap();
+        fs::write(root.join("inbox").join("quick.md"), "y").unwrap();
+
+        let tree = build_tree(&root, 0).unwrap();
+        let note = tree.iter().find(|e| e.name == "note.md").unwrap();
+        // Written a moment ago: after 2020, and not in the future
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64;
+        let modified = note.modified.expect("file has a modified time");
+        assert!(modified > 1_577_836_800_000 && modified <= now + 1_000, "{modified}");
+
+        let inbox = tree.iter().find(|e| e.name == "inbox").unwrap();
+        let quick = &inbox.children.as_ref().unwrap()[0];
+        assert!(quick.modified.is_some());
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn decodes_simple_ascii() {

@@ -1,7 +1,7 @@
 # Mobile App Design (Phase 13)
 
 Goal: a doc-md app on Sid's iPhone good enough to **retire Google Keep**. Android follows.
-Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPhone from TestFlight. Next: M2 shell (#73) and M3 sync (#21).
+Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPhone from TestFlight. M2, the Keep-style shell (#73), is done (2026-12-11): it passed in the simulator and on Sid's iPhone (see "As built" below). Next: M3 sync (#21).
 
 ## Decisions
 
@@ -36,8 +36,8 @@ Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPh
                    └──────────► private notes repo ◄──────────┘
 ```
 
-- **One frontend, two shells.** `src/main.ts` already routes by query param (sticky, capture). It gains a branch: iOS/Android (or `?mobile=1` in a plain browser) mounts `MobileApp.svelte`. All stores and services stay shared. Desktop-only init (`initCloseToTray`, `initStickies`, `initScreenshots`, zoom) is skipped on mobile.
-- **Rust gating.** Tray, global shortcut, screenshot, transcription, and the `notify` watcher are `cfg(desktop)`. On mobile nothing else writes to the app sandbox except sync, so the file tree refreshes on app foreground and after each sync instead of from a watcher. (M1 makes the watcher commands no-ops; the foreground/after-sync refresh arrives with M2/M3, see #73.)
+- **One frontend, two shells.** `src/main.ts` routes by query param (sticky, capture) and by platform: iOS/Android (or `?mobile=1` in a plain browser) mounts `MobileApp.svelte`, everything else `App.svelte`. All stores and services are shared. Desktop-only init (`initCloseToTray`, `initStickies`, `initScreenshots`, zoom) lives in `App.svelte`, so the phone never runs it.
+- **Rust gating.** Tray, global shortcut, screenshot, transcription, and the `notify` watcher are `cfg(desktop)`. On mobile the watcher commands are no-ops, so the phone catches up with the disk when the app returns to the foreground (`vaultStore.refreshFromDisk()`, wired to `visibilitychange` in `MobileApp.svelte`), and will do the same after each sync (M3). The Files app can change notes while doc-md is in the background, so this is not only for sync.
 - **Vault on the phone** is the app's Documents folder itself, with no folder picker. (It was `Documents/doc-md` until 2026-12-09, which Files showed as doc-md › doc-md; Sid chose to flatten it.) With `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace` set, the notes show up in the Files app (On My iPhone › doc-md) as plain markdown files.
 - **Bundle identifier.** iOS uses `com.paperhurts.docmd` via `src-tauri/tauri.ios.conf.json`, which Tauri merges over `tauri.conf.json` as a JSON Merge Patch. Desktop keeps `com.docmd.app`, because changing it would move the desktop app's config and localStorage (vault path, themes, stickies). Apple App IDs are also permanent and global, and `com.docmd.*` isn't a namespace we own. **Decide this before the first TestFlight upload; it can't change afterwards.**
 - **iOS config surfaces** (Tauri 2): `bundle > iOS` (`developmentTeam`, `minimumSystemVersion` default 15.0, `bundleVersion`). `src-tauri/Info.ios.plist` is merged into the generated Info.plist automatically. Entitlements (App Group) have no config key, so they are edited in `gen/apple/doc-md_iOS/doc-md_iOS.entitlements`. That's the main reason `gen/apple` is committed.
@@ -96,6 +96,37 @@ Files stay the only source of truth (docs/COLLABORATION.md). Sync is just moving
 **Where quick notes go:** `inbox/` by default (configurable in Settings). The title field sets the filename. Untitled notes are named `YYYY-MM-DD HHmm.md` and the card shows their first line.
 **Safe areas:** `viewport-fit=cover` and `env(safe-area-inset-*)`. All 7 themes work, Hot Dog Stand included.
 **Deferred on mobile:** graph view, stickies, screenshot capture, transcription, and kanban drag-and-drop (HTML5 DnD doesn't work with touch). Boards open as markdown until a touch interaction exists.
+
+### As built (M2, 2026-12-09)
+
+The shell follows the spec above, with these differences and additions. Code: `src/MobileApp.svelte` and `src/lib/mobile/`.
+
+| Spec | Built | Why |
+|---|---|---|
+| Photo button on the bottom bar and 📷 on the keyboard toolbar | **Not in M2.** They arrive with M5 (#75) | Sid, 2026-12-09: photos are their own milestone |
+| Frontmatter shown as in desktop live preview | **Hidden in the phone editor.** The editor works on the note body; pin, archive and labels change through buttons and menus | Sid, 2026-12-09 |
+| Tap the search bar to open search | **Typing in the search bar filters the grid.** From the main view it also finds archived notes | One screen fewer; results are the same cards |
+| Title field above the editor | **Title field in the top bar** (Back · title · pin · menu) | Saves a row of a screen that is half keyboard |
+| Drawer → Folders (the full vault tree) | **Folders filter the grid** to that folder. No rename/move on the phone | Those stay on desktop and in the Files app |
+| — | **New notes are drafts.** "Take a note…" opens the editor at once and the file is written by the first save that has text. An untouched note leaves nothing behind | iOS only raises the keyboard for a focus made inside the tap, so there is no time to write a file first |
+| — | **Checkboxes and bullets stay rendered on the line being typed** (`listWidgetsOnActiveLine`, phone only) | The current checklist item is the one you most want to tick |
+| — | **Clearing the title of a named note puts the name back.** Only notes created untitled have timestamp names | A blank field should not rename a note to a date |
+| — | **Autocorrect and auto-capitals are on in the note editor** (CodeMirror ships with them off; a Settings switch turns them off) | A notes app typed with thumbs wants them. In the iOS 27.2 simulator, with hardware key presses, Return on a checklist line then wrote two line breaks; on Sid's iPhone with the on-screen keyboard it does not (2026-12-11), so they are on by default. The hardware-keyboard case is #98 |
+
+**How the keyboard is handled.** On iOS the keyboard does not resize the webview; it only shrinks `window.visualViewport`. `services/viewport.ts` mirrors the visible height into `--vv-height` and the shell (`.m-shell`) is sized to it, so the editor ends at the keyboard and the toolbar is simply the last row. It also undoes the page pan iOS applies to chase the caret, and sets `html.kb-open` so bottom bars drop their home-indicator padding. The iOS "Done" bar above the keyboard is turned off (`disableInputAccessoryView` in `tauri.conf.json`); the toolbar has its own hide-keyboard button. Toolbar buttons cancel `mousedown` so the editor keeps focus.
+
+**Status bar.** With `viewport-fit=cover` iOS draws the clock over the page, in a colour chosen by the system's light/dark mode, not by the theme. When the top bar's background disagrees with the system mode, `MobileApp.svelte` puts a `Canvas`-coloured strip behind the status bar.
+
+**Never losing a note.** The phone renames a file whenever its title changes and saves whenever the app is hidden, so M2 hardened the shared store (desktop gets the same protection):
+- Auto-save, rename, delete and close run on one write queue in `vaultStore`, so a late save cannot land after a rename or bring back a deleted note.
+- Creating or renaming never replaces another file: a taken name gets ` 2`, and Rust `rename_file` refuses an existing target.
+- `visibilitychange` → hidden flushes every unsaved note immediately.
+
+**Checked in the iOS simulator (2026-12-09, iPhone 18 Pro Max, iOS 27.2).** Home and note screens clear the status bar and the home indicator. "Take a note…" raises the keyboard by itself. With the keyboard up the toolbar sits flush on it, all buttons fit, and the page does not pan (the app logged `layout=956 visible=636 offsetTop=0`). The ☐ button adds a checkbox and keeps the keyboard. Return continues a checklist. Tapping a checkbox toggles it with the keyboard open (keyboard stays) and closed (keyboard stays away). Screenshots: `.verify/m2-simulator-*.png`. Sid's test on the real iPhone passed on 2026-12-11, including Return in checklists with autocorrect on.
+
+**Debugging a TestFlight build.** Settings → Debug log shows the last 300 console lines and uncaught errors (`services/debugLog.ts`), kept across webview reloads, with a Copy button. It records viewport numbers each time the keyboard opens or closes.
+
+**Open after M2:** following wikilinks and backlinks on the phone (#92); atomic file writes (#93); a stored "updated" time so sorting survives sync and import (noted on #21 and #74).
 
 ## Google Keep import from Takeout (#74)
 

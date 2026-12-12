@@ -1,3 +1,22 @@
+# M2, the Keep-style phone UI (#73, #84): done, your iPhone test passed 2026-12-11
+
+Pushed as a PR from `issue-73-mobile-shell`. The test steps you ran are in this file's history at commit `70c18a8`.
+
+## To get the new UI on your phone without the Mac
+After the PR merges: GitHub → Actions → **iOS (TestFlight)** → Run workflow on `main`. About 20 minutes plus Apple's processing. Until then the phone has the dev build from the Mac, which only works while the Mac's dev server is running; reinstalling from TestFlight brings back the old build.
+
+## Still open, when you have a moment
+- **Autocorrect in notes is on**, as you asked, since Return in checklists behaved on your phone. If it ever adds blank lines with an external keyboard, the switch is in ☰ → Settings (that case is #98).
+- **#88, Windows re-test** (about 10 minutes next time you're on the PC): `git pull`, `npm ci`, `cargo tauri dev`, then the #88 checklist. It now also covers this work's desktop changes: tabs reopening after a restart, "New note" never replacing an existing note, renames onto a taken name being refused.
+- **TestFlight builds expire after 90 days.** The current one, `0.3.0.5`, runs out on Mar 9, 2027; a new build resets the clock.
+
+## What's next (your pick)
+- **M3 sync (#21):** notes sync between the phone and desktop through your private `paperhurts/dm-notes` repo. This is the step that lets you retire Google Keep. It needs that repo to exist and a fine-grained token for it.
+- **M5 photos (#75):** the camera and photo buttons that were moved out of M2.
+- **#92:** tapping a `[[link]]` on the phone to open the note, and backlinks.
+
+---
+
 # Command palette keys (#106): done, merged 2026-12-11
 
 Merged to `main` as PR #108. Nothing left for you to do.
@@ -49,25 +68,3 @@ Merged to `main` as PR #105. Nothing left for you to do.
 - **Not checked by hand:** the desktop app and the phone. The change is date arithmetic in one file that every platform shares.
 
 ---
-
-# doc-md is on your iPhone 🎉 (M1 done, 2026-12-10)
-
-## What you have
-- **doc-md from TestFlight**, build `0.3.0.5`, on your iPhone. It works without the Mac, and your notes live in Files → On My iPhone → doc-md as plain `.md` files.
-  - Notes survive app updates.
-  - Today's screens are the desktop layout squeezed onto the phone, with a temporary **Files** button. The Keep-style phone UI is M2 (#73).
-- **New iPhone builds:** GitHub → Actions → **iOS (TestFlight)** → Run workflow (on `main`), or any `v*` release tag.
-  - About 20 minutes, plus Apple's processing time.
-  - TestFlight builds expire **90 days after upload** (this one on Mar 9, 2027), so rebuild every ~80 days even with no changes.
-- **Live-edit loop on the Mac**, when you want to see changes instantly on the phone: RELEASING.md → iOS → "Dev loop on the Mac".
-  - Plug in the phone, unlocked, then `npx tauri ios dev "HK-16" --host <Mac IP>`.
-  - The dev build *replaces* the TestFlight one until you reinstall from TestFlight. Your notes stay.
-
-## Next time you're on the Windows PC: #88 (about 10 min)
-Tauri was upgraded 2.10 → 2.13 for the iPhone, and that changes the desktop app too. Mac and Linux are verified; Windows isn't yet.
-1. `git pull`, then `npm ci`, then `cargo tauri dev`.
-2. Run through the #88 checklist: tray, file watcher, stickies, screenshot hotkey, transcription, zoom, image paste.
-
-## What's next (your pick)
-- **M2 mobile shell (#73):** Keep-style home grid, a full-screen note editor, and the keyboard toolbar. Pairs well with **#84**, reopening your last note after the app reloads.
-- **M3 sync (#21):** notes sync between the phone and desktop through your private `paperhurts/dm-notes` repo. That's the step that actually lets you retire Google Keep.

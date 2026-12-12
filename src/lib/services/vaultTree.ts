@@ -1,0 +1,80 @@
+/**
+ * Read-only walks over the vault file tree (`VaultEntry[]` from `list_files`).
+ */
+import type { VaultEntry } from "../types";
+import { noteExt, pathKey } from "./paths";
+
+/** The tree entry for a path, or null. Tolerates a UNC prefix or mixed separators on either side. */
+export function findEntry(tree: VaultEntry[], path: string): VaultEntry | null {
+  const key = pathKey(path);
+  const walk = (entries: VaultEntry[]): VaultEntry | null => {
+    for (const entry of entries) {
+      if (pathKey(entry.path) === key) return entry;
+      if (entry.is_dir && entry.children) {
+        const hit = walk(entry.children);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  };
+  return walk(tree);
+}
+
+/**
+ * Names of the files and folders directly inside `dir` (the vault root or a
+ * folder in the tree). Empty when the folder is not in the tree yet.
+ */
+export function childNames(tree: VaultEntry[], vaultPath: string, dir: string): string[] {
+  const children =
+    pathKey(dir) === pathKey(vaultPath) ? tree : (findEntry(tree, dir)?.children ?? []);
+  return children.map((e) => e.name);
+}
+
+/** A markdown file in the vault tree. */
+export interface NoteFile {
+  path: string;
+  name: string;
+  /** Last-modified time in ms since the epoch; 0 when unknown. */
+  modified: number;
+}
+
+/** Every markdown note in a vault tree, depth-first. */
+export function collectNotes(tree: VaultEntry[]): NoteFile[] {
+  const out: NoteFile[] = [];
+  const walk = (entries: VaultEntry[]) => {
+    for (const entry of entries) {
+      if (entry.is_dir) walk(entry.children ?? []);
+      else if (noteExt(entry.name)) {
+        out.push({ path: entry.path, name: entry.name, modified: entry.modified ?? 0 });
+      }
+    }
+  };
+  walk(tree);
+  return out;
+}
+
+/** A folder in the vault tree, flattened for a list. */
+export interface FolderInfo {
+  path: string;
+  name: string;
+  /** 0 for folders directly in the vault. */
+  depth: number;
+  /** Markdown notes in this folder and the folders below it. */
+  notes: number;
+}
+
+/** Every folder that holds at least one note (at any depth), in tree order. */
+export function collectFolders(tree: VaultEntry[]): FolderInfo[] {
+  const out: FolderInfo[] = [];
+  const walk = (entries: VaultEntry[], depth: number) => {
+    for (const entry of entries) {
+      if (!entry.is_dir) continue;
+      const notes = collectNotes(entry.children ?? []).length;
+      if (notes === 0) continue;
+      out.push({ path: entry.path, name: entry.name, depth, notes });
+      walk(entry.children ?? [], depth + 1);
+    }
+  };
+  walk(tree, 0);
+  return out;
+}

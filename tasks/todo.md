@@ -1,5 +1,29 @@
 # Session scratchpad
 
+## 2026-12-09 → 12-11: M2 mobile shell (#73) + reopen open notes (#84). DONE, pushed as a PR
+
+Plan (approved by Sid 2026-12-09): `~/.claude/plans/jolly-churning-bentley-of-af44620e-d5c3-4565-90c2-30b83263278c.md`.
+Branch `issue-73-mobile-shell`, one PR. Not pushed until Sid passes the handoff test.
+
+Sid's calls: download the iOS 27.2 simulator runtime; frontmatter hidden in the phone editor; photo buttons wait for M5 (#75).
+
+- [x] 0. Branch, baseline green (149 vitest), simulator runtime downloaded (iOS 27.2, 8.3 GB)
+- [x] 1. Pure services + tests: frontmatter, paths, noteNames, noteCards, session (commit 1bba611)
+- [x] 2. Store hardening + #84: save queue, rename/delete ordering, no silent overwrites (TS + Rust), linkIndex.removeFile, session restore (fa0ed34)
+- [x] 3. Modified times (Rust + mock) + `syncWithTree` + `refreshFromDisk` (fa0ed34)
+- [x] 4–7. Shell built: routing, note screen, keyboard toolbar, viewport tracking, home grid, drawer, sheets, settings, debug log, lifecycle; M1 stopgaps removed from App.svelte (a8ad289, d11ba1f)
+- [x] 4. Keyboard go/no-go on the simulator (iPhone 18 Pro Max, iOS 27.2): PASSED late on 2026-12-09. Keyboard opens from "Take a note…", toolbar flush on the keyboard, no page pan, ☐ button, Return continues a checklist, checkbox taps with keyboard open and closed. Fixed there: toolbar home-indicator padding, keyboard threshold. Autocorrect turned off by default: with it on, Return wrote two line breaks (#98)
+- [x] Verify: 327 vitest, build, 26 cargo (`--no-default-features`), iOS cargo check, 10 screenshots at 390×844 in `.verify/` (Midnight + Hot Dog Stand), desktop unchanged + tabs survive a reload + rename guard (browser)
+- [x] Docs: MOBILE ("As built"), README ("On the phone"), PLAN, PROJECT_STATUS, CHANGELOG (Unreleased), TECHNICAL_CONTEXT, RELEASING
+- [x] Issues: #73 amended + progress, #84, #75, #21, #74 notes; filed #91 (desktop undo bug, found in review), #92, #93, #94
+- [x] Handoff written: tasks/user.md
+- [x] Sid: iPhone test passed, 2026-12-11 (after `main` was merged into the branch, commit `70c18a8`)
+- [x] Pushed `issue-73-mobile-shell` and opened the PR (closes #73 and #84)
+- [ ] #91: Sid started a separate session for it (own worktree and branch); check its result before telling Sid it is done
+- [x] #98: Sid's phone handles Return correctly with autocorrect on (2026-12-11), so it is on by default; #98 stays open for hardware keyboards only
+
+**Simulator how-to for next time** is in RELEASING.md → Mac toolchain notes → Simulator (slow first boot on this 8 GB Mac, reading the app's debug log and saved notes from the Mac).
+
 ## 2026-12-09 → 12-11: #91 undo after a tab switch overwrites the note. DONE, merged as PR #99
 
 Branch `issue-91-undo-across-tabs` (from `main`).

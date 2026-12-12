@@ -79,8 +79,9 @@ doc-md/
 │       └── default.json        # Tauri permissions
 │
 ├── src/                        # Svelte frontend
-│   ├── App.svelte              # Root layout
-│   ├── main.ts                 # Entry point
+│   ├── App.svelte              # Desktop shell (3 panes)
+│   ├── MobileApp.svelte        # Phone shell (home grid + one note), see docs/MOBILE.md
+│   ├── main.ts                 # Entry point; picks the shell by platform
 │   ├── app.css                 # Global styles + theme variables
 │   ├── lib/
 │   │   ├── components/
@@ -94,6 +95,9 @@ doc-md/
 │   │   │   ├── TagsPanel.svelte        # Tag browser
 │   │   │   ├── TabBar.svelte           # Open file tabs
 │   │   │   └── SearchModal.svelte      # Full-text search UI
+│   │   ├── mobile/             # Phone screens: MobileHome, MobileNote, NoteCard,
+│   │   │                       #   Drawer, BottomSheet, LabelsSheet, KeyboardToolbar,
+│   │   │                       #   MobileSettings
 │   │   ├── services/
 │   │   │   ├── tauri.ts        # Tauri IPC wrappers (file I/O only)
 │   │   │   ├── parser.ts       # Markdown link/tag/frontmatter extraction
@@ -186,16 +190,17 @@ doc-md/
 33. Conflict surfacing UI — v1 ships as conflict copies in #21; a richer "theirs/mine" UI stays here
 34. Attribution via git history
 
-### Phase 13: Mobile — iOS first, replace Google Keep (#71) — IN PROGRESS (M1 done 2026-12-10)
+### Phase 13: Mobile — iOS first, replace Google Keep (#71) — IN PROGRESS (M1 done 2026-12-10; M2 done 2026-12-11)
 Design + rationale: `docs/MOBILE.md`. Tauri 2 iOS reusing the Svelte frontend; CI-built on macOS runners and shipped via TestFlight; dev loop (`tauri ios dev` + Safari Web Inspector) on Sid's M1 MacBook Air. Notes sync to the private `paperhurts/dm-notes` repo.
 
 **MVP**
 35. M1 iOS foundation (#72): **DONE 2026-12-10** (PRs #85, #87). cfg(desktop) gating, phone vault (the app's Documents folder), `tauri.ios.conf.json` (`com.paperhurts.docmd`), `gen/apple`, Tauri 2.13 + UIScene, `ios.yml` → TestFlight on Xcode 27. Windows re-test split out as #88
-36. M2 Mobile shell (#73): Keep-style home grid, full-screen live-preview editor, keyboard toolbar — built in browser mock mode, parallel with 35
-    - 36a. Reopen open notes after a reload or restart (#84). Desktop tabs + mobile "last note". Do with or before M2: iOS reloads the webview when it's backgrounded (always in dev builds, sometimes in real ones), which currently closes the open note
+36. M2 Mobile shell (#73): **DONE 2026-12-11** (built 2026-12-09; passed the simulator check and Sid's iPhone test). Keep-style home grid, full-screen live-preview editor, keyboard toolbar, drawer, long-press sheet, phone settings with a debug log. Photo buttons moved to 39 (M5). What was built and why it differs from the spec: `docs/MOBILE.md` → "As built"
+    - 36a. Reopen open notes after a reload or restart (#84): **DONE with 36.** Desktop tabs + the phone's open note, stored vault-relative in localStorage
+    - 36b. Follow-ups filed from 36: #91 desktop undo after a tab switch overwrites the note (fixed, PR #99), #98 Return in lists adds a blank line with autocorrect on and a hardware keyboard (fine with the on-screen keyboard), #92 wikilink taps + backlinks on the phone, #93 atomic note writes, #94 one frontmatter detector
 37. M3 Sync via private GitHub repo (#21): TS 3-way sync core + Rust keychain/HTTP transport — core parallel with 35–36; on-device test needs 35
 38. M4 Google Keep import from Takeout (#74): pure-TS converter, desktop command — independent; reaches the phone via 37
-39. M5 Photos from camera/library (#75) — depends on 35 (Info.plist) + 36 (toolbar)
+39. M5 Photos from camera/library (#75) — depends on 35 (Info.plist) + 36 (toolbar). Includes the photo buttons on the home bottom bar and the keyboard toolbar
 40. M6 iOS Share Extension (#76) — depends on 35 (committed gen/apple, signing); App Group + Swift target, last because most native-heavy
 
 **Post-MVP**

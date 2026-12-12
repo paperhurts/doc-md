@@ -172,9 +172,22 @@ template. Diff the result before committing. Each build also merges
   `cargo clean --target aarch64-apple-ios` in `src-tauri`. CI keys its Rust
   cache on `XCODE_APP` for the same reason.
 - **Simulator:** Tauri wants a simulator runtime matching the SDK version
-  (27.2). The Mac only has 27.0, so `tauri ios dev "<simulator>"` opens Xcode
-  instead. Install the matching runtime from Xcode → Settings → Components to
-  use the simulator. Not needed for the phone.
+  (27.2); with only an older one, `tauri ios dev "<simulator>"` opens Xcode
+  instead. The iOS 27.2 runtime was installed on 2026-12-09
+  (`xcodebuild -downloadPlatform iOS`, 8.3 GB; Xcode → Settings → Components
+  does the same). Not needed for the phone.
+  - Run it: `npx tauri ios dev "iPhone 18 Pro Max"` (the name is matched
+    against booted simulators first). The **first boot of a new runtime
+    takes 10–25 minutes on this 8 GB Mac** and saturates it (load average
+    over 200, built-in simulator apps crash on their launch watchdog, taps
+    arrive minutes late). Let it settle before testing, and don't run other
+    builds or Claude sessions alongside it.
+  - The on-screen keyboard hides as soon as a hardware key is pressed. Bring
+    it back with Simulator → I/O → Keyboard → Toggle Software Keyboard (⌘K).
+  - The app's in-app debug log can be read from the Mac while it runs: it is
+    the `doc-md-debug-log` row of the webview's `localstorage.sqlite3` under
+    `$(xcrun simctl get_app_container <udid> com.paperhurts.docmd data)/Library/WebKit/`,
+    and saved notes are plain files in that container's `Documents/`.
 
 ## Icons
 

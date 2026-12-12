@@ -7,6 +7,7 @@ import {
   deleteFile,
   renameFile,
   startWatching,
+  createDirectory,
 } from "../services/tauri";
 import { listenEvent, type Unlisten } from "../services/events";
 import { linkIndex } from "../services/indexer";
@@ -18,22 +19,28 @@ import {
   NEW_NOTE_TEMPLATE,
 } from "../services/templates";
 import { settingsStore } from "./settings.svelte";
-import { createDirectory } from "../services/tauri";
 import { searchIndex } from "../services/search";
+import {
+  basename,
+  dirname,
+  joinPath,
+  noteExt,
+  noteStem,
+  pathKey,
+  stripUnc,
+} from "../services/paths";
+import { sanitizeTitle, timestampName, uniqueFileName } from "../services/noteNames";
+import { isBlankNote } from "../services/noteCards";
+import { childNames, collectNotes, findEntry, type NoteFile } from "../services/vaultTree";
+import { loadSession, saveSession } from "../services/session";
 import type { VaultEntry, Backlink, NoteName } from "../types";
-
-/** Strip Windows UNC prefix (\\?\) that Rust's canonicalize adds. */
-function normalizePath(p: string): string {
-  if (p.startsWith("\\\\?\\")) return p.slice(4);
-  return p;
-}
 
 interface VaultConfig {
   path: string;
   name: string;
 }
 
-interface OpenFile {
+export interface OpenFile {
   path: string;
   name: string;
   content: string;
@@ -41,6 +48,9 @@ interface OpenFile {
   /** Content as last written to (or read from) disk by US — used to tell a
    * genuine external change from the FS watcher echoing our own save. */
   lastSynced: string;
+  /** A new note that is not on disk yet. The first save that has something
+   * worth keeping creates the file; an untouched draft leaves nothing behind. */
+  draft?: boolean;
 }
 
 class VaultStore {
@@ -51,11 +61,37 @@ class VaultStore {
   backlinks = $state<Backlink[]>([]);
   noteNames = $state<NoteName[]>([]);
   error = $state<string | null>(null);
+  /** Bumped whenever the link index changes. `linkIndex` itself is plain
+   * Maps, so anything that renders from it reads this to stay in step. */
+  indexVersion = $state(0);
+
+  /** path -> when we last wrote it ourselves. The tree only learns a file's
+   * new modified time at the next listing, which on the phone (no watcher)
+   * may be a long way off. */
+  private localEdits = $state<Record<string, number>>({});
+
+  /** Every note in the vault with its last-modified time, own writes included. */
+  notes: NoteFile[] = $derived(
+    collectNotes(this.tree).map((n) => ({
+      ...n,
+      modified: Math.max(n.modified, this.localEdits[n.path] ?? 0),
+    })),
+  );
 
   private fsUnlisten: Unlisten | null = null;
   private fsDebounce: ReturnType<typeof setTimeout> | undefined;
   private fsPendingPaths = new Set<string>();
   private fsPendingKinds = new Set<string>();
+
+  /** Pending auto-saves by path. */
+  private saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Tail of the write queue: file writes, renames and deletes run one at a
+   * time, in order, so a slow save can never land after a newer one or after
+   * the note was renamed or deleted. */
+  private writeQueue: Promise<unknown> = Promise.resolve();
+  private restoringSession = false;
+  /** False until the first index build is done; refreshFromDisk waits for it. */
+  private ready = false;
 
   get activeFile(): OpenFile | undefined {
     return this.openFiles.find((f) => f.path === this.activeFilePath);
@@ -65,6 +101,7 @@ class VaultStore {
     if (this.openFiles.some((f) => f.path === path)) {
       this.activeFilePath = path;
       this.refreshBacklinks();
+      this.persistSession();
     }
   }
 
@@ -82,7 +119,11 @@ class VaultStore {
       if (saved) {
         this.vault = saved;
         await this.refreshTree();
+        // Reopen first: the note you were in shows up while the index builds
+        await this.restoreSession();
         await this.buildIndex();
+        this.ready = true;
+        this.refreshBacklinks();
         await this.startFileWatcher();
       }
     } catch (e) {
@@ -92,54 +133,303 @@ class VaultStore {
 
   async openVault(path: string) {
     try {
+      await this.flushAll();
+      this.ready = false;
       const config = await setCurrentVault(path);
       this.vault = config;
       this.openFiles = [];
       this.activeFilePath = null;
       await this.refreshTree();
+      await this.restoreSession();
       await this.buildIndex();
+      this.ready = true;
+      this.refreshBacklinks();
       await this.startFileWatcher();
     } catch (e) {
       console.error("Failed to open vault:", e);
     }
   }
 
-  async deleteNote(path: string) {
+  // ---------------------------------------------------------------- session
+
+  /** Remember the open notes (#84). Drafts are not on disk, so they are left out. */
+  private persistSession() {
+    if (!this.vault || this.restoringSession) return;
+    const saved = this.openFiles.filter((f) => !f.draft);
+    const active = saved.some((f) => f.path === this.activeFilePath) ? this.activeFilePath : null;
+    saveSession(this.vault.path, { open: saved.map((f) => f.path), active });
+  }
+
+  /** Reopen the notes that were open last time, skipping any that are gone. */
+  private async restoreSession() {
+    if (!this.vault) return;
+    const saved = loadSession(this.vault.path);
+    if (!saved || saved.open.length === 0) return;
+
+    const onDisk = new Map(collectNotes(this.tree).map((n) => [pathKey(n.path), n]));
+    this.restoringSession = true;
     try {
-      await deleteFile(path);
-      // Close the file if it's open
-      this.openFiles = this.openFiles.filter((f) => f.path !== path);
-      if (this.activeFilePath === path) {
-        const lastOpen = this.openFiles[this.openFiles.length - 1];
-        this.activeFilePath = lastOpen?.path ?? null;
+      for (const path of saved.open) {
+        // Deleted or renamed while the app was closed: skip it quietly
+        const note = onDisk.get(pathKey(path));
+        if (note) await this.openFile(path, note.name);
       }
-      searchIndex.removeFile(path);
+      if (saved.active && this.openFiles.some((f) => f.path === saved.active)) {
+        this.activeFilePath = saved.active;
+      }
+    } finally {
+      this.restoringSession = false;
+    }
+    this.persistSession();
+  }
+
+  // ------------------------------------------------------------ write queue
+
+  /** Run `task` once every earlier write has finished. */
+  private enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.writeQueue.then(task);
+    this.writeQueue = run.catch(() => {});
+    return run;
+  }
+
+  private cancelSave(path: string) {
+    clearTimeout(this.saveTimers.get(path));
+    this.saveTimers.delete(path);
+  }
+
+  /** Save `path` after the auto-save delay; every call restarts the countdown. */
+  scheduleSave(path: string) {
+    this.cancelSave(path);
+    this.saveTimers.set(
+      path,
+      setTimeout(() => {
+        this.saveTimers.delete(path);
+        this.saveFile(path).catch((e) => console.error("[vault] auto-save failed:", e));
+      }, settingsStore.settings.autoSaveDelay),
+    );
+  }
+
+  /** Save `path` now instead of waiting out the auto-save delay. */
+  async flush(path: string) {
+    this.cancelSave(path);
+    await this.saveFile(path);
+  }
+
+  /**
+   * Save every open note that has unsaved text, and wait for writes already
+   * under way (a note closed a moment ago). When this resolves, everything
+   * typed is on disk: used when the app goes to the background and before a
+   * vault switch.
+   */
+  async flushAll() {
+    for (const file of [...this.openFiles]) {
+      this.cancelSave(file.path);
+      if (!file.dirty) continue;
+      try {
+        await this.enqueue(() => this.persist(file));
+      } catch (e) {
+        console.error("[vault] flush failed:", e);
+      }
+    }
+    await this.writeQueue;
+  }
+
+  async saveFile(path: string) {
+    const file = this.openFiles.find((f) => f.path === path);
+    if (file) await this.enqueue(() => this.persist(file));
+  }
+
+  /** Write one open note to disk if it has anything new, then re-index it. */
+  private async persist(file: OpenFile) {
+    const written = file.content;
+    if (file.draft) {
+      // Nothing typed yet: no file
+      if (isBlankNote(written)) return;
+      // The name was free when the draft opened; make sure it still is
+      this.retarget(file, await this.freePath(file.path));
+    } else if (written === file.lastSynced) {
+      // Unchanged: writing anyway would only bump the note's "last edited"
+      file.dirty = false;
+      return;
+    }
+
+    await writeFile(file.path, written);
+    file.lastSynced = written;
+    // Keep dirty if the user typed while the write was in flight
+    file.dirty = file.content !== written;
+
+    if (file.draft) {
+      file.draft = false;
       await this.refreshTree();
-      await this.buildIndex();
+      this.persistSession();
+    }
+    await this.reindex(file.path, written);
+  }
+
+  /** Update the indexes for a note we just wrote. */
+  private async reindex(path: string, content: string) {
+    this.localEdits[path] = Date.now();
+    try {
+      await linkIndex.indexFile(path, content);
+      searchIndex.updateFile(path, basename(path), content);
+      this.noteNames = linkIndex.getAllNoteNames();
+      this.indexVersion++;
+      this.refreshBacklinks();
     } catch (e) {
-      console.error("Failed to delete note:", e);
+      console.error("[vault] re-index error:", e);
     }
   }
 
-  async renameNote(oldPath: string, newPath: string) {
-    try {
-      await renameFile(oldPath, newPath);
-      // Update open file reference
-      const openFile = this.openFiles.find((f) => f.path === oldPath);
-      if (openFile) {
-        const parts = newPath.replace(/\\/g, "/").split("/");
-        openFile.path = newPath;
-        openFile.name = parts[parts.length - 1] ?? openFile.name;
-      }
-      if (this.activeFilePath === oldPath) {
-        this.activeFilePath = newPath;
-      }
-      await this.refreshTree();
-      await this.buildIndex();
-    } catch (e) {
-      console.error("Failed to rename note:", e);
+  /** Point an open note at a new path. */
+  private retarget(file: OpenFile, newPath: string) {
+    if (file.path === newPath) return;
+    if (this.activeFilePath === file.path) this.activeFilePath = newPath;
+    file.path = newPath;
+    file.name = basename(newPath);
+  }
+
+  private exists(path: string): Promise<boolean> {
+    return readFile(path).then(
+      () => true,
+      () => false,
+    );
+  }
+
+  /** `path`, or the first numbered variant of it that is not on disk. */
+  private async freePath(path: string): Promise<string> {
+    const dir = dirname(path);
+    const stem = noteStem(path);
+    const ext = noteExt(path);
+    let candidate = path;
+    for (let n = 2; await this.exists(candidate); n++) {
+      candidate = joinPath(dir, `${stem} ${n}${ext}`);
+    }
+    return candidate;
+  }
+
+  /** Names already in use in a folder, open drafts included. */
+  private namesIn(dir: string): string[] {
+    if (!this.vault) return [];
+    const drafts = this.openFiles
+      .filter((f) => f.draft && pathKey(dirname(f.path)) === pathKey(dir))
+      .map((f) => f.name);
+    return [...childNames(this.tree, this.vault.path, dir), ...drafts];
+  }
+
+  private dropOpenFile(path: string) {
+    this.openFiles = this.openFiles.filter((f) => f.path !== path);
+    if (this.activeFilePath === path) {
+      const lastOpen = this.openFiles[this.openFiles.length - 1];
+      this.activeFilePath = lastOpen?.path ?? null;
     }
   }
+
+  // ------------------------------------------------------- delete / rename
+
+  /** Delete a note (or, from the desktop tree, a folder). Resolves false if the delete failed. */
+  async deleteNote(path: string): Promise<boolean> {
+    const open = this.openFiles.find((f) => f.path === path);
+    const isDir = findEntry(this.tree, path)?.is_dir ?? false;
+
+    // Drop the buffer and its pending save first: a save landing after the
+    // delete would bring the file straight back
+    this.cancelSave(path);
+    if (open) this.dropOpenFile(path);
+
+    if (!open?.draft) {
+      try {
+        await this.enqueue(() => deleteFile(path));
+      } catch (e) {
+        console.error("Failed to delete note:", e);
+        return false;
+      }
+    }
+
+    if (isDir) {
+      // A folder takes any number of notes with it: rebuild from scratch
+      await this.refreshTree();
+      await this.buildIndex();
+    } else {
+      linkIndex.removeFile(path);
+      searchIndex.removeFile(path);
+      this.noteNames = linkIndex.getAllNoteNames();
+      this.indexVersion++;
+      await this.refreshTree();
+    }
+    this.refreshBacklinks();
+    this.persistSession();
+    return true;
+  }
+
+  /**
+   * Rename (or move) a note. Edits still waiting on auto-save are written
+   * under the old name first. Never replaces an existing file: the backend
+   * refuses, and this resolves false.
+   */
+  async renameNote(oldPath: string, newPath: string): Promise<boolean> {
+    const openFile = this.openFiles.find((f) => f.path === oldPath);
+
+    if (openFile?.draft) {
+      // Not on disk yet: only the name it will be saved under changes
+      this.cancelSave(oldPath);
+      this.retarget(openFile, newPath);
+      if (openFile.dirty) this.scheduleSave(newPath);
+      return true;
+    }
+
+    const isNote = !(findEntry(this.tree, oldPath)?.is_dir ?? false) && noteExt(oldPath) !== "";
+    try {
+      if (openFile) await this.flush(oldPath);
+      await this.enqueue(() => renameFile(oldPath, newPath));
+    } catch (e) {
+      console.error("Failed to rename note:", e);
+      return false;
+    }
+
+    if (openFile) this.retarget(openFile, newPath);
+
+    if (isNote && noteExt(newPath) !== "") {
+      // Move the note's index entries instead of re-reading the whole vault
+      const content = openFile?.lastSynced ?? linkIndex.getContent(oldPath);
+      linkIndex.removeFile(oldPath);
+      searchIndex.removeFile(oldPath);
+      if (this.localEdits[oldPath]) {
+        this.localEdits[newPath] = this.localEdits[oldPath];
+        delete this.localEdits[oldPath];
+      }
+      if (content !== undefined) {
+        await linkIndex.indexFile(newPath, content);
+        searchIndex.updateFile(newPath, basename(newPath), content);
+      }
+      this.noteNames = linkIndex.getAllNoteNames();
+      this.indexVersion++;
+      await this.refreshTree();
+    } else {
+      await this.refreshTree();
+      await this.buildIndex();
+    }
+    this.refreshBacklinks();
+    this.persistSession();
+    return true;
+  }
+
+  /**
+   * Rename a note to the title the user typed, in the same folder. The title
+   * is made a legal file name and numbered if another note has it. Resolves
+   * to the note's path afterwards (unchanged for an empty or identical
+   * title), or null when the rename failed.
+   */
+  async renameToTitle(path: string, rawTitle: string): Promise<string | null> {
+    const stem = sanitizeTitle(rawTitle);
+    if (!stem || stem === noteStem(path)) return path;
+    const dir = dirname(path);
+    const name = uniqueFileName(stem, noteExt(path) || ".md", this.namesIn(dir), basename(path));
+    const target = joinPath(dir, name);
+    if (target === path) return path;
+    return (await this.renameNote(path, target)) ? target : null;
+  }
+
+  // ---------------------------------------------------------------- watcher
 
   private async startFileWatcher() {
     // Stop any existing watcher listener
@@ -196,7 +486,6 @@ class VaultStore {
     const paths = mdPaths;
 
     // Re-index changed files
-    const hasRemove = kinds.includes("remove");
     for (const filePath of paths) {
       try {
         const content = await readFile(filePath);
@@ -219,27 +508,132 @@ class VaultStore {
     }
 
     this.noteNames = linkIndex.getAllNoteNames();
+    this.indexVersion++;
     this.refreshBacklinks();
   }
 
-  /** Create a note in `folder` (absolute dir path inside the vault; defaults
-   * to the vault root — e.g. the file tree's per-folder "New note"). */
-  async createNote(name: string, template?: string, folder?: string) {
-    if (!this.vault) return;
-    const fileName = name.endsWith(".md") ? name : `${name}.md`;
-    const sep = this.vault.path.includes("\\") ? "\\" : "/";
+  /**
+   * Catch up with changes made outside the app: re-list the vault, re-read
+   * the notes whose modified time moved, and refresh open notes that have no
+   * unsaved text. The phone has no file watcher, so this runs whenever the
+   * app returns to the foreground (and, later, after a sync).
+   */
+  async refreshFromDisk() {
+    // Not during start-up: the first index build is already reading everything
+    if (!this.vault || !this.ready) return;
+    // Our own unsaved text goes to disk first, so nothing read back is older
+    await this.flushAll();
+    await this.refreshTree();
+    const { changed, removed } = await linkIndex.syncWithTree(this.tree);
+
+    for (const path of removed) searchIndex.removeFile(path);
+    for (const path of changed) {
+      searchIndex.updateFile(path, basename(path), linkIndex.getContent(path) ?? "");
+    }
+
+    for (const file of [...this.openFiles]) {
+      if (file.draft) continue;
+      if (!findEntry(this.tree, file.path)) {
+        // Deleted outside the app. Text typed since then is kept (the next
+        // save writes the note back); otherwise the note closes.
+        if (!file.dirty) this.dropOpenFile(file.path);
+        continue;
+      }
+      const content = linkIndex.getContent(file.path);
+      if (content !== undefined && !file.dirty && content !== file.lastSynced) {
+        file.content = content;
+        file.lastSynced = content;
+      }
+    }
+
+    if (changed.length || removed.length) {
+      this.noteNames = linkIndex.getAllNoteNames();
+      this.indexVersion++;
+    }
+    this.refreshBacklinks();
+    this.persistSession();
+  }
+
+  // ------------------------------------------------------------------ notes
+
+  /**
+   * Create a note in `folder` (absolute dir path inside the vault; defaults
+   * to the vault root — e.g. the file tree's per-folder "New note") and open
+   * it. An existing note is never written over: a taken name gets a number.
+   * Resolves to the new note's path, or null on failure.
+   */
+  async createNote(name: string, template?: string, folder?: string): Promise<string | null> {
+    if (!this.vault) return null;
     const dir = folder ?? this.vault.path;
-    const filePath = `${dir}${sep}${fileName}`;
-    const title = name.replace(/\.md$/, "");
-    const content = template
-      ? applyTemplate(template, getTemplateVars(title))
-      : applyTemplate(NEW_NOTE_TEMPLATE, getTemplateVars(title));
+    const ext = noteExt(name) || ".md";
+    const stem = name.slice(0, name.length - noteExt(name).length);
     try {
+      const fileName = uniqueFileName(stem, ext, this.namesIn(dir));
+      const filePath = await this.freePath(joinPath(dir, fileName));
+      const content = applyTemplate(
+        template ?? NEW_NOTE_TEMPLATE,
+        getTemplateVars(noteStem(filePath)),
+      );
       await writeFile(filePath, content);
       await this.refreshTree();
-      await this.openFile(filePath, fileName);
+      await this.openFile(filePath, basename(filePath));
+      return filePath;
     } catch (e) {
       console.error("Failed to create note:", e);
+      return null;
+    }
+  }
+
+  /** Folder new quick notes go to (Settings → quick-notes folder; "" = the vault itself). */
+  quickNoteDir(): string | null {
+    if (!this.vault) return null;
+    const parts = settingsStore.settings.quickNoteFolder.split(/[/\\]/).filter(Boolean);
+    return joinPath(this.vault.path, ...parts);
+  }
+
+  /**
+   * Open a new, unsaved note with a timestamp name in `dir` and make it the
+   * active note. Synchronous on purpose: iOS only raises the keyboard when
+   * the editor is focused inside the tap that asked for the note, so there
+   * is no room to wait on a file write first.
+   */
+  createDraft(dir: string, content = ""): OpenFile | null {
+    if (!this.vault) return null;
+    const name = uniqueFileName(timestampName(), ".md", this.namesIn(dir));
+    const path = joinPath(dir, name);
+    this.openFiles.push({ path, name, content, dirty: false, lastSynced: content, draft: true });
+    this.activeFilePath = path;
+    this.refreshBacklinks();
+    return this.openFiles[this.openFiles.length - 1];
+  }
+
+  /**
+   * Apply an edit to a note's text (pin, archive, labels) and save it,
+   * whether or not the note is open. Open notes are edited through their
+   * buffer, so unsaved typing is kept. Resolves false if the save failed.
+   */
+  async editNote(path: string, edit: (content: string) => string): Promise<boolean> {
+    const file = this.openFiles.find((f) => f.path === path);
+    try {
+      if (file) {
+        const next = edit(file.content);
+        if (next === file.content) return true;
+        file.content = next;
+        file.dirty = true;
+        await this.flush(file.path);
+        return true;
+      }
+      await this.enqueue(async () => {
+        const current = await readFile(path);
+        const next = edit(current);
+        if (next === current) return;
+        await writeFile(path, next);
+        await this.reindex(path, next);
+      });
+      return true;
+    } catch (e) {
+      console.error("[vault] editNote failed:", e);
+      return false;
     }
   }
 
@@ -343,7 +737,7 @@ class VaultStore {
 
       // Build search index from the cached content
       const files: { path: string; name: string; content: string }[] = [];
-      for (const [path, content] of linkIndex["contentCache"]) {
+      for (const [path, content] of linkIndex.contents()) {
         const parts = path.replace(/\\/g, "/").split("/");
         files.push({ path, name: parts[parts.length - 1] ?? "", content });
       }
@@ -353,14 +747,16 @@ class VaultStore {
       console.error("[vault] buildIndex error:", e);
       this.error = "Failed to build index. Search and backlinks may be unavailable.";
     }
+    this.indexVersion++;
   }
 
   async openFile(path: string, name: string) {
-    path = normalizePath(path);
+    path = stripUnc(path);
     const existing = this.openFiles.find((f) => f.path === path);
     if (existing) {
       this.activeFilePath = path;
       this.refreshBacklinks();
+      this.persistSession();
       return;
     }
 
@@ -371,9 +767,19 @@ class VaultStore {
       }
       this.activeFilePath = path;
       this.refreshBacklinks();
+      this.persistSession();
     } catch (e) {
       console.error("[vault] openFile error:", e);
     }
+  }
+
+  /** Open a note as the only open one: the phone shows one note at a time. */
+  async openOnly(path: string, name: string) {
+    const target = stripUnc(path);
+    for (const other of [...this.openFiles]) {
+      if (other.path !== target) this.closeFile(other.path);
+    }
+    await this.openFile(path, name);
   }
 
   async navigateToNote(noteName: string) {
@@ -387,13 +793,19 @@ class VaultStore {
     }
   }
 
+  /** Close a note. Edits still waiting on the auto-save delay are written, not dropped. */
   closeFile(path: string) {
-    this.openFiles = this.openFiles.filter((f) => f.path !== path);
-    if (this.activeFilePath === path) {
-      const lastOpen = this.openFiles[this.openFiles.length - 1];
-      this.activeFilePath = lastOpen?.path ?? null;
-      this.refreshBacklinks();
+    const file = this.openFiles.find((f) => f.path === path);
+    if (!file) return;
+    this.cancelSave(path);
+    if (file.dirty) {
+      this.enqueue(() => this.persist(file)).catch((e) =>
+        console.error("[vault] save on close failed:", e),
+      );
     }
+    this.dropOpenFile(path);
+    this.refreshBacklinks();
+    this.persistSession();
   }
 
   updateContent(path: string, content: string) {
@@ -401,27 +813,6 @@ class VaultStore {
     if (file) {
       file.content = content;
       file.dirty = true;
-    }
-  }
-
-  async saveFile(path: string) {
-    const file = this.openFiles.find((f) => f.path === path);
-    if (file) {
-      const written = file.content;
-      await writeFile(path, written);
-      file.lastSynced = written;
-      // Keep dirty if the user typed while the write was in flight
-      file.dirty = file.content !== written;
-      // Re-index the saved file locally
-      try {
-        await linkIndex.indexFile(path, file.content);
-        const parts = path.replace(/\\/g, "/").split("/");
-        searchIndex.updateFile(path, parts[parts.length - 1] ?? "", file.content);
-        this.noteNames = linkIndex.getAllNoteNames();
-        await this.refreshBacklinks();
-      } catch (e) {
-        console.error("[vault] saveFile re-index error:", e);
-      }
     }
   }
 

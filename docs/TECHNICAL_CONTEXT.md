@@ -46,9 +46,16 @@ The Python sidecar was eliminated in PR #18 because:
 One codebase; desktop-only features are gated on both sides.
 - **Rust**: `cfg(desktop)` covers the tray (`lib.rs`), the `notify` vault watcher (`watcher.rs`), screenshot capture (`screenshot.rs`) and transcription (`transcription/`, also behind the `transcription` feature). Their crates sit in the desktop-target dependency block of `Cargo.toml`. On iOS/Android the same commands exist as stubs (watcher: no-ops; capture/transcription: return an error), so `generate_handler!` stays unconditional. CI's `ios-check` job runs `cargo check --target aarch64-apple-ios` on every PR.
 - **Phone vault**: always the app's Documents folder itself, named "doc-md" (`VaultState::new`, `commands/vault.rs`), **recomputed every launch**, never read from `vault-config.json`. iOS moves the app container (new UUID in the absolute path) when the app updates, so a stored path would break. The path is canonicalized to match `list_files` output (`/var` → `/private/var`). `Info.ios.plist` makes the folder visible in Files → On My iPhone → doc-md.
-- **Frontend**: `src/lib/services/platform.ts` (`isIOS` / `isAndroid` / `isMobile`) detects the platform from the user agent, synchronously so the shell can be chosen before mount. `?mobile=1` forces the mobile path in a plain browser (mock mode). On mobile, `App.svelte` skips close-to-tray, stickies, screenshot and zoom init; `CommandPalette` hides commands marked `desktopOnly`; `SettingsPanel` hides the Display/Screenshot/Transcription sections; `FileExplorer` has no folder picker.
+- **Frontend**: `src/lib/services/platform.ts` (`isIOS` / `isAndroid` / `isMobile`) detects the platform from the user agent, synchronously so the shell can be chosen before mount. `?mobile=1` forces the mobile path in a plain browser (mock mode). `src/main.ts` then mounts **`MobileApp.svelte`** (the phone shell, screens in `src/lib/mobile/`) instead of `App.svelte`; both use the same stores and services. `App.svelte` has no mobile branches. The `isMobile()` checks that M1 added to `CommandPalette` (`desktopOnly` commands), `SettingsPanel` and `FileExplorer` are still there but the phone shell does not mount those components.
+- **Phone shell specifics** (design and rationale: `docs/MOBILE.md` → "As built"):
+  - **One note at a time** (`vaultStore.openOnly`). `MobileNote` is keyed on the open-file object, so each note gets a fresh editor and undo history, and a rename does not remount it.
+  - **Body-only editing.** `services/frontmatter.ts` splits the note once when it opens; the editor gets the body, and `composeNote(block, body)` puts them back on every change. Pin, archive and labels are frontmatter edits through `vaultStore.editNote`.
+  - **Drafts.** `vaultStore.createDraft` adds an open file with `draft: true` synchronously (iOS needs the editor focused inside the tap); `persist()` writes it on the first save that has text.
+  - **Keyboard.** `services/viewport.ts` mirrors `window.visualViewport` into `--vv-height` / `--kb-inset` and `html.kb-open`; `.m-shell` is sized to the visible area. `tauri.conf.json` sets `disableInputAccessoryView` (iOS only).
+  - **No watcher.** `visibilitychange` → hidden calls `vaultStore.flushAll()`; → visible calls `vaultStore.refreshFromDisk()`, which re-reads only notes whose `modified` time moved (`linkIndex.syncWithTree`).
+  - **Debug log.** `services/debugLog.ts`, installed from `main.ts` on mobile only; viewed in the phone's Settings.
+  - **Old Safari.** The iOS minimum is 15.0: no regex lookbehind (a syntax error before Safari 16.4 would stop the whole bundle), no `Array.prototype.at`, no `dvh` units in new code.
 - **Generated-file churn**: tauri-build rewrites `src-tauri/gen/schemas/acl-manifests.json` for whichever target built last. An iOS build drops the desktop-only `global-shortcut` plugin from it. Don't commit that variant: `git checkout -- src-tauri/gen/schemas/acl-manifests.json`, or run a desktop `cargo check` before committing.
-- **M1 layout stopgap** (until the mobile shell, #73): on mobile the backlinks panel is hidden and the file tree is a "Files" toggle that closes when a note opens.
 
 ### Data flow
 ```
@@ -63,7 +70,12 @@ User action → Svelte component → VaultStore → Tauri IPC (file I/O only) �
 - **tauri.ts** — Tauri IPC wrappers (file read/write/list/delete, vault commands)
 - **parser.ts** — Extract wikilinks, tags, frontmatter from markdown content
 - **indexer.ts** — `LinkIndex` class: backlinks, forward links, tags, graph data, content cache
-- **search.ts** — `SearchIndex` class: MiniSearch wrapper with snippet highlighting
+- **search.ts** — `SearchIndex` class: MiniSearch wrapper with snippet highlighting; `searchPaths` for filtering a list
+- **frontmatter.ts** — strict, lossless frontmatter split; set/remove keys; `pinned` / `archived` / `tags`
+- **noteCards.ts** — plain-text card previews for the phone's home grid, masonry column split
+- **noteNames.ts** — title → legal file name, timestamp names for untitled notes, collision-free names
+- **paths.ts**, **vaultTree.ts** — path helpers that keep the vault's separator; walks over the file tree
+- **session.ts** — open notes remembered in localStorage (vault-relative), restored at start-up
 - **screenshot.ts** — Screenshot capture wrappers, save + routing (insert at cursor vs daily note)
 - **transcription.ts** — Transcription note type (template, `isTranscriptionContent`, `formatTranscriptLine`), engine command wrappers, and a full mock engine (canned script on an interval)
 
@@ -95,6 +107,12 @@ User action → Svelte component → VaultStore → Tauri IPC (file I/O only) �
 
 ### State management
 Single `VaultStore` class (`src/lib/stores/vault.svelte.ts`) using Svelte 5 runes (`$state`, `$derived`). Holds: vault config, file tree, open files, active file, backlinks, note names, error state.
+
+- **Writes go through one queue.** `scheduleSave` (debounced auto-save), `flush`, `flushAll`, rename and delete all run in order on `writeQueue`. Components never keep their own save timers for vault notes: a timer that captured a path would save to the wrong place after a rename, or bring back a deleted note.
+- **Nothing is overwritten by accident.** `createNote` and `renameToTitle` pick a free name (`uniqueFileName`, then a check on disk); Rust `rename_file` refuses an existing target. `saveFile` skips the write when the text has not changed.
+- **`tree` entries carry `modified`** (ms, from `list_files`). `vaultStore.notes` is every markdown file with that time, with our own writes overlaid so it is right before the next listing.
+- **`indexVersion`** is bumped whenever `linkIndex` changes. `linkIndex` is plain Maps, so anything that renders from it reads `indexVersion` to stay reactive.
+- **Open notes are restored at start-up** (`services/session.ts`, #84): `init()` and `openVault()` reopen what was open, after the tree loads and before the index builds.
 
 ### Security
 - All file commands validate paths are within the vault boundary (path traversal protection)
