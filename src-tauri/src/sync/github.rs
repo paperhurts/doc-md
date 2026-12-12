@@ -11,11 +11,17 @@
 //!   delete plain files at the paths sync itself handles (no dot-files or
 //!   dot-folders such as `.github/`, no links, no submodules), and a commit
 //!   is a message, a tree and one parent;
-//! - a force push is refused here, whatever the caller asks.
+//! - a force push is refused here, whatever the caller asks;
+//! - writes must follow from what GitHub itself answered during this run
+//!   (`Session`): a tree is built on the branch head's tree, a commit holds a
+//!   tree built that way and sits on the head, and the branch only moves to
+//!   such a commit. The webview cannot commit some other tree that happens
+//!   to exist in the repository, such as an old state of it.
 
 use crate::commands::files::is_skipped_name;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::VecDeque;
 use std::io::Read;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -271,6 +277,176 @@ pub fn check_api_call(
         // The first commit of an empty repository (see seedRepo in github.ts)
         "PUT" if path == format!("contents/{}", ATTRIBUTES_PATH) => check_seed_body(body, branch),
         _ => refused(),
+    }
+}
+
+// -------------------------------------------------------------------- session
+
+/// The last few SHAs of one kind that this run has seen.
+#[derive(Default)]
+struct Recent(VecDeque<String>);
+
+impl Recent {
+    /// Far more than one sync pass produces; old entries fall out.
+    const KEEP: usize = 256;
+
+    fn insert(&mut self, sha: &str) {
+        if !is_sha(sha) || self.contains(sha) {
+            return;
+        }
+        if self.0.len() == Self::KEEP {
+            self.0.pop_front();
+        }
+        self.0.push_back(sha.to_string());
+    }
+
+    fn contains(&self, sha: &str) -> bool {
+        self.0.iter().any(|known| known == sha)
+    }
+}
+
+#[derive(Deserialize)]
+struct ShaOnly {
+    sha: String,
+}
+
+/// What GitHub has said about one connected repository during this run of
+/// the app, and so what the webview may build on.
+///
+/// `check_api_call` decides whether a request has the shape of something sync
+/// does. This decides whether it follows from the repository's real state:
+///
+/// - a listing is of the branch head (as GitHub reported it) or of a tree
+///   made here;
+/// - a new tree is based on the head's tree or on a tree made here, so
+///   whatever the repository holds outside sync's paths is carried along
+///   untouched;
+/// - a commit holds a tree made here and sits on a known head;
+/// - the branch moves only to a commit made here.
+///
+/// Kept in memory only: a new run starts empty and learns the head from its
+/// first read of the branch.
+#[derive(Default)]
+pub struct Session {
+    /// Commits GitHub reported as the head of the connected branch.
+    heads: Recent,
+    /// Trees of those heads, as listed.
+    head_trees: Recent,
+    /// Trees created through checked requests.
+    made_trees: Recent,
+    /// Commits created on those trees.
+    made_commits: Recent,
+    /// The ETag of the last branch read, and the head it stands for.
+    ref_etag: Option<(String, String)>,
+}
+
+impl Session {
+    /// Check a call against both the shapes sync uses and this run's
+    /// knowledge of the repository. Returns the ETag to send, if any: one
+    /// from the webview is used only when it is the one GitHub last gave us
+    /// here, so that "unchanged" always refers to a head this run knows.
+    pub fn check(
+        &self,
+        method: &str,
+        path: &str,
+        branch: &str,
+        body: Option<&Value>,
+        etag: Option<&str>,
+    ) -> Result<Option<String>, String> {
+        check_api_call(method, path, branch, body)?;
+        let field = |name: &str| body.and_then(|b| b.get(name)).and_then(Value::as_str);
+        let out_of_step = |what: &str| Err(format!("Not a step of a sync pass: {}", what));
+
+        match method {
+            "GET" if path.starts_with("git/ref/") => {
+                let known = self.ref_etag.as_ref().map(|(tag, _)| tag.as_str());
+                return Ok(etag.filter(|tag| Some(*tag) == known).map(str::to_string));
+            }
+            "GET" => {
+                if let Some(sha) = path.strip_prefix("git/trees/").and_then(|r| r.strip_suffix("?recursive=1")) {
+                    if !self.heads.contains(sha) && !self.made_trees.contains(sha) {
+                        return out_of_step("listing something other than the branch head");
+                    }
+                } else if let Some(query) = path.strip_prefix("commits?sha=") {
+                    if !self.heads.contains(&query[..40.min(query.len())]) {
+                        return out_of_step("reading history from somewhere other than the branch head");
+                    }
+                }
+            }
+            "POST" if path == "git/trees" => match field("base_tree") {
+                Some(base) if self.head_trees.contains(base) || self.made_trees.contains(base) => {}
+                _ => return out_of_step("a tree that is not built on the branch head's"),
+            },
+            "POST" if path == "git/commits" => {
+                let tree_ok = field("tree").is_some_and(|tree| self.made_trees.contains(tree));
+                let parent_ok = body
+                    .and_then(|b| b.get("parents"))
+                    .and_then(|p| p.get(0))
+                    .and_then(Value::as_str)
+                    .is_some_and(|parent| self.heads.contains(parent));
+                if !tree_ok || !parent_ok {
+                    return out_of_step("a commit that is not a checked tree on the branch head");
+                }
+            }
+            "PATCH" => {
+                if !field("sha").is_some_and(|sha| self.made_commits.contains(sha)) {
+                    return out_of_step("moving the branch to a commit sync did not make");
+                }
+            }
+            _ => {}
+        }
+        Ok(None)
+    }
+
+    /// Remember what a checked call's answer says about the repository.
+    pub fn learn(&mut self, method: &str, path: &str, body: Option<&Value>, response: &ApiResponse) {
+        let answered_sha = || serde_json::from_str::<ShaOnly>(&response.body).ok().map(|s| s.sha);
+        match (method, response.status) {
+            ("GET", 200) if path.starts_with("git/ref/") => {
+                let head = serde_json::from_str::<Value>(&response.body)
+                    .ok()
+                    .and_then(|v| v.get("object")?.get("sha")?.as_str().map(str::to_string));
+                if let Some(head) = head.filter(|h| is_sha(h)) {
+                    self.heads.insert(&head);
+                    self.ref_etag = response.etag.clone().map(|tag| (tag, head));
+                }
+            }
+            ("GET", 200) => {
+                // A listing of the head tells us the head's tree
+                let listed = path.strip_prefix("git/trees/").and_then(|r| r.strip_suffix("?recursive=1"));
+                if listed.is_some_and(|sha| self.heads.contains(sha)) {
+                    if let Some(tree) = answered_sha() {
+                        self.head_trees.insert(&tree);
+                    }
+                }
+            }
+            ("POST", 201) if path == "git/trees" => {
+                if let Some(tree) = answered_sha() {
+                    self.made_trees.insert(&tree);
+                }
+            }
+            ("POST", 201) if path == "git/commits" => {
+                if let Some(commit) = answered_sha() {
+                    self.made_commits.insert(&commit);
+                }
+            }
+            ("PATCH", 200) => {
+                if let Some(head) = body.and_then(|b| b.get("sha")).and_then(Value::as_str) {
+                    self.heads.insert(head);
+                    self.ref_etag = None;
+                }
+            }
+            // The set-up commit: its answer names the commit it made
+            ("PUT", 201) => {
+                let head = serde_json::from_str::<Value>(&response.body)
+                    .ok()
+                    .and_then(|v| v.get("commit")?.get("sha")?.as_str().map(str::to_string));
+                if let Some(head) = head {
+                    self.heads.insert(&head);
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -625,6 +801,150 @@ mod tests {
     fn a_read_never_carries_a_body() {
         let body = json!({ "anything": true });
         assert!(check_api_call("GET", "git/ref/heads/main", "main", Some(&body)).is_err());
+    }
+
+    // ---- Session: writes must follow from what GitHub answered in this run
+
+    const HEAD: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const HEAD_TREE: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const NEW_TREE: &str = "cccccccccccccccccccccccccccccccccccccccc";
+    const NEW_COMMIT: &str = "dddddddddddddddddddddddddddddddddddddddd";
+    const OLD_TREE: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+    const OLD_COMMIT: &str = "ffffffffffffffffffffffffffffffffffffffff";
+
+    fn answer(status: u16, body: Value, etag: Option<&str>) -> ApiResponse {
+        ApiResponse { status, body: body.to_string(), etag: etag.map(str::to_string), retry_after: None }
+    }
+
+    /// Run one call through the session the way `github_api` does, with a canned answer.
+    fn call(
+        session: &mut Session,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+        response: ApiResponse,
+    ) -> Result<(), String> {
+        session.check(method, path, "main", body.as_ref(), None)?;
+        session.learn(method, path, body.as_ref(), &response);
+        Ok(())
+    }
+
+    /// A session that has read the branch and listed its head, like the start of every pass.
+    fn session_at_head() -> Session {
+        let mut session = Session::default();
+        let head = json!({ "ref": "refs/heads/main", "object": { "type": "commit", "sha": HEAD } });
+        call(&mut session, "GET", "git/ref/heads/main", None, answer(200, head, Some("W/\"1\""))).unwrap();
+        let listing = json!({ "sha": HEAD_TREE, "tree": [], "truncated": false });
+        call(&mut session, "GET", &format!("git/trees/{HEAD}?recursive=1"), None, answer(200, listing, None))
+            .unwrap();
+        session
+    }
+
+    fn new_tree_on(base: &str) -> Value {
+        json!({ "base_tree": base, "tree": [file("inbox/Groceries.md")] })
+    }
+
+    #[test]
+    fn a_whole_sync_pass_goes_through() {
+        let mut session = session_at_head();
+        call(&mut session, "GET", &format!("commits?sha={HEAD}&per_page=100&page=1"), None, answer(200, json!([]), None))
+            .unwrap();
+        call(&mut session, "POST", "git/trees", Some(new_tree_on(HEAD_TREE)), answer(201, json!({ "sha": NEW_TREE }), None))
+            .unwrap();
+        // The engine lists the tree it made, to check GitHub stored the notes exactly
+        call(&mut session, "GET", &format!("git/trees/{NEW_TREE}?recursive=1"), None, answer(200, json!({ "sha": NEW_TREE }), None))
+            .unwrap();
+        let commit = json!({ "message": "Sync from iPhone", "tree": NEW_TREE, "parents": [HEAD] });
+        call(&mut session, "POST", "git/commits", Some(commit), answer(201, json!({ "sha": NEW_COMMIT }), None)).unwrap();
+        let moved = json!({ "sha": NEW_COMMIT, "force": false });
+        call(&mut session, "PATCH", "git/refs/heads/main", Some(moved), answer(200, json!({}), None)).unwrap();
+
+        // The new commit is the head now: the next pass can build on it
+        let listing = json!({ "sha": NEW_TREE });
+        call(&mut session, "GET", &format!("git/trees/{NEW_COMMIT}?recursive=1"), None, answer(200, listing, None))
+            .unwrap();
+        let next = json!({ "message": "Sync from iPhone", "tree": NEW_TREE, "parents": [NEW_COMMIT] });
+        assert!(session.check("POST", "git/commits", "main", Some(&next), None).is_ok());
+    }
+
+    #[test]
+    fn nothing_can_be_written_before_the_branch_has_been_read() {
+        let session = Session::default();
+        let check = |method: &str, path: &str, body: Value| session.check(method, path, "main", Some(&body), None);
+        assert!(check("POST", "git/trees", new_tree_on(HEAD_TREE)).is_err());
+        assert!(check("POST", "git/commits", json!({ "message": "m", "tree": NEW_TREE, "parents": [HEAD] })).is_err());
+        assert!(check("PATCH", "git/refs/heads/main", json!({ "sha": NEW_COMMIT, "force": false })).is_err());
+        assert!(session.check("GET", &format!("git/trees/{HEAD}?recursive=1"), "main", None, None).is_err());
+        // Reading the branch is always the way in
+        assert!(session.check("GET", "git/ref/heads/main", "main", None, None).is_ok());
+    }
+
+    #[test]
+    fn an_old_state_of_the_repository_cannot_be_committed() {
+        let mut session = session_at_head();
+        // A tree and a commit that exist in the repository's history, but
+        // that this run never got from the head or made itself
+        let check = |session: &Session, method: &str, path: &str, body: Value| {
+            session.check(method, path, "main", Some(&body), None)
+        };
+        assert!(session.check("GET", &format!("git/trees/{OLD_COMMIT}?recursive=1"), "main", None, None).is_err());
+        assert!(check(&session, "POST", "git/trees", new_tree_on(OLD_TREE)).is_err());
+        assert!(check(&session, "POST", "git/trees", json!({ "tree": [file("a.md")] })).is_err());
+        let on_old_tree = json!({ "message": "m", "tree": OLD_TREE, "parents": [HEAD] });
+        assert!(check(&session, "POST", "git/commits", on_old_tree).is_err());
+        // Even the head's own tree is not "a tree sync made": a commit needs a checked one
+        let on_head_tree = json!({ "message": "m", "tree": HEAD_TREE, "parents": [HEAD] });
+        assert!(check(&session, "POST", "git/commits", on_head_tree).is_err());
+
+        call(&mut session, "POST", "git/trees", Some(new_tree_on(HEAD_TREE)), answer(201, json!({ "sha": NEW_TREE }), None))
+            .unwrap();
+        let on_old_parent = json!({ "message": "m", "tree": NEW_TREE, "parents": [OLD_COMMIT] });
+        assert!(check(&session, "POST", "git/commits", on_old_parent).is_err());
+        // The branch cannot be pointed at a commit that was not made here
+        assert!(check(&session, "PATCH", "git/refs/heads/main", json!({ "sha": OLD_COMMIT, "force": false })).is_err());
+        assert!(check(&session, "PATCH", "git/refs/heads/main", json!({ "sha": HEAD, "force": false })).is_err());
+        assert!(session.check("GET", &format!("commits?sha={OLD_COMMIT}&per_page=100&page=1"), "main", None, None).is_err());
+    }
+
+    #[test]
+    fn a_refused_request_teaches_the_session_nothing() {
+        let mut session = session_at_head();
+        // GitHub said no: the tree does not count as made
+        call(&mut session, "POST", "git/trees", Some(new_tree_on(HEAD_TREE)), answer(422, json!({ "sha": NEW_TREE }), None))
+            .unwrap();
+        let commit = json!({ "message": "m", "tree": NEW_TREE, "parents": [HEAD] });
+        assert!(session.check("POST", "git/commits", "main", Some(&commit), None).is_err());
+        // A branch update that was not a fast-forward does not become a head
+        call(&mut session, "POST", "git/trees", Some(new_tree_on(HEAD_TREE)), answer(201, json!({ "sha": NEW_TREE }), None))
+            .unwrap();
+        call(&mut session, "POST", "git/commits", Some(commit), answer(201, json!({ "sha": NEW_COMMIT }), None)).unwrap();
+        let moved = json!({ "sha": NEW_COMMIT, "force": false });
+        call(&mut session, "PATCH", "git/refs/heads/main", Some(moved), answer(422, json!({}), None)).unwrap();
+        assert!(session.check("GET", &format!("git/trees/{NEW_COMMIT}?recursive=1"), "main", None, None).is_err());
+    }
+
+    #[test]
+    fn an_etag_is_only_sent_when_this_run_knows_the_head_it_stands_for() {
+        let mut session = Session::default();
+        // From a state file written by an earlier run: this run does not know that head yet
+        assert_eq!(session.check("GET", "git/ref/heads/main", "main", None, Some("W/\"old\"")).unwrap(), None);
+
+        let head = json!({ "object": { "sha": HEAD } });
+        session.learn("GET", "git/ref/heads/main", None, &answer(200, head, Some("W/\"1\"")));
+        assert_eq!(
+            session.check("GET", "git/ref/heads/main", "main", None, Some("W/\"1\"")).unwrap(),
+            Some("W/\"1\"".to_string())
+        );
+        assert_eq!(session.check("GET", "git/ref/heads/main", "main", None, Some("W/\"other\"")).unwrap(), None);
+    }
+
+    #[test]
+    fn the_set_up_commit_becomes_a_known_head() {
+        let mut session = Session::default();
+        let seed = json!({ "message": "Set up notes sync", "content": "KiAtdGV4dAo=", "branch": "main" });
+        let made = json!({ "content": { "path": ".gitattributes" }, "commit": { "sha": HEAD } });
+        call(&mut session, "PUT", "contents/.gitattributes", Some(seed), answer(201, made, None)).unwrap();
+        assert!(session.check("GET", &format!("git/trees/{HEAD}?recursive=1"), "main", None, None).is_ok());
     }
 
     #[test]

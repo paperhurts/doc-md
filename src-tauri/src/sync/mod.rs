@@ -54,6 +54,9 @@ pub struct SyncHost {
     keychain: OnceLock<Result<Box<dyn TokenStore>, String>>,
     /// vault id → token, so the keychain is asked once per run.
     tokens: Mutex<HashMap<String, String>>,
+    /// vault id → what GitHub has said about its repository during this run
+    /// (`github::Session`): writes from the webview must follow from it.
+    sessions: Mutex<HashMap<String, github::Session>>,
 }
 
 impl SyncHost {
@@ -68,6 +71,7 @@ impl SyncHost {
             agent: github::agent(),
             keychain: OnceLock::new(),
             tokens: Mutex::new(HashMap::new()),
+            sessions: Mutex::new(HashMap::new()),
         }
     }
 
@@ -75,7 +79,13 @@ impl SyncHost {
     fn for_tests(data_dir: PathBuf, store: Box<dyn TokenStore>) -> Self {
         let keychain = OnceLock::new();
         let _ = keychain.set(Ok(store));
-        Self { data_dir, agent: github::agent(), keychain, tokens: Mutex::new(HashMap::new()) }
+        Self {
+            data_dir,
+            agent: github::agent(),
+            keychain,
+            tokens: Mutex::new(HashMap::new()),
+            sessions: Mutex::new(HashMap::new()),
+        }
     }
 
     fn store(&self) -> Result<&dyn TokenStore, String> {
@@ -126,10 +136,18 @@ impl SyncHost {
         let text = serde_json::to_string_pretty(connection).map_err(|e| format!("Serialize error: {}", e))?;
         files::write_atomic(&self.connection_path(vault_id), text.as_bytes(), None)?;
         remove_if_present(&self.state_path(vault_id))?;
+        self.forget_session(vault_id);
         if let Ok(mut tokens) = self.tokens.lock() {
             tokens.insert(vault_id.to_string(), token.to_string());
         }
         Ok(())
+    }
+
+    /// Drop what this run learned about a vault's repository (it may be a different one now).
+    fn forget_session(&self, vault_id: &str) {
+        if let Ok(mut sessions) = self.sessions.lock() {
+            sessions.remove(vault_id);
+        }
     }
 
     /// Forget a vault's connection: token, repo and sync state. The notes
@@ -138,6 +156,7 @@ impl SyncHost {
         if let Ok(mut tokens) = self.tokens.lock() {
             tokens.remove(vault_id);
         }
+        self.forget_session(vault_id);
         // Files first: if the keychain refuses, the vault still reads as disconnected
         remove_if_present(&self.connection_path(vault_id))?;
         remove_if_present(&self.state_path(vault_id))?;
@@ -410,8 +429,17 @@ pub async fn github_api(
     let host = host.inner().clone();
     blocking(move || {
         let connection = host.connection(&vault.id).ok_or(NOT_CONNECTED)?;
-        github::check_api_call(&method, &path, &connection.branch, body.as_ref())?;
-        let text = body.map(|b| b.to_string());
+        let sessions_gone = |_| "Sync state is unavailable".to_string();
+        // Is this a step of a sync pass, given what GitHub has answered so far?
+        let etag = host
+            .sessions
+            .lock()
+            .map_err(sessions_gone)?
+            .entry(vault.id.clone())
+            .or_default()
+            .check(&method, &path, &connection.branch, body.as_ref(), etag.as_deref())?;
+
+        let text = body.as_ref().map(|b| b.to_string());
         let response = host.request(
             &vault.id,
             &method,
@@ -420,7 +448,15 @@ pub async fn github_api(
             etag.as_deref(),
             github::ACCEPT_JSON,
         )?;
-        github::into_api_response(response)
+        let answer = github::into_api_response(response)?;
+
+        host.sessions
+            .lock()
+            .map_err(sessions_gone)?
+            .entry(vault.id.clone())
+            .or_default()
+            .learn(&method, &path, body.as_ref(), &answer);
+        Ok(answer)
     })
     .await
 }
