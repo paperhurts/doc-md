@@ -169,6 +169,14 @@ pub fn inside(root: &Path, rel: &str) -> Result<PathBuf, String> {
     if !canonical.starts_with(root) {
         return Err(format!("Path is outside the vault: {}", rel));
     }
+    // The path must be spelled the way the disk spells it. Where it is not,
+    // the name stands for something else: `VSCODE~1` is `.vscode` on Windows,
+    // and `Node_Modules` is `node_modules` where capitals do not tell names
+    // apart. Either would let a file from the repository into a folder that
+    // sync never touches, and neither would be seen by the next scan.
+    if canonical != absolute {
+        return Err(format!("Path is spelled differently on disk: {}", rel));
+    }
     Ok(canonical)
 }
 
@@ -201,11 +209,15 @@ pub fn write_atomic(path: &Path, bytes: &[u8], modified_ms: Option<u64>) -> Resu
     let temp = parent.join(format!(".{}{}{}-{}.tmp", name, TEMP_MARK, std::process::id(), serial));
 
     let written = (|| -> std::io::Result<()> {
-        let mut file = fs::File::create(&temp)?;
+        // `create_new`: never write through something already sitting at the
+        // temporary name (a link planted there would lead out of the vault)
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
         file.write_all(bytes)?;
-        if let Some(ms) = modified_ms {
-            // Best effort: a wrong time only affects the "last edited" order
-            let _ = file.set_modified(UNIX_EPOCH + Duration::from_millis(ms));
+        // Best effort: a wrong time only affects the "last edited" order. A
+        // time the platform cannot represent (it comes from a commit message)
+        // is skipped rather than allowed to stop the write.
+        if let Some(time) = modified_ms.and_then(|ms| UNIX_EPOCH.checked_add(Duration::from_millis(ms))) {
+            let _ = file.set_modified(time);
         }
         file.sync_all()?;
         // The replacement keeps the old file's permissions
@@ -429,6 +441,36 @@ mod tests {
         let modified = modified_ms(&fs::metadata(&target).unwrap());
         // File systems keep times to different precision; within two seconds is the same edit
         assert!(modified.abs_diff(when) < 2_000, "{modified} vs {when}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn write_atomic_survives_a_time_no_clock_can_hold() {
+        let root = temp_vault("write-time");
+        let target = root.join("note.md");
+        write_atomic(&target, b"text", Some(u64::MAX)).unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "text");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn inside_refuses_a_name_the_disk_spells_differently() {
+        let root = temp_vault("spelling");
+        fs::create_dir_all(root.join("Inbox")).unwrap();
+        fs::write(root.join("Inbox").join("Note.md"), "x").unwrap();
+
+        // Spelled as on disk: fine, for the file and for a new one beside it
+        assert!(inside(&root, "Inbox/Note.md").is_ok());
+        assert!(inside(&root, "Inbox/new.md").is_ok());
+        // Where capitals do not tell names apart, another spelling reaches the
+        // same file or folder: refused. Where they do, it is simply a new path.
+        if root.join("inbox").exists() {
+            assert!(inside(&root, "inbox/Note.md").is_err());
+            assert!(inside(&root, "Inbox/note.md").is_err());
+            assert!(inside(&root, "inbox/new.md").is_err());
+        } else {
+            assert!(inside(&root, "inbox/new.md").is_ok());
+        }
         let _ = fs::remove_dir_all(&root);
     }
 

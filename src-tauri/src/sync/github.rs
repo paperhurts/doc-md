@@ -103,6 +103,14 @@ fn is_small_number(s: &str) -> bool {
     !s.is_empty() && s.len() <= 3 && s.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// `<40 hex>...<40 hex>?per_page=1`: "does the second commit build on the
+/// first?" (see `descendsFrom` in src/lib/sync/github.ts). Returns the two
+/// SHAs.
+fn compare_shas(rest: &str) -> Option<(&str, &str)> {
+    let (base, head) = rest.strip_suffix("?per_page=1")?.split_once("...")?;
+    (is_sha(base) && is_sha(head)).then_some((base, head))
+}
+
 /// `sha=<40 hex>&per_page=<n>&page=<n>`: the one query sync sends to `commits`.
 fn is_commits_query(query: &str) -> bool {
     let mut parts = query.split('&');
@@ -221,8 +229,10 @@ fn check_ref_body(body: Option<&Value>) -> Result<(), String> {
     let Some(body) = body.and_then(Value::as_object) else {
         return Err("Not a branch update sync makes: no body".to_string());
     };
-    if body.get("force").and_then(Value::as_bool) == Some(true) {
-        return Err("Sync never force-pushes.".to_string());
+    match body.get("force") {
+        None | Some(Value::Bool(false)) => {}
+        // `true`, and anything that is not plainly `false` ("true", 1, ...)
+        Some(_) => return Err("Sync never force-pushes.".to_string()),
     }
     if !only_keys(body, &["sha", "force"]) || !body.get("sha").and_then(Value::as_str).is_some_and(is_sha) {
         return Err("Not a branch update sync makes.".to_string());
@@ -264,7 +274,8 @@ pub fn check_api_call(
                     .and_then(|rest| rest.strip_suffix("?recursive=1"))
                     .is_some_and(is_sha)
                 || path.strip_prefix("git/blobs/").is_some_and(is_sha)
-                || path.strip_prefix("commits?").is_some_and(is_commits_query);
+                || path.strip_prefix("commits?").is_some_and(is_commits_query)
+                || path.strip_prefix("compare/").and_then(compare_shas).is_some();
             if allowed && body.is_none() {
                 Ok(())
             } else {
@@ -343,6 +354,16 @@ pub struct Session {
     ref_etag: Option<String>,
 }
 
+/// The outcome of `Session::check` for a call that may go ahead.
+pub struct Checked {
+    /// The ETag to send, if any.
+    pub etag: Option<String>,
+    /// The branch head the call was checked against. What its answer teaches
+    /// only counts if that is still the head when the answer arrives: several
+    /// calls can be in flight at once, and one of them may learn of a new head.
+    head: Option<String>,
+}
+
 impl Session {
     fn is_head(&self, sha: &str) -> bool {
         self.head.as_deref() == Some(sha)
@@ -371,14 +392,15 @@ impl Session {
         branch: &str,
         body: Option<&Value>,
         etag: Option<&str>,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Checked, String> {
         check_api_call(method, path, branch, body)?;
+        let go = |etag: Option<String>| Ok(Checked { etag, head: self.head.clone() });
         let field = |name: &str| body.and_then(|b| b.get(name)).and_then(Value::as_str);
         let out_of_step = |what: &str| Err(format!("Not a step of a sync pass: {}", what));
 
         match method {
             "GET" if path.starts_with("git/ref/") => {
-                return Ok(etag.filter(|tag| Some(*tag) == self.ref_etag.as_deref()).map(str::to_string));
+                return go(etag.filter(|tag| Some(*tag) == self.ref_etag.as_deref()).map(str::to_string));
             }
             "GET" => {
                 if let Some(sha) = path.strip_prefix("git/trees/").and_then(|r| r.strip_suffix("?recursive=1")) {
@@ -388,6 +410,10 @@ impl Session {
                 } else if let Some(query) = path.strip_prefix("commits?sha=") {
                     if !self.is_head(&query[..40.min(query.len())]) {
                         return out_of_step("reading history from somewhere other than the branch head");
+                    }
+                } else if let Some((_, head)) = path.strip_prefix("compare/").and_then(compare_shas) {
+                    if !self.is_head(head) {
+                        return out_of_step("comparing something other than the branch head");
                     }
                 }
             }
@@ -413,11 +439,22 @@ impl Session {
             }
             _ => {}
         }
-        Ok(None)
+        go(None)
     }
 
     /// Remember what a checked call's answer says about the repository.
-    pub fn learn(&mut self, method: &str, path: &str, body: Option<&Value>, response: &ApiResponse) {
+    pub fn learn(
+        &mut self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+        response: &ApiResponse,
+        checked: &Checked,
+    ) {
+        // The branch moved while this call was on its way (another call's
+        // answer said so). A tree or commit made on the old head must not
+        // become something the new head can be built with.
+        let same_head = self.head == checked.head;
         let answered_sha = || serde_json::from_str::<ShaOnly>(&response.body).ok().map(|s| s.sha);
         let nested_sha = |outer: &str| {
             serde_json::from_str::<Value>(&response.body)
@@ -433,16 +470,16 @@ impl Session {
             ("GET", 200) => {
                 // A listing of the head tells us the head's tree
                 let listed = path.strip_prefix("git/trees/").and_then(|r| r.strip_suffix("?recursive=1"));
-                if listed.is_some_and(|sha| self.is_head(sha)) {
+                if same_head && listed.is_some_and(|sha| self.is_head(sha)) {
                     self.head_tree = answered_sha().filter(|tree| is_sha(tree));
                 }
             }
-            ("POST", 201) if path == "git/trees" => {
+            ("POST", 201) if path == "git/trees" && same_head => {
                 if let Some(tree) = answered_sha() {
                     self.made_trees.insert(&tree);
                 }
             }
-            ("POST", 201) if path == "git/commits" => {
+            ("POST", 201) if path == "git/commits" && same_head => {
                 if let Some(commit) = answered_sha() {
                     self.made_commits.insert(&commit);
                 }
@@ -610,6 +647,7 @@ mod tests {
         assert!(get(&format!("git/trees/{SHA}?recursive=1")));
         assert!(get(&format!("git/blobs/{SHA}")));
         assert!(get(&format!("commits?sha={SHA}&per_page=100&page=3")));
+        assert!(get(&format!("compare/{SHA}...{SHA}?per_page=1")));
 
         let with = |method: &str, path: &str, body: Value| {
             check_api_call(method, path, "main", Some(&body))
@@ -788,6 +826,11 @@ mod tests {
         let err = check_api_call("PATCH", "git/refs/heads/main", "main", Some(&forced)).unwrap_err();
         assert!(err.contains("force"), "{err}");
         assert!(check_api_call("PATCH", "git/refs/heads/main", "main", Some(&plain)).is_ok());
+        // Not through a value that merely is not the boolean `true` either
+        for sneaky in [json!("true"), json!(1), json!("yes"), json!(null)] {
+            let body = json!({ "sha": SHA, "force": sneaky });
+            assert!(check_api_call("PATCH", "git/refs/heads/main", "main", Some(&body)).is_err(), "{}", body);
+        }
         // A branch update names a commit and nothing else
         for body in [json!({ "force": false }), json!({ "sha": "main" }), json!({ "sha": SHA, "x": 1 })] {
             assert!(check_api_call("PATCH", "git/refs/heads/main", "main", Some(&body)).is_err(), "{}", body);
@@ -838,8 +881,8 @@ mod tests {
         body: Option<Value>,
         response: ApiResponse,
     ) -> Result<(), String> {
-        session.check(method, path, "main", body.as_ref(), None)?;
-        session.learn(method, path, body.as_ref(), &response);
+        let checked = session.check(method, path, "main", body.as_ref(), None)?;
+        session.learn(method, path, body.as_ref(), &response, &checked);
         Ok(())
     }
 
@@ -904,6 +947,34 @@ mod tests {
         assert!(session.check("GET", &format!("git/trees/{NEW_TREE}?recursive=1"), "main", None, None).is_err());
         // The new head is what can be listed now
         assert!(session.check("GET", &format!("git/trees/{OLD_COMMIT}?recursive=1"), "main", None, None).is_ok());
+    }
+
+    #[test]
+    fn a_tree_made_while_the_branch_moved_does_not_count_on_the_new_head() {
+        // Two calls in flight: a tree is being created on the old head while
+        // another call's answer reports a new one
+        let mut session = session_at_head();
+        let body = new_tree_on(HEAD_TREE);
+        let checked = session.check("POST", "git/trees", "main", Some(&body), None).unwrap();
+
+        let moved = json!({ "object": { "sha": OLD_COMMIT } });
+        call(&mut session, "GET", "git/ref/heads/main", None, answer(200, moved, None)).unwrap();
+
+        session.learn("POST", "git/trees", Some(&body), &answer(201, json!({ "sha": NEW_TREE }), None), &checked);
+        let commit = json!({ "message": "m", "tree": NEW_TREE, "parents": [OLD_COMMIT] });
+        assert!(session.check("POST", "git/commits", "main", Some(&commit), None).is_err());
+    }
+
+    #[test]
+    fn history_can_only_be_compared_against_the_branch_head() {
+        let session = session_at_head();
+        let ok = |path: String| session.check("GET", &path, "main", None, None).is_ok();
+        assert!(ok(format!("compare/{OLD_COMMIT}...{HEAD}?per_page=1")));
+        assert!(!ok(format!("compare/{HEAD}...{OLD_COMMIT}?per_page=1")));
+        assert!(!ok(format!("compare/{OLD_COMMIT}...{HEAD}")));
+        assert!(!ok(format!("compare/{OLD_COMMIT}...{HEAD}?per_page=100")));
+        assert!(!ok(format!("compare/main...{HEAD}?per_page=1")));
+        assert!(!ok(format!("compare/{OLD_COMMIT}..{HEAD}?per_page=1")));
     }
 
     #[test]
@@ -978,15 +1049,15 @@ mod tests {
     fn an_etag_is_only_sent_when_this_run_knows_the_head_it_stands_for() {
         let mut session = Session::default();
         // From a state file written by an earlier run: this run does not know that head yet
-        assert_eq!(session.check("GET", "git/ref/heads/main", "main", None, Some("W/\"old\"")).unwrap(), None);
+        let sent = |session: &Session, etag: &str| {
+            session.check("GET", "git/ref/heads/main", "main", None, Some(etag)).unwrap().etag
+        };
+        assert_eq!(sent(&session, "W/\"old\""), None);
 
         let head = json!({ "object": { "sha": HEAD } });
-        session.learn("GET", "git/ref/heads/main", None, &answer(200, head, Some("W/\"1\"")));
-        assert_eq!(
-            session.check("GET", "git/ref/heads/main", "main", None, Some("W/\"1\"")).unwrap(),
-            Some("W/\"1\"".to_string())
-        );
-        assert_eq!(session.check("GET", "git/ref/heads/main", "main", None, Some("W/\"other\"")).unwrap(), None);
+        call(&mut session, "GET", "git/ref/heads/main", None, answer(200, head, Some("W/\"1\""))).unwrap();
+        assert_eq!(sent(&session, "W/\"1\""), Some("W/\"1\"".to_string()));
+        assert_eq!(sent(&session, "W/\"other\""), None);
     }
 
     #[test]

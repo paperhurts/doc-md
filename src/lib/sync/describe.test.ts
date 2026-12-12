@@ -62,13 +62,27 @@ describe("describeSync", () => {
     });
   });
 
-  it("a connection whose token is gone asks for attention", () => {
+  it("a saved connection that cannot be read asks for attention", () => {
     const summary = describeSync(
-      snapshot({ connected: false, problem: "The token is no longer in the keychain. Connect again." }),
+      snapshot({
+        connected: false,
+        repo: null,
+        problem: "The saved connection in the keychain cannot be read. Disconnect and connect again.",
+      }),
     );
     expect(summary.tone).toBe("error");
     expect(summary.label).toBe("Needs attention");
-    expect(summary.detail).toContain("Connect again");
+    expect(summary.detail).toContain("connect again");
+  });
+
+  it("does not say 'Synced' when a file could not be written here", () => {
+    const summary = describeSync(
+      snapshot({ writeProblems: ["Write error: No space left on device."], lastResult: result({ deferred: ["a.md"] }) }),
+    );
+    expect(summary.label).toBe("1 file could not be updated");
+    expect(summary.tone).toBe("error");
+    expect(summary.detail).toContain("No space left on device");
+    expect(describeSync(snapshot({ writeProblems: ["x.", "y."] })).label).toBe("2 files could not be updated");
   });
 
   it("syncing wins over whatever the last pass said", () => {
@@ -139,7 +153,9 @@ describe("describeSync", () => {
         }),
       }),
     );
-    expect(summary.tone).toBe("ok");
+    // Waiting files show in the headline, which is all the phone's menu has room for
+    expect(summary.label).toBe("Synced 2 min ago, 1 waiting");
+    expect(summary.tone).toBe("warn");
     expect(summary.detail).toBe(
       "1 file is waiting for the next sync. 2 files cannot be synced on this device.",
     );

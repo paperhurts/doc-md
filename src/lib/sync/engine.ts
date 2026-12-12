@@ -26,6 +26,7 @@ import {
   buildCommitMessage,
   commitsFrom,
   createCommit,
+  descendsFrom,
   createTree,
   getBlob,
   getRef,
@@ -113,22 +114,27 @@ async function loadState(host: SyncHost, config: SyncConfig): Promise<SyncState>
   return emptyState(config);
 }
 
-/** Run `work` over `items`, a few at a time. Stops handing out work after the first failure. */
+/**
+ * Run `work` over `items`, a few at a time. After a failure no more work is
+ * handed out, but work already under way is waited for before the failure is
+ * reported: the caller records what was done, and must not do that while
+ * files are still being written.
+ */
 async function pool<T>(items: T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
   let next = 0;
-  let failed = false;
+  const failures: unknown[] = [];
   const runner = async () => {
-    while (!failed && next < items.length) {
+    while (failures.length === 0 && next < items.length) {
       const item = items[next++];
       try {
         await work(item);
       } catch (e) {
-        failed = true;
-        throw e;
+        failures.push(e);
       }
     }
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, runner));
+  if (failures.length > 0) throw failures[0];
 }
 
 // ------------------------------------------------------------ reading a side
@@ -418,6 +424,28 @@ async function runAttempt(
   const ref = await getRef(host, config.branch, state.lastCommitSha ? state.refEtag : null);
   const head = ref.kind === "unchanged" ? state.lastCommitSha : ref.kind === "head" ? ref.sha : null;
   const refEtag = ref.kind === "unchanged" ? state.refEtag : ref.kind === "head" ? ref.etag : null;
+
+  // The base means "both sides had this" only while the repository still
+  // holds the history it came from. Two ways it can stop doing so, and in
+  // neither may "not in the repository" be read as "delete it here":
+  if (state.lastCommitSha && head === null) {
+    // Synced before, and now there is no branch: the repository was deleted,
+    // renamed or emptied, or the token can no longer see it.
+    throw new GitHubError(
+      "auth",
+      404,
+      "The repository, or its branch, is no longer there, or the token can no longer see it. " +
+        "Nothing was changed here. Disconnect and connect again to start over.",
+    );
+  }
+  if (state.lastCommitSha && head && head !== state.lastCommitSha) {
+    if (!(await descendsFrom(host, state.lastCommitSha, head))) {
+      // The branch was rewritten, moved back, or the repository recreated.
+      // Forget the base: this pass runs as a first connect, where a file on
+      // one side only is new and nothing is deleted.
+      state = { ...state, base: {}, lastCommitSha: null, refEtag: null, settled: false };
+    }
+  }
 
   // --- what the vault has
   const local = await readLocal(host, state, config);

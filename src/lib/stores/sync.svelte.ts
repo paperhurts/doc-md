@@ -24,6 +24,7 @@ import type {
   SyncState,
 } from "../sync/types";
 import {
+  bindSyncVault,
   githubApi,
   syncConnect,
   syncDisconnect,
@@ -57,7 +58,7 @@ export const INTERVAL_MS = 5 * 60_000;
 export const FOCUS_GAP_MS = 30_000;
 
 const PREFS_KEY = "doc-md-sync";
-const DISCONNECTED: SyncStatusInfo = { connected: false, repo: null, branch: null, problem: null };
+const DISCONNECTED: SyncStatusInfo = { vaultId: "", connected: false, repo: null, branch: null, problem: null };
 
 /** A conflict copy that is still in the vault. */
 export interface ConflictCopy {
@@ -99,8 +100,12 @@ function asSyncError(e: unknown): Error {
   return isUnreachable(e) ? new NetworkError() : new Error(messageOf(e));
 }
 
-/** The app's `SyncHost`: Rust commands, plus the vault store for changes to notes. */
-function createHost(): SyncHost {
+/**
+ * The app's `SyncHost`: Rust commands, plus the vault store for changes to
+ * notes. `onWriteProblem` hears about a file that could not be changed for a
+ * reason of its own (not "it was edited meanwhile").
+ */
+function createHost(onWriteProblem: (reason: string) => void): SyncHost {
   return {
     api: (method, path, body, etag) =>
       githubApi(method, path, body, etag).catch((e) => {
@@ -122,8 +127,10 @@ function createHost(): SyncHost {
       } catch (e) {
         const error = asSyncError(e);
         if (error instanceof GitHubError || error instanceof NetworkError) throw error;
-        // A file that could not be written (in use, read-only) waits for the next pass
+        // A file that could not be written (disk full, read-only) waits for the
+        // next pass, and the status says so instead of "Synced"
         console.warn("[sync] could not change a file; it will be tried again:", error.message);
+        onWriteProblem(error.message);
         return "skipped";
       }
     },
@@ -158,6 +165,8 @@ class SyncStore {
   connecting = $state(false);
   /** Why the last connect attempt failed. */
   connectError = $state<string | null>(null);
+  /** Why files could not be written during the last pass (one reason per file). */
+  writeProblems = $state<string[]>([]);
   /** Bumped every minute so "Synced 2 min ago" keeps counting. */
   private tick = $state(0);
 
@@ -177,6 +186,7 @@ class SyncStore {
       syncing: this.syncing,
       lastOkAt: this.lastOkAt,
       lastResult: this.lastResult,
+      writeProblems: this.writeProblems,
       now: Date.now(),
     });
   });
@@ -199,7 +209,10 @@ class SyncStore {
     return out.sort((a, b) => b.name.localeCompare(a.name));
   });
 
-  private host = createHost();
+  private host = createHost((reason) => {
+    this.writeProblems = [...this.writeProblems, reason];
+  });
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private started = false;
   /** The work of picking up a newly opened vault's connection. */
   private following: Promise<void> = Promise.resolve();
@@ -244,6 +257,12 @@ class SyncStore {
   /** A vault is open (start-up, or a switch on desktop): load its connection and sync. */
   private async followVault() {
     clearTimeout(this.editTimer);
+    clearTimeout(this.retryTimer);
+    // A pass still running belongs to the vault that was open before. Its
+    // commands are refused from here on (they name that vault); let it end
+    // before anything about the new vault is loaded.
+    while (this.running) await this.running.catch(() => {});
+    this.writeProblems = [];
     this.lastResult = null;
     this.notice = [];
     this.pending = null;
@@ -268,6 +287,8 @@ class SyncStore {
       console.warn("[sync] status unavailable:", messageOf(e));
       this.status = { ...DISCONNECTED };
     }
+    // Every command from here on is meant for this vault and no other
+    bindSyncVault(this.status.vaultId);
   }
 
   private config(): SyncConfig | null {
@@ -377,6 +398,8 @@ class SyncStore {
   /** Stop syncing this vault and remove its token from this device. Notes stay. */
   async disconnect() {
     clearTimeout(this.editTimer);
+    clearTimeout(this.retryTimer);
+    this.writeProblems = [];
     this.pending = null;
     this.notice = [];
     this.lastResult = null;
@@ -449,6 +472,7 @@ class SyncStore {
     const config = this.config();
     if (!config) return;
     const started = Date.now();
+    this.writeProblems = [];
 
     // Everything typed goes to disk first, so the pass compares real files
     await vaultStore.flushAll();
@@ -465,7 +489,12 @@ class SyncStore {
       this.savePrefs({ lastOkAt: this.lastOkAt });
     }
     if (result.status === "auth") this.blocked = true;
-    if (result.status === "rate-limited") this.notBefore = result.retryAt ?? Date.now() + 60_000;
+    if (result.status === "rate-limited") {
+      this.notBefore = result.retryAt ?? Date.now() + 60_000;
+      // Carry on by itself once the pause is over (the phone has no timer of its own)
+      clearTimeout(this.retryTimer);
+      this.retryTimer = setTimeout(() => void this.request(), this.notBefore - Date.now() + 1000);
+    }
 
     if (result.conflicts.length > 0) {
       const known = new Set(this.notice.map((c) => c.copyPath));
@@ -492,6 +521,8 @@ class SyncStore {
   /** Test hook: forget everything, as a fresh window would. */
   resetForTests() {
     clearTimeout(this.editTimer);
+    clearTimeout(this.retryTimer);
+    this.writeProblems = [];
     this.status = { ...DISCONNECTED };
     this.syncing = false;
     this.lastResult = null;

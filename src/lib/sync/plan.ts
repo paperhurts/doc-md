@@ -56,28 +56,43 @@ export function pathProblem(path: RelPath, windowsPaths: boolean): string | null
 }
 
 /**
- * On a file system where `Note.md` and `note.md` are one file, two paths that
- * differ only by case (or by Unicode composition) cannot both exist. Returns
- * the paths to leave out: within each clashing group, the ones this device
- * does not have (or, when it has none of them, all but the first).
+ * On a file system where `Note.md` and `note.md` are one file, two names that
+ * differ only by case (or by Unicode composition) cannot both exist. That
+ * goes for folders too: `Inbox/b.md` cannot be written beside `inbox/a.md`,
+ * it would land *in* `inbox`, under a path the repository does not have.
+ *
+ * Returns the paths to leave out. For each file or folder name spelled more
+ * than one way, the spelling this device has is kept (or, when it has none
+ * of them, the first), and every path that uses another spelling is left out.
  */
 export function caseClashes(paths: Iterable<RelPath>, isLocal: (path: RelPath) => boolean): RelPath[] {
-  const groups = new Map<string, RelPath[]>();
-  for (const path of paths) {
-    const key = path.normalize("NFC").toLowerCase();
-    const group = groups.get(key);
-    if (group) group.push(path);
-    else groups.set(key, [path]);
+  const all = [...paths];
+  // Every file and folder prefix, grouped by the name the file system sees
+  const spellings = new Map<string, Map<string, boolean>>();
+  const prefixes = (path: RelPath): string[] => {
+    const parts = path.split("/");
+    return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
+  };
+  for (const path of all) {
+    const local = isLocal(path);
+    for (const prefix of prefixes(path)) {
+      const key = prefix.normalize("NFC").toLowerCase();
+      const group = spellings.get(key) ?? new Map<string, boolean>();
+      group.set(prefix, (group.get(prefix) ?? false) || local);
+      spellings.set(key, group);
+    }
   }
-  const out: RelPath[] = [];
-  for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    group.sort();
-    const here = group.filter(isLocal);
-    const keep = new Set(here.length ? here : [group[0]]);
-    for (const path of group) if (!keep.has(path)) out.push(path);
+
+  const rejected = new Set<string>();
+  for (const group of spellings.values()) {
+    if (group.size < 2) continue;
+    const sorted = [...group.keys()].sort();
+    const here = sorted.filter((spelling) => group.get(spelling));
+    const keep = new Set(here.length ? here : [sorted[0]]);
+    for (const spelling of sorted) if (!keep.has(spelling)) rejected.add(spelling);
   }
-  return out;
+  if (rejected.size === 0) return [];
+  return all.filter((path) => prefixes(path).some((prefix) => rejected.has(prefix)));
 }
 
 // ------------------------------------------------------------------ the table

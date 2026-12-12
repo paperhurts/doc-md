@@ -412,6 +412,46 @@ describe("when passes run", () => {
     expect(remote().text("Ideas.md")).toBe(`${IDEAS_TEXT}offline edit\n`);
   });
 
+  it("does not say 'Synced' when a pulled note could not be written", async () => {
+    await connected();
+    remote().commitFiles({ "Ideas.md": `${IDEAS_TEXT}\nFrom the Mac.\n` }, "Sync from Mac");
+    vi.spyOn(mockSync, "writeText").mockRejectedValue("Write error: No space left on device");
+
+    await syncStore.request();
+
+    expect(syncStore.summary.label).toBe("1 file could not be updated");
+    expect(syncStore.summary.tone).toBe("error");
+    expect(syncStore.summary.detail).toContain("No space left on device");
+    expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
+
+    // Space again: the next pass writes it and the status is true once more
+    vi.restoreAllMocks();
+    await syncStore.request();
+    expect(syncStore.summary.label).toBe("Synced just now");
+    expect(await onDisk(IDEAS)).toBe(`${IDEAS_TEXT}\nFrom the Mac.\n`);
+  });
+
+  it("carries on by itself once a rate limit is over", async () => {
+    await connected();
+    vi.useFakeTimers();
+    const api = mockSync.api.bind(mockSync);
+    const spy = vi.spyOn(mockSync, "api").mockResolvedValue({
+      status: 429,
+      body: "{}",
+      etag: null,
+      retryAfter: 60,
+    });
+    await syncStore.request();
+    expect(syncStore.summary.label).toBe("Waiting for GitHub");
+
+    spy.mockImplementation(api);
+    await vi.advanceTimersByTimeAsync(62_000);
+    vi.useRealTimers();
+    await syncStore.idle();
+
+    expect(syncStore.summary.label).toBe("Synced just now");
+  });
+
   it("does not sync a vault that is not connected", async () => {
     await vaultStore.editNote(IDEAS, (text) => `${text}local only\n`);
     await syncStore.request();

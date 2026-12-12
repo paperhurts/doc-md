@@ -25,6 +25,12 @@ export interface SyncSnapshot {
   lastOkAt: number | null;
   /** The last finished pass, whatever its outcome. */
   lastResult: PassResult | null;
+  /**
+   * Files the last pass tried to change here and could not (disk full, a
+   * read-only file): the reason for each. Not the same as "waiting": these
+   * will keep failing until something is done about them.
+   */
+  writeProblems?: string[];
   now: number;
 }
 
@@ -62,10 +68,8 @@ export function describeSync(snapshot: SyncSnapshot): SyncSummary {
   const { lastResult } = snapshot;
 
   if (!snapshot.connected) {
-    // A connection that lost its token still names its repo
-    if (snapshot.repo && snapshot.problem) {
-      return { label: "Needs attention", tone: "error", detail: snapshot.problem };
-    }
+    // A saved connection that can no longer be read
+    if (snapshot.problem) return { label: "Needs attention", tone: "error", detail: snapshot.problem };
     return { label: "Not connected", tone: "off" };
   }
 
@@ -102,13 +106,26 @@ export function describeSync(snapshot: SyncSnapshot): SyncSummary {
     }
   }
 
-  const label = snapshot.lastOkAt === null ? "Connected" : `Synced ${ago(snapshot.lastOkAt, snapshot.now)}`;
+  // The pass finished, but some files could not be written here. Saying
+  // "Synced" would be untrue, and it would stay untrue on every later pass.
+  const failed = snapshot.writeProblems ?? [];
+  if (failed.length > 0) {
+    return {
+      label: failed.length === 1 ? "1 file could not be updated" : `${failed.length} files could not be updated`,
+      tone: "error",
+      detail: `${failed[0]} The rest is in step; it will try again.`,
+    };
+  }
+
+  const synced = snapshot.lastOkAt === null ? "Connected" : `Synced ${ago(snapshot.lastOkAt, snapshot.now)}`;
   const waiting = lastResult?.deferred.length ?? 0;
   const left = lastResult?.excluded.length ?? 0;
   const notes: string[] = [];
   if (waiting > 0) notes.push(`${waiting} ${waiting === 1 ? "file is" : "files are"} waiting for the next sync`);
   if (left > 0) notes.push(`${left} ${left === 1 ? "file" : "files"} cannot be synced on this device`);
-  return { label, tone: "ok", detail: notes.length ? `${notes.join(". ")}.` : undefined };
+  // Files still waiting are part of the headline, wherever only the headline is shown
+  const label = waiting > 0 ? `${synced}, ${waiting} waiting` : synced;
+  return { label, tone: waiting > 0 ? "warn" : "ok", detail: notes.length ? `${notes.join(". ")}.` : undefined };
 }
 
 /** One line for the log about a finished pass. File counts only, never names or text. */

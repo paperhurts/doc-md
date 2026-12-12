@@ -128,7 +128,26 @@ export async function getTree(host: SyncHost, commitOrTree: string): Promise<Tre
   const res = await host.api("GET", `git/trees/${commitOrTree}?recursive=1`);
   if (res.status !== 200) throw toError(res, "list the repository");
   const body = parse<{ sha: string; tree?: TreeEntry[]; truncated?: boolean }>(res, "list the repository");
-  return { sha: body.sha, entries: body.tree ?? [], truncated: body.truncated === true };
+  // An answer without a listing is a broken answer. Reading it as "no files"
+  // would make every local file look deleted in the repository.
+  if (typeof body.sha !== "string" || !Array.isArray(body.tree)) {
+    throw new GitHubError("http", 200, "GitHub sent a listing of the repository that sync cannot read");
+  }
+  return { sha: body.sha, entries: body.tree, truncated: body.truncated === true };
+}
+
+/**
+ * True when `head` is `ancestor` or was built on top of it: the branch only
+ * moved forward since `ancestor`. False when the history was rewritten (a
+ * force push), the branch was moved back, or `ancestor` is no longer in the
+ * repository at all (it was deleted and created again).
+ */
+export async function descendsFrom(host: SyncHost, ancestor: string, head: string): Promise<boolean> {
+  const res = await host.api("GET", `compare/${ancestor}...${head}?per_page=1`);
+  if (res.status === 404) return false;
+  if (res.status !== 200) throw toError(res, "read the history");
+  const status = parse<{ status?: string }>(res, "read the history").status;
+  return status === "ahead" || status === "identical";
 }
 
 /** One change to a tree: a blob by SHA, new text written by GitHub, or a delete (`sha: null`). */

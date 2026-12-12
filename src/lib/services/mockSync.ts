@@ -83,8 +83,9 @@ export const mockSync = {
   },
 
   async status(): Promise<SyncStatusInfo> {
-    if (!connection) return { connected: false, repo: null, branch: null, problem: null };
+    if (!connection) return { vaultId: "mock", connected: false, repo: null, branch: null, problem: null };
     return {
+      vaultId: "mock",
       connected: hasToken,
       repo: connection.repo,
       branch: connection.branch,

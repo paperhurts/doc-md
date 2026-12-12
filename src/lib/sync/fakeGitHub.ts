@@ -132,6 +132,19 @@ export class FakeGitHub {
     return commit;
   }
 
+  /**
+   * Replace the branch with a brand-new history holding only `files`: what a
+   * force push, or deleting and recreating the repository, looks like to a
+   * device that synced before.
+   */
+  rewriteHistory(files: Record<RelPath, string>, message = "Start over", branch = this.defaultBranch): string {
+    const tree: Files = new Map();
+    for (const [path, text] of Object.entries(files)) tree.set(path, this.storeBlob(utf8(text)));
+    const commit = this.storeCommit({ tree: this.storeTree(tree), parents: [], message, date: this.clock() });
+    this.refs.set(branch, commit);
+    return commit;
+  }
+
   // ------------------------------------------------------------ object store
 
   private storeBlob(bytes: Uint8Array): Sha {
@@ -275,6 +288,20 @@ export class FakeGitHub {
         200,
         all.slice((page - 1) * perPage, page * perPage).map((sha) => this.describe(sha)),
       );
+    }
+
+    if (method === "GET" && (m = /^compare\/([0-9a-f]{40})\.\.\.([0-9a-f]{40})$/.exec(route))) {
+      const [, base, head] = m;
+      if (!this.commits.has(base) || !this.commits.has(head)) return fail(404, "Not Found");
+      const status =
+        base === head
+          ? "identical"
+          : this.isAncestor(base, head)
+            ? "ahead"
+            : this.isAncestor(head, base)
+              ? "behind"
+              : "diverged";
+      return json(200, { status, commits: [] });
     }
 
     if (method === "PUT" && (m = /^contents\/(.+)$/.exec(route))) {

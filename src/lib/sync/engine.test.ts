@@ -605,6 +605,30 @@ describe("a pass that is cut short", () => {
     expect(github.text("phone.md")).toBe("from the phone\n");
   });
 
+  it("pulls already under way when one fails are finished and remembered", async () => {
+    const { github, phone, mac } = await inStep({ "a.md": "alpha\n" });
+    for (const name of ["p1.md", "p2.md", "p3.md", "p4.md"]) mac.write(name, `${name}\n`);
+    ok(await sync(mac, "Mac"));
+    // The connection drops on one of the four downloads
+    const lost = gitBlobSha("p2.md\n");
+    github.intercept = (method, path) => {
+      if (method === "GET" && path === `git/blobs/${lost}`) throw new Error("network down");
+    };
+
+    const first = await sync(phone);
+
+    expect(first.status).toBe("offline");
+    // The other three were written, reported, and are in the remembered state
+    expect(phone.paths()).toEqual(["a.md", "p1.md", "p3.md", "p4.md"]);
+    expect(first.written.sort()).toEqual(["p1.md", "p3.md", "p4.md"]);
+    expect(Object.keys(phone.state!.base).sort()).toEqual(["a.md", "p1.md", "p3.md", "p4.md"]);
+
+    github.intercept = null;
+    phone.applied = [];
+    ok(await sync(phone));
+    expect(phone.applied.map((c) => c.path)).toEqual(["p2.md"]);
+  });
+
   it("a merge written locally but not yet pushed is pushed as it is, not merged again", async () => {
     const { github, phone, mac } = await inStep({ "inbox/Groceries.md": GROCERIES });
     mac.write("inbox/Groceries.md", GROCERIES.replace("Notes go here.", "Bring a bag."));
@@ -993,6 +1017,101 @@ describe("edit times travel with the sync", () => {
     github.requests = [];
     ok(await sync(phone));
     expect(github.count("GET", "commits")).toBe(1);
+  });
+});
+
+describe("a repository that is not what it was", () => {
+  // The base says "both sides had this". If the repository no longer holds
+  // the history that base came from, it says nothing, and must never turn
+  // "not in the repository" into "delete it here".
+
+  it("a branch that answers 'not found' is an error, and nothing is deleted here", async () => {
+    const { github, phone } = await inStep({ "a.md": "alpha\n", "b.md": "beta\n" });
+    // The repository was deleted or renamed, or the token lost its access
+    github.intercept = () => ({ status: 404, body: '{"message":"Not Found"}' });
+
+    const result = await sync(phone);
+
+    expect(result.status).toBe("auth");
+    expect(result.message).toMatch(/no longer/);
+    expect(phone.paths()).toEqual(["a.md", "b.md"]);
+    expect(phone.applied).toEqual([]);
+  });
+
+  it("a repository that was emptied is an error, and nothing is deleted here", async () => {
+    const { phone } = await inStep({ "a.md": "alpha\n", "b.md": "beta\n" });
+    // Deleted and created again under the same name: no commits at all
+    (phone as unknown as { github: FakeGitHub }).github = new FakeGitHub();
+
+    const result = await sync(phone);
+
+    expect(result.status).toBe("auth");
+    expect(phone.paths()).toEqual(["a.md", "b.md"]);
+    expect(phone.applied).toEqual([]);
+  });
+
+  it("a rewritten history is treated as a first connect: files come back, none are deleted", async () => {
+    const { github, phone } = await inStep({ "a.md": "alpha\n", "b.md": "beta\n" });
+    // Force-pushed, or recreated with other content
+    github.rewriteHistory({ "x.md": "from the new history\n", "b.md": "another beta\n" });
+
+    const result = ok(await sync(phone));
+
+    expect(result.removed).toEqual([]);
+    expect(phone.text("a.md")).toBe("alpha\n");
+    expect(phone.text("x.md")).toBe("from the new history\n");
+    // Same name, different content, no common ancestor: both kept
+    expect(phone.text("b.md")).toBe("beta\n");
+    expect(result.conflicts).toHaveLength(1);
+    expect(phone.text(result.conflicts[0].copyPath)).toBe("another beta\n");
+    // ...and the repository has everything again
+    expect(github.text("a.md")).toBe("alpha\n");
+    expect(github.text("x.md")).toBe("from the new history\n");
+  });
+
+  it("a branch moved back to an older commit deletes nothing here", async () => {
+    const { github, phone, mac } = await inStep({ "a.md": "alpha\n" });
+    const old = github.head() as string;
+    mac.write("later.md", "written after\n");
+    ok(await sync(mac, "Mac"));
+    ok(await sync(phone));
+    expect(phone.text("later.md")).toBe("written after\n");
+    // Someone resets the branch to the earlier commit
+    github.handle("PATCH", "git/refs/heads/main", { sha: old, force: true });
+
+    const result = ok(await sync(phone));
+
+    expect(result.removed).toEqual([]);
+    expect(phone.text("later.md")).toBe("written after\n");
+    expect(github.text("later.md")).toBe("written after\n");
+  });
+
+  it("an ordinary new commit is checked with one extra request and syncs as usual", async () => {
+    const { github, phone, mac } = await inStep({ "a.md": "alpha\n" });
+    mac.remove("a.md");
+    mac.write("b.md", "beta\n");
+    ok(await sync(mac, "Mac"));
+    github.requests = [];
+
+    const result = ok(await sync(phone));
+
+    // A real delete on another device still arrives
+    expect(result.removed).toEqual(["a.md"]);
+    expect(phone.paths()).toEqual(["b.md"]);
+    expect(github.count("GET", "compare/")).toBe(1);
+  });
+
+  it("a listing without a tree is an error, not an empty repository", async () => {
+    const { github, phone } = await inStep({ "a.md": "alpha\n" });
+    github.commitFiles({ "b.md": "beta\n" });
+    github.intercept = (method, path) => {
+      if (method === "GET" && path.startsWith("git/trees/")) return { status: 200, body: '{"sha":"x"}' };
+    };
+
+    const result = await sync(phone);
+
+    expect(result.status).toBe("error");
+    expect(phone.paths()).toEqual(["a.md"]);
   });
 });
 

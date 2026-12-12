@@ -213,6 +213,18 @@ describe("which paths take part", () => {
     expect(caseClashes(["a.md", "b.md"], () => true)).toEqual([]);
   });
 
+  it("a folder spelled two ways keeps the spelling this device has", () => {
+    // `Inbox/b.md` cannot be written beside `inbox/`: it would land inside it
+    const paths = ["inbox/a.md", "Inbox/b.md", "Inbox/deep/c.md", "other/d.md"];
+    expect(caseClashes(paths, (p) => p === "inbox/a.md").sort()).toEqual(["Inbox/b.md", "Inbox/deep/c.md"]);
+    // Nothing here yet: the first spelling is kept
+    expect(caseClashes(paths, () => false)).toEqual(["inbox/a.md"]);
+    // A folder deeper down
+    expect(caseClashes(["a/Notes/x.md", "a/notes/y.md"], (p) => p.endsWith("y.md"))).toEqual(["a/Notes/x.md"]);
+    // The same spelling everywhere is no clash
+    expect(caseClashes(["inbox/a.md", "inbox/b.md", "Inbox.md"], () => true)).toEqual([]);
+  });
+
   it("treats composed and decomposed accents as the same name", () => {
     const composed = "café.md";
     const decomposed = "café.md";

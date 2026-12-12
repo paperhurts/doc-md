@@ -13,12 +13,26 @@ import { mockSync } from "./mockSync";
 
 /** What the app may know about a vault's connection. Never the token. */
 export interface SyncStatusInfo {
+  /** Names the open vault; see `bindSyncVault`. */
+  vaultId: string;
   connected: boolean;
   /** `owner/name`, when a connection exists. */
   repo: string | null;
   branch: string | null;
-  /** Why an existing connection cannot be used (token missing or unreadable). */
+  /** Why a saved connection cannot be used (its keychain entry is unreadable). */
   problem: string | null;
+}
+
+/**
+ * The vault the commands below are meant for (its id comes from
+ * `syncStatus`). The backend refuses a command when another vault is open by
+ * then, so a pass that started on one vault can never read, write or push
+ * another one after a vault switch.
+ */
+let vault = "";
+
+export function bindSyncVault(vaultId: string): void {
+  vault = vaultId;
 }
 
 export interface ConnectInfo {
@@ -52,7 +66,8 @@ export type DownloadResult =
  */
 function wholeMs(modified: number | undefined): number | null {
   if (modified === undefined || !Number.isFinite(modified) || modified <= 0) return null;
-  return Math.min(Math.trunc(modified), 8.64e15);
+  // Year 9999 at most: later than any real edit, early enough for every platform's clock
+  return Math.min(Math.trunc(modified), 253_402_300_799_000);
 }
 
 export async function syncStatus(): Promise<SyncStatusInfo> {
@@ -66,12 +81,12 @@ export async function syncStatus(): Promise<SyncStatusInfo> {
  */
 export async function syncConnect(repo: string, token: string): Promise<ConnectInfo> {
   if (!isTauri()) return mockSync.connect(repo, token);
-  return await invoke("sync_connect", { repo, token });
+  return await invoke("sync_connect", { vault, repo, token });
 }
 
 export async function syncDisconnect(): Promise<void> {
   if (!isTauri()) return mockSync.disconnect();
-  return await invoke("sync_disconnect");
+  return await invoke("sync_disconnect", { vault });
 }
 
 /** One GitHub call inside the connected repository; `path` is relative to it. */
@@ -82,23 +97,23 @@ export async function githubApi(
   etag?: string | null,
 ): Promise<ApiResponse> {
   if (!isTauri()) return mockSync.api(method, path, body, etag);
-  return await invoke("github_api", { method, path, body: body ?? null, etag: etag ?? null });
+  return await invoke("github_api", { vault, method, path, body: body ?? null, etag: etag ?? null });
 }
 
 export async function syncScan(): Promise<ScanEntry[]> {
   if (!isTauri()) return mockSync.scan();
-  return await invoke("sync_scan");
+  return await invoke("sync_scan", { vault });
 }
 
 /** Blob SHA per path; a missing path is gone, `null` is a file that could not be read. */
 export async function syncHash(paths: string[]): Promise<Record<string, string | null>> {
   if (!isTauri()) return mockSync.hash(paths);
-  return await invoke("sync_hash", { paths });
+  return await invoke("sync_hash", { vault, paths });
 }
 
 export async function syncReadText(path: string): Promise<string | null> {
   if (!isTauri()) return mockSync.readText(path);
-  return await invoke("sync_read_text", { path });
+  return await invoke("sync_read_text", { vault, path });
 }
 
 /**
@@ -112,18 +127,18 @@ export async function syncWriteText(
   expect: string | null,
 ): Promise<boolean> {
   if (!isTauri()) return mockSync.writeText(path, text, modified, expect);
-  return await invoke("sync_write_text", { path, text, modified: wholeMs(modified), expect });
+  return await invoke("sync_write_text", { vault, path, text, modified: wholeMs(modified), expect });
 }
 
 /** Delete a vault file if it is still the version with blob SHA `expect`. False when it was not. */
 export async function syncDelete(path: string, expect: string): Promise<boolean> {
   if (!isTauri()) return mockSync.remove(path, expect);
-  return await invoke("sync_delete", { path, expect });
+  return await invoke("sync_delete", { vault, path, expect });
 }
 
 export async function syncUploadBlob(path: string): Promise<UploadResult> {
   if (!isTauri()) return mockSync.uploadBlob(path);
-  return await invoke("sync_upload_blob", { path });
+  return await invoke("sync_upload_blob", { vault, path });
 }
 
 export async function syncDownloadBlob(
@@ -133,15 +148,15 @@ export async function syncDownloadBlob(
   expect: string | null,
 ): Promise<DownloadResult> {
   if (!isTauri()) return mockSync.downloadBlob(sha, path, modified, expect);
-  return await invoke("sync_download_blob", { sha, path, modified: wholeMs(modified), expect });
+  return await invoke("sync_download_blob", { vault, sha, path, modified: wholeMs(modified), expect });
 }
 
 export async function syncLoadState(): Promise<string | null> {
   if (!isTauri()) return mockSync.loadState();
-  return await invoke("sync_load_state");
+  return await invoke("sync_load_state", { vault });
 }
 
 export async function syncSaveState(state: string): Promise<void> {
   if (!isTauri()) return mockSync.saveState(state);
-  return await invoke("sync_save_state", { state });
+  return await invoke("sync_save_state", { vault, state });
 }
