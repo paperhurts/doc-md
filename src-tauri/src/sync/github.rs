@@ -288,7 +288,7 @@ struct Recent(VecDeque<String>);
 
 impl Recent {
     /// Far more than one sync pass produces; old entries fall out.
-    const KEEP: usize = 256;
+    const KEEP: usize = 64;
 
     fn insert(&mut self, sha: &str) {
         if !is_sha(sha) || self.contains(sha) {
@@ -314,37 +314,56 @@ struct ShaOnly {
 /// the app, and so what the webview may build on.
 ///
 /// `check_api_call` decides whether a request has the shape of something sync
-/// does. This decides whether it follows from the repository's real state:
+/// does. This decides whether it follows from the repository's state *now*:
 ///
-/// - a listing is of the branch head (as GitHub reported it) or of a tree
-///   made here;
-/// - a new tree is based on the head's tree or on a tree made here, so
+/// - a listing is of the current branch head or of a tree made on it here;
+/// - a new tree is based on the head's tree or on a tree made on it here, so
 ///   whatever the repository holds outside sync's paths is carried along
 ///   untouched;
-/// - a commit holds a tree made here and sits on a known head;
+/// - a commit holds a tree made here and sits on the current head;
 /// - the branch moves only to a commit made here.
+///
+/// Only the current head counts. The moment GitHub reports a different one,
+/// everything built on the old head is forgotten, so nothing can be based on
+/// a state the repository has moved on from.
 ///
 /// Kept in memory only: a new run starts empty and learns the head from its
 /// first read of the branch.
 #[derive(Default)]
 pub struct Session {
-    /// Commits GitHub reported as the head of the connected branch.
-    heads: Recent,
-    /// Trees of those heads, as listed.
-    head_trees: Recent,
-    /// Trees created through checked requests.
+    /// The head of the connected branch, as GitHub last reported it.
+    head: Option<String>,
+    /// That head's tree, once it has been listed.
+    head_tree: Option<String>,
+    /// Trees created on the current head through checked requests.
     made_trees: Recent,
-    /// Commits created on those trees.
+    /// Commits created on the current head from those trees.
     made_commits: Recent,
-    /// The ETag of the last branch read, and the head it stands for.
-    ref_etag: Option<(String, String)>,
+    /// The ETag GitHub gave with the current head.
+    ref_etag: Option<String>,
 }
 
 impl Session {
+    fn is_head(&self, sha: &str) -> bool {
+        self.head.as_deref() == Some(sha)
+    }
+
+    /// GitHub reported `head` as the branch head. A different head than
+    /// before invalidates everything derived from the old one.
+    fn set_head(&mut self, head: &str, etag: Option<String>) {
+        if !is_sha(head) {
+            return;
+        }
+        if !self.is_head(head) {
+            *self = Session { head: Some(head.to_string()), ..Session::default() };
+        }
+        self.ref_etag = etag;
+    }
+
     /// Check a call against both the shapes sync uses and this run's
     /// knowledge of the repository. Returns the ETag to send, if any: one
-    /// from the webview is used only when it is the one GitHub last gave us
-    /// here, so that "unchanged" always refers to a head this run knows.
+    /// from the webview is used only when it is the one GitHub gave with the
+    /// current head, so that "unchanged" always refers to a head this run knows.
     pub fn check(
         &self,
         method: &str,
@@ -359,22 +378,21 @@ impl Session {
 
         match method {
             "GET" if path.starts_with("git/ref/") => {
-                let known = self.ref_etag.as_ref().map(|(tag, _)| tag.as_str());
-                return Ok(etag.filter(|tag| Some(*tag) == known).map(str::to_string));
+                return Ok(etag.filter(|tag| Some(*tag) == self.ref_etag.as_deref()).map(str::to_string));
             }
             "GET" => {
                 if let Some(sha) = path.strip_prefix("git/trees/").and_then(|r| r.strip_suffix("?recursive=1")) {
-                    if !self.heads.contains(sha) && !self.made_trees.contains(sha) {
+                    if !self.is_head(sha) && !self.made_trees.contains(sha) {
                         return out_of_step("listing something other than the branch head");
                     }
                 } else if let Some(query) = path.strip_prefix("commits?sha=") {
-                    if !self.heads.contains(&query[..40.min(query.len())]) {
+                    if !self.is_head(&query[..40.min(query.len())]) {
                         return out_of_step("reading history from somewhere other than the branch head");
                     }
                 }
             }
             "POST" if path == "git/trees" => match field("base_tree") {
-                Some(base) if self.head_trees.contains(base) || self.made_trees.contains(base) => {}
+                Some(base) if self.head_tree.as_deref() == Some(base) || self.made_trees.contains(base) => {}
                 _ => return out_of_step("a tree that is not built on the branch head's"),
             },
             "POST" if path == "git/commits" => {
@@ -383,7 +401,7 @@ impl Session {
                     .and_then(|b| b.get("parents"))
                     .and_then(|p| p.get(0))
                     .and_then(Value::as_str)
-                    .is_some_and(|parent| self.heads.contains(parent));
+                    .is_some_and(|parent| self.is_head(parent));
                 if !tree_ok || !parent_ok {
                     return out_of_step("a commit that is not a checked tree on the branch head");
                 }
@@ -401,23 +419,22 @@ impl Session {
     /// Remember what a checked call's answer says about the repository.
     pub fn learn(&mut self, method: &str, path: &str, body: Option<&Value>, response: &ApiResponse) {
         let answered_sha = || serde_json::from_str::<ShaOnly>(&response.body).ok().map(|s| s.sha);
+        let nested_sha = |outer: &str| {
+            serde_json::from_str::<Value>(&response.body)
+                .ok()
+                .and_then(|v| v.get(outer)?.get("sha")?.as_str().map(str::to_string))
+        };
         match (method, response.status) {
             ("GET", 200) if path.starts_with("git/ref/") => {
-                let head = serde_json::from_str::<Value>(&response.body)
-                    .ok()
-                    .and_then(|v| v.get("object")?.get("sha")?.as_str().map(str::to_string));
-                if let Some(head) = head.filter(|h| is_sha(h)) {
-                    self.heads.insert(&head);
-                    self.ref_etag = response.etag.clone().map(|tag| (tag, head));
+                if let Some(head) = nested_sha("object") {
+                    self.set_head(&head, response.etag.clone());
                 }
             }
             ("GET", 200) => {
                 // A listing of the head tells us the head's tree
                 let listed = path.strip_prefix("git/trees/").and_then(|r| r.strip_suffix("?recursive=1"));
-                if listed.is_some_and(|sha| self.heads.contains(sha)) {
-                    if let Some(tree) = answered_sha() {
-                        self.head_trees.insert(&tree);
-                    }
+                if listed.is_some_and(|sha| self.is_head(sha)) {
+                    self.head_tree = answered_sha().filter(|tree| is_sha(tree));
                 }
             }
             ("POST", 201) if path == "git/trees" => {
@@ -430,19 +447,16 @@ impl Session {
                     self.made_commits.insert(&commit);
                 }
             }
+            // The branch moved to our commit: that is the head now
             ("PATCH", 200) => {
                 if let Some(head) = body.and_then(|b| b.get("sha")).and_then(Value::as_str) {
-                    self.heads.insert(head);
-                    self.ref_etag = None;
+                    self.set_head(head, None);
                 }
             }
             // The set-up commit: its answer names the commit it made
             ("PUT", 201) => {
-                let head = serde_json::from_str::<Value>(&response.body)
-                    .ok()
-                    .and_then(|v| v.get("commit")?.get("sha")?.as_str().map(str::to_string));
-                if let Some(head) = head {
-                    self.heads.insert(&head);
+                if let Some(head) = nested_sha("commit") {
+                    self.set_head(&head, None);
                 }
             }
             _ => {}
@@ -859,12 +873,49 @@ mod tests {
         let moved = json!({ "sha": NEW_COMMIT, "force": false });
         call(&mut session, "PATCH", "git/refs/heads/main", Some(moved), answer(200, json!({}), None)).unwrap();
 
-        // The new commit is the head now: the next pass can build on it
+        // The new commit is the head now: the next pass lists it and builds on its tree
         let listing = json!({ "sha": NEW_TREE });
         call(&mut session, "GET", &format!("git/trees/{NEW_COMMIT}?recursive=1"), None, answer(200, listing, None))
             .unwrap();
-        let next = json!({ "message": "Sync from iPhone", "tree": NEW_TREE, "parents": [NEW_COMMIT] });
-        assert!(session.check("POST", "git/commits", "main", Some(&next), None).is_ok());
+        assert!(session.check("POST", "git/trees", "main", Some(&new_tree_on(NEW_TREE)), None).is_ok());
+    }
+
+    #[test]
+    fn once_the_branch_moves_nothing_can_be_built_on_the_old_head() {
+        let mut session = session_at_head();
+        call(&mut session, "POST", "git/trees", Some(new_tree_on(HEAD_TREE)), answer(201, json!({ "sha": NEW_TREE }), None))
+            .unwrap();
+        let commit = json!({ "message": "m", "tree": NEW_TREE, "parents": [HEAD] });
+        call(&mut session, "POST", "git/commits", Some(commit.clone()), answer(201, json!({ "sha": NEW_COMMIT }), None))
+            .unwrap();
+
+        // Another device pushed: GitHub reports a different head
+        let moved = json!({ "object": { "sha": OLD_COMMIT } });
+        call(&mut session, "GET", "git/ref/heads/main", None, answer(200, moved, Some("W/\"2\""))).unwrap();
+
+        let check = |method: &str, path: &str, body: Value| session.check(method, path, "main", Some(&body), None);
+        // The old head's tree, the tree made on it, the commit made from it: all stale
+        assert!(check("POST", "git/trees", new_tree_on(HEAD_TREE)).is_err());
+        assert!(check("POST", "git/trees", new_tree_on(NEW_TREE)).is_err());
+        assert!(check("POST", "git/commits", commit).is_err());
+        assert!(check("POST", "git/commits", json!({ "message": "m", "tree": NEW_TREE, "parents": [OLD_COMMIT] })).is_err());
+        assert!(check("PATCH", "git/refs/heads/main", json!({ "sha": NEW_COMMIT, "force": false })).is_err());
+        assert!(session.check("GET", &format!("git/trees/{HEAD}?recursive=1"), "main", None, None).is_err());
+        assert!(session.check("GET", &format!("git/trees/{NEW_TREE}?recursive=1"), "main", None, None).is_err());
+        // The new head is what can be listed now
+        assert!(session.check("GET", &format!("git/trees/{OLD_COMMIT}?recursive=1"), "main", None, None).is_ok());
+    }
+
+    #[test]
+    fn reading_the_same_head_again_keeps_the_pass_going() {
+        let mut session = session_at_head();
+        call(&mut session, "POST", "git/trees", Some(new_tree_on(HEAD_TREE)), answer(201, json!({ "sha": NEW_TREE }), None))
+            .unwrap();
+        // The branch is read again and has not moved
+        let same = json!({ "object": { "sha": HEAD } });
+        call(&mut session, "GET", "git/ref/heads/main", None, answer(200, same, Some("W/\"1\""))).unwrap();
+        let commit = json!({ "message": "m", "tree": NEW_TREE, "parents": [HEAD] });
+        assert!(session.check("POST", "git/commits", "main", Some(&commit), None).is_ok());
     }
 
     #[test]
