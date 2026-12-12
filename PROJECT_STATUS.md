@@ -1,12 +1,12 @@
 # Project Status
 
-**Last updated**: 2026-12-10 (M2 phone shell built and checked in the iOS simulator; waiting on Sid's iPhone test)
+**Last updated**: 2026-12-11 (M2 phone shell built, checked in the iOS simulator, and brought up to date with `main`; waiting on Sid's iPhone test)
 **Release**: v0.3.0 **PUBLISHED** 2026-08-12 (7 artifacts, all platforms, unsigned — #43 on hold). Took 3 tag attempts; release CI hardened: ubuntu-24.04 runner (libspa needs newer pipewire than 22.04; Linux artifacts need glibc ≥ 2.39), macOS 10.15 deployment target (whisper std::filesystem), Apple signing env gated on non-empty credentials (empty GitHub secret = empty env var = tauri-cli tries to sign). Windows attempt-1 failure was only a transient WiX download.
 
 ## Current State
 - **Ports (#80, 2026-09-27):** HMR websocket moved off Tauri's default 1421 to **5422**; `vite preview` pinned to **4420** (strictPort). With dev on 5420, doc-md stays in its 5420 block of the machine port registry (`%APPDATA%\server-start\config.toml`).
 
-**Now: Phase 13 (mobile, #71). M2 (#73) and #84 are BUILT on `issue-73-mobile-shell`, NOT pushed.** The Keep-style phone shell works in browser mock mode and in the iOS 27.2 simulator, where the keyboard go/no-go passed (screenshots in `.verify/`). One check is left before the push: Sid's test on the iPhone (`tasks/user.md`). Then PR, then **M3 sync (#21)**. Phone autocorrect is off by default because it broke Return in checklists (#98). **#91** (desktop: Undo after a tab switch overwrites the note) was found in review and should be fixed first, on its own branch. **#88** (Windows re-test after Tauri 2.13) is still open and now also covers this branch's desktop changes. M1 (#72) is done: doc-md runs on Sid's iPhone from TestFlight (build `0.3.0.5`). See "Recent Work (2026-12-09, M2 phone shell)".
+**Now: Phase 13 (mobile, #71). M2 (#73) and #84 are BUILT on `issue-73-mobile-shell`, NOT pushed.** The Keep-style phone shell works in browser mock mode and in the iOS 27.2 simulator, where the keyboard go/no-go passed (screenshots in `.verify/`). One check is left before the push: Sid's test on the iPhone (`tasks/user.md`). Then PR, then **M3 sync (#21)**. Phone autocorrect is off by default because it broke Return in checklists (#98). **#91** (desktop: Undo after a tab switch overwrites the note), found in the M2 review, is fixed and merged (PR #99), as are #96, #97 and #106, which turned up while testing it. `main` with those fixes was merged into this branch on 2026-12-11. **#88** (Windows re-test after Tauri 2.13) is still open and now also covers this branch's desktop changes. M1 (#72) is done: doc-md runs on Sid's iPhone from TestFlight (build `0.3.0.5`). See "Recent Work (2026-12-09, M2 phone shell)".
 
 Phases 1-9 complete; Phase 10 (Plugin System) not started. v0.2.0 shipped the July 2026 wave (user-tested 2026-07-18):
 - Preview-edit view mode (#36) — CM6 live preview, 3 view modes, Ctrl+Shift+E
@@ -230,6 +230,7 @@ The Mac session resumed; Xcode 27.2 is installed. **doc-md now runs on Sid's iPh
   - Real MD app icon: `tauri ios init` doesn't copy `icons/ios`. Icons regenerated with `--ios-color '#12203c'` and flattened to RGB by `scripts/flatten-ios-icons.py`, since Apple rejects alpha (ITMS-90717).
 - **TestFlight `0.3.0.5`** (no warnings) installed on Sid's iPhone: MD icon, and notes survived the updates. **M1 (#72) closed.**
 - **Filed:** #84 (reopen open notes after reload), #86 (Xcode 27, done), #88 (Windows re-test).
+- **Repo settings (Sid's OK):** "Allow auto-merge" turned on, and `ios-check` added next to `build` as a required check on `main`. Merge-after-CI now goes through GitHub auto-merge rather than Claude polling CI, which the desktop app's built-in instructions rule out. See RELEASING.md step 4.
 - **Lessons added:**
   - run every handed-off command first
   - check ports by `lsof` output, not exit status
@@ -270,15 +271,87 @@ Plan approved by Sid: `~/.claude/plans/jolly-churning-bentley-of-af44620e-d5c3-4
 
 **Found in review:** #91, a data-loss bug on desktop that predates this branch: Undo right after switching tabs puts the previous tab's text into the current note and auto-save writes it. Confirmed in mock mode. Not fixed here (separate branch).
 
-**Filed:** #91 (bug; being fixed in a separate session on its own branch), #92 wikilink taps + backlinks on the phone, #93 atomic note writes, #94 one frontmatter detector, #98 autocorrect breaks Return in lists. Notes left on #21 and #74 (sorting needs a stored "updated" time once sync or import rewrites files) and #75 (photo buttons).
+**Filed:** #91 (bug; fixed since in its own session and merged as PR #99, see the next section), #92 wikilink taps + backlinks on the phone, #93 atomic note writes, #94 one frontmatter detector, #98 autocorrect breaks Return in lists. Notes left on #21 and #74 (sorting needs a stored "updated" time once sync or import rewrites files) and #75 (photo buttons).
+
+## Recent Work (2026-12-09, #91 undo across tabs)
+Branch `issue-91-undo-across-tabs`, merged to `main` as PR #99; #91 closed. Sid's handoff test passed on 2026-12-10, in the desktop app on the Mac.
+
+**The bug** (in v0.3.0 and earlier, desktop): open note A, open note B, press Ctrl+Z in B. B showed A's text and auto-save wrote it to B's file. `EditorPane` reused one CodeMirror view for every tab, so a tab switch was an ordinary change in the undo history.
+
+**Fix:**
+- `EditorPane.svelte`: one `<Editor>` per open file (`{#key file}`, keyed on the open-file object, so a rename does not remount it). On a remount it hands keyboard focus to the new editor if the old one had it, and clears the floating toolbar's selection.
+- `Editor.svelte`: external content (watcher refresh, transcript append) is dispatched with `addToHistory(false)`. Undo can't revert it, so it can't save out-of-date text over the file.
+- Why and how: `docs/TECHNICAL_CONTEXT.md` → "Editor, tabs and undo".
+
+**Behaviour changes to know about:**
+- A tab's undo history starts fresh each time you switch to it. (Before, undo across a switch was the bug.) Keeping history, cursor and scroll per tab is #95.
+- Transcript lines and changes made by other programs can no longer be undone from the editor.
+
+**Verified:**
+- 11 new tests (9 in `EditorPane.svelte.test.ts`, 2 in `Editor.svelte.test.ts`). Six of them fail on `main`, all pass on the branch.
+- `npm test` (160 tests, 18 files) and `npm run build`. After `main` (PR #105, the #96 fix) was merged into the branch on 2026-12-10: 177 tests, 19 files, build passes. After `main` (PR #107, the #97 fix) was merged in on 2026-12-11: 193 tests, 20 files, build passes. After PR #108 (#106, palette keys) the same day: 201 tests, 21 files, build passes.
+- By hand in browser mock mode (Chromium): the three repro steps; typing in one tab, switching away and back; Ctrl+D from the editor keeps typing in the daily note; the formatting toolbar on a remounted editor; MD / Split / Preview with unsaved edits; a kanban note's source view. No console errors.
+- The desktop dev app builds and starts from the fix's worktree on port 5425 (`npx tauri dev --config …` with `devUrl` and `beforeDevCommand` moved to 5425; see the lesson "Port 5420 may be serving another branch").
+
+**Desktop app (WebKit, real file watcher):** not tried by me; Sid ran the handoff steps on 2026-12-10 and they passed. The steps are in `tasks/user.md` as of commit `04ca224`.
+
+**When `issue-73-mobile-shell` meets `main`:** a trial merge of the two branches (2026-12-09) auto-merges every code file (`Editor.svelte`, `EditorPane.svelte`) plus README and TECHNICAL_CONTEXT. The conflicts are in docs both branches edit in the same place: `CHANGELOG.md` (both add `## Unreleased` at the top: keep one heading and both sets of entries), `PROJECT_STATUS.md`, `tasks/user.md`, `tasks/todo.md`. That branch's `PROJECT_STATUS.md` still says #91 is unfixed; update it when the two meet.
+
+**Found on the way and filed:**
+- #96: the daily note used the UTC date, so in the evening Ctrl+D opened tomorrow's note. Fixed since and merged as PR #105 (next section).
+- #97: on a Mac, Ctrl+D in the editor deleted a character before opening the daily note (Cmd+D was fine). Fixed since and merged as PR #107 (see the #97 section below).
+- Already fixed on `issue-73-mobile-shell`, still present on `main`: typing in tab B within the auto-save delay cancels tab A's pending save (one shared timer in `EditorPane`).
+
+## Recent Work (2026-12-10, #96 daily note uses the local date)
+Branch `issue-96-daily-note-local-date`, merged to `main` as PR #105; #96 closed. Sid ran the handoff checks on the morning of 2026-12-10 and they passed. At that hour the browser step cannot tell the old code from the new (the two only differ from 7 pm to midnight Eastern); the automated step can, because it sets the clock itself.
+
+**The bug** (v0.3.0 and earlier, every platform): "today" was the UTC date. `templates.ts` built it with `new Date().toISOString()`, which is always UTC. West of UTC the daily-note shortcut opened and created tomorrow's note from early evening on (7 pm Eastern in winter); east of UTC the early morning got yesterday's. A screenshot taken with no note open went to the same wrong note. `{{date}}` and `{{datetime}}` were UTC while `{{time}}`, `{{year}}`, `{{month}}` and `{{day}}` were local, so one template could show two different days.
+
+**Fix** (`src/lib/services/templates.ts` only):
+- New `formatLocalDate(date)`: `YYYY-MM-DD` from `getFullYear()`, `getMonth() + 1`, `getDate()`.
+- `getDailyNotePath` uses it for the file name and title.
+- `getTemplateVars` cuts `date`, `year`, `month` and `day` from that one string, and `datetime` is now `date` + local `time`.
+
+**Behaviour change to know about:** `{{datetime}}` used to be UTC time and is now local time. Nothing in the app's own templates uses it. Existing notes are not renamed or moved.
+
+**Verified:**
+- `src/lib/services/templates.test.ts`, 17 new tests: 23:30 in New York, 00:30 in Tokyo, 23:30 on New Year's Eve in Los Angeles, 00:05 on a single-digit day in Berlin summer time, and the Windows path separator. Each pins the time zone (`vi.stubEnv("TZ", …)`) and the clock (`vi.setSystemTime`), and asserts `getTimezoneOffset()` so a platform that ignored `TZ` would fail loudly. All 17 fail on `main`'s `templates.ts`, all pass with the fix.
+- `npm test` (166 tests, 18 files) and `npm run build`.
+- By hand in browser mock mode (Chromium), with the browser's time zone and clock overridden: at 23:36 New York time the shortcut (Cmd+D and Ctrl+D) opens `daily/2026-12-09.md` headed `# 2026-12-09`, while UTC is already on the 10th; at 00:30 Tokyo time it opens `daily/2026-12-10.md`, while UTC is still on the 9th. No console errors apart from the missing favicon.
+
+**Not verified:** the desktop app and the phone by hand. The changed code is plain date arithmetic shared by every platform, with no Tauri call involved.
+
+**Merging with `issue-73-mobile-shell` and `issue-91-undo-across-tabs`:** neither touches `templates.ts`, and the README edit (Daily Notes and Templates sections) is away from their README hunks. A trial merge with each (`git merge-tree`, nothing written) merges all code and the README cleanly. It conflicts only in the four docs where all three branches add at the same spot: `CHANGELOG.md` (keep one `## Unreleased` heading and every entry), `PROJECT_STATUS.md` (this section), `tasks/user.md` and `tasks/todo.md`. On `issue-91-undo-across-tabs`, `PROJECT_STATUS.md` and `tasks/user.md` still list #96 as filed and not fixed; update them when the branches meet. `issue-97-mac-ctrl-d` (the Ctrl+D key handling, another session's branch) had no commits yet when this was checked.
+
+**Noticed on the way, nothing changed:** the local `main` branch was one merge behind `origin/main` (PR #90, docs only) when this branch was cut, so the branch starts from `origin/main`.
+
+## Recent Work (2026-12-10, #97 Mac Ctrl shortcuts)
+On branch `issue-97-mac-ctrl-d` (worktree `.claude/worktrees/nervous-khorana-5783cf`). Sid ran the real-app handoff check on 2026-12-10 and it passed. **Merged to `main` as PR #107 on 2026-12-11; #97 closed.**
+- **Bug:** on macOS, Ctrl+D in the editor deleted the next character and then opened the daily note; Ctrl+K deleted the rest of the line and then opened the palette. Auto-save wrote the damaged note. Ctrl+Shift+F and Ctrl+Shift+E grew the selection behind the search box and the view-mode switch. CodeMirror's Mac-only Emacs keys ran before the app's `window` shortcuts.
+- **Fix:** `macAppShortcutGuard` in `src/lib/editor/setup.ts`: four `mac:` key bindings ahead of `defaultKeymap` that claim those keys and do nothing, so only the app's shortcut runs. Windows and Linux are untouched. Chosen over making the shortcuts Cmd-only on a Mac because it is one file that neither open branch edits, and Ctrl+D keeps working as the docs have always said.
+- **Labels:** Settings → Keyboard Shortcuts shows ⌘ on Apple devices (`shortcutList()` in the settings store, `isApple()` in `platform.ts`). The README says which keys work where.
+- **Tests:** 182 vitest on the branch as pushed, rebased onto PR #105 (16 new). `Editor.mac-keys.test.ts` makes CodeMirror load as on macOS under jsdom (`navigator.platform` set in `vi.hoisted`) and starts with a control test that proves it. `npm run build` is green.
+- **Checked in the browser pane on this Mac (mock mode):** Ctrl+D, Cmd+D, Ctrl+K, Cmd+K, Ctrl+Shift+F and Ctrl+Shift+E run their shortcut with the note's text and cursor unchanged. With the guard switched off, Ctrl+K cut line 3 of `Welcome.md` down to "This ". The desktop app (WKWebView) was Sid's check: passed.
+- **Browser-pane gotcha:** its key tool sends a lowercase `key` for `ctrl+shift+f`, which is not what a keyboard sends, and the app's Shift shortcuts then do not fire. Write the letter in upper case (`ctrl+shift+F`).
+- **Merge notes:** `CHANGELOG.md`, `PROJECT_STATUS.md` and `tasks/user.md` will conflict with `issue-73-mobile-shell` and `issue-91-undo-across-tabs` (each adds text at the same spots; keep all of it). No source file overlaps with either branch.
+- **Found on the way, filed:** #100 (Ctrl/Cmd+I does not italicise), #101 (app shortcuts also run CodeMirror's `Mod` binding on every platform: Cmd/Ctrl+D leaves a selection in the daily note, Cmd/Ctrl+Shift+G opens the find panel behind the graph), #102 (shortcut hints still say Ctrl on a Mac; two wrong hints), #103 (zoom badge flashes on any settings change), #104 (search ignores its result limit; the repo's one `tsc` error).
+
+## Recent Work (2026-12-10, #106 palette arrow keys)
+Sid found it while testing #97. On branch `issue-106-palette-keys`, **stacked on `issue-97-mac-ctrl-d`** in the same worktree. Sid's checks passed in the real app on 2026-12-10. **Merged to `main` as PR #108 on 2026-12-11; #106 closed.**
+- **Bug:** in the command palette every key was handled twice. Down and Up moved two rows, so "New note" could not be reached from the keyboard; Enter ran the command twice (Enter on "Open file…" opened the first note straight away); Escape inside a sub-list closed the palette. On `main` too, not from #97.
+- **Cause and fix:** `CommandPalette.svelte` bound `handleKeydown` on the text box and on the backdrop around it; the text box's keys bubble to the backdrop. The text box binding is gone.
+- **Tests:** `CommandPalette.keys.test.ts`, 8 tests, each written failing first (bar one guard for mouse hover). 190 vitest on the branch as pushed; `npm run build` green. Checked in the browser pane with real key presses.
+- **Second report from Sid, same day:** with one row per press, the highlight walked off the bottom of the list and nothing scrolled. Now `revealSelected()` scrolls the highlighted row into view on arrow presses (not on mouse hover), and a new filter or a different list resets the list to the top. 4 more tests (8 in the file); the browser check walks all 17 commands down and back up and compares each highlighted row's box with the list's. #97 passed Sid's real-app check on 2026-12-10.
+- `SearchModal.svelte` and `DialogHost.svelte` bind their key handler in the same two places. Left alone: closing or cancelling twice has no visible effect. Noted on #106.
+- A spare checkout made by mistake for this fix (`.claude/worktrees/issue-106-palette-keys`, no commits) was deleted on 2026-12-10 with Sid's OK.
 
 ## Open Issues
-- #91 — **Bug:** Undo after switching tabs replaces the note with the previous tab's text, and saves it (desktop, predates M2; fix first)
 - #92 — Mobile: tap a wikilink to open the note, and show backlinks
 - #93 — Write notes atomically (temp file + rename)
 - #94 — One frontmatter detector instead of four
 - #98 — Phone editor: autocorrect / auto-capitals make Return add a blank line in lists (off by default until fixed)
 - #73 — M2: Mobile shell. Built on `issue-73-mobile-shell`; open until the iPhone test passes and the PR merges
+- #95 — Keep each tab's undo history, cursor and scroll position when switching tabs (follow-up to #91; do after `issue-73-mobile-shell` merges)
 - #21 — M3: Vault sync via private GitHub repo (GitHub API sync engine; design in docs/MOBILE.md)
 - #43 — Code signing + notarization for release builds (workflow wired; awaiting Azure/Apple credentials, see docs/SIGNING.md)
 - #46 — Accessibility audit of the app (screen reader support)
@@ -287,3 +360,8 @@ Plan approved by Sid: `~/.claude/plans/jolly-churning-bentley-of-af44620e-d5c3-4
 - #84 — Reopen the open notes (and active note) after a reload or restart. Built with M2 on `issue-73-mobile-shell`; closes with that PR
 - #88 — Re-test the Windows desktop app after the Tauri 2.13 upgrade (now also covers the M2 branch's desktop changes: auto-save queue, rename/create guards, tabs reopening)
 - #71 — Epic: Mobile app (iOS first) to replace Google Keep. Sub-issues: #72 M1 foundation (done 2026-12-10), #73 M2 shell (built 2026-12-09), #21 M3 sync, #74 M4 Keep import, #75 M5 photos, #76 M6 share extension, #77 widget, #78 reminders, #79 Android
+- #100 — Ctrl/Cmd+I does not italicise (CodeMirror's "select parent syntax" takes the key)
+- #101 — App shortcuts also run CodeMirror's own binding for the same key (Ctrl/Cmd+D, Ctrl/Cmd+Shift+G)
+- #102 — Shortcut hints: ⌘ on macOS everywhere, and two hints that are wrong
+- #103 — Zoom badge flashes "100%" on any settings change
+- #104 — Search ignores its result limit (and the one `tsc` error)

@@ -13,7 +13,12 @@ installers for Windows, macOS (universal), and Linux, and attach them to a
 2. **Update `CHANGELOG.md`** with a section for the new version.
 3. **Verify**: `npm test`, `cd src-tauri && cargo test --lib`, and a local
    `npm run tauri build` if the bundle config or Rust deps changed.
-4. **Commit and push** (via the normal branch flow; main is protected by the CI check).
+4. **Commit and push** via the normal branch flow. `main` requires the `build`
+   and `ios-check` CI checks, on a branch that's up to date with `main`.
+   Auto-merge is enabled for the repo, so "merge X once CI is done" means
+   turning on auto-merge for that PR, and GitHub merges it when the checks
+   pass. (The Claude desktop app's own instructions tell Claude not to poll
+   CI; its PR monitor only wakes Claude on failures.)
 5. **Tag and push the tag**:
    ```bash
    git tag vX.Y.Z

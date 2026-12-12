@@ -24,6 +24,35 @@ Sid's calls: download the iOS 27.2 simulator runtime; frontmatter hidden in the 
 
 **Simulator how-to for next time** is in RELEASING.md → Mac toolchain notes → Simulator (slow first boot on this 8 GB Mac, reading the app's debug log and saved notes from the Mac).
 
+## 2026-12-09 → 12-11: #91 undo after a tab switch overwrites the note. DONE, merged as PR #99
+
+Branch `issue-91-undo-across-tabs` (from `main`).
+
+- [x] Failing tests first: `EditorPane.svelte.test.ts` (new) and two in `Editor.svelte.test.ts`; six fail on `main`
+- [x] Fix: `{#key file}` around `<Editor>` in `EditorPane.svelte`; focus hand-off and toolbar reset on a remount
+- [x] Fix: external-sync dispatch in `Editor.svelte` is `addToHistory(false)`
+- [x] `npm test` (160 pass), `npm run build`
+- [x] By hand in browser mock mode (port 5425; 5420 belonged to the M2 session's server)
+- [x] Desktop dev app builds and starts from the worktree on port 5425 (command in `tasks/user.md`)
+- [x] Docs: CHANGELOG (Unreleased), README, TECHNICAL_CONTEXT, PROJECT_STATUS, lessons, `tasks/user.md`
+- [x] Filed: #95 (per-tab undo history, cursor, scroll), #96 (daily note uses the UTC date), #97 (Mac Ctrl+D deletes a character)
+- [x] Sid: handoff test (`tasks/user.md`) passed 2026-12-10
+- [x] Pushed, PR opened (closes #91)
+- [x] 2026-12-10: `main` moved (PR #105, #96). Merged it into the branch, kept both sides in CHANGELOG, PROJECT_STATUS, `tasks/user.md`, `tasks/todo.md`; 177 tests and the build pass
+- [x] 2026-12-11: `main` moved again (PR #107, #97). Merged it in; only `tasks/user.md` conflicted (both sections kept); 193 tests and the build pass
+- [x] 2026-12-11: `main` moved a third time (PR #108, #106). Merged it in; only `tasks/lessons.md` conflicted (all three lessons kept); 201 tests and the build pass
+- [x] Sid said yes to auto-merge (2026-12-11) → PR #99 merges when CI passes, which closes #91
+
+Still ahead, for whoever merges `issue-73-mobile-shell`: its code merges cleanly with this fix; expect conflicts in the docs both edit (CHANGELOG `## Unreleased`, PROJECT_STATUS, `tasks/user.md`, `tasks/todo.md`).
+
+## 2026-12-10: #96 daily note uses the local date. DONE, merged as PR #105
+- [x] Failing test first: `src/lib/services/templates.test.ts` (17 tests, all fail on `main`)
+- [x] Fix: `formatLocalDate` in `templates.ts`, used by `getDailyNotePath` and `getTemplateVars`
+- [x] `npm test` (166), `npm run build`, browser mock-mode check with the clock at 23:36 New York and 00:30 Tokyo
+- [x] Docs: CHANGELOG (Unreleased → Fixes), README (Daily Notes, Templates), PROJECT_STATUS, tasks/user.md
+- [x] Sid OK'd the handoff (2026-12-10) → pushed, PR opened
+- [x] Sid said yes to auto-merge → PR #105 merges when CI passes, which closes #96
+
 ## 2026-09-27 → 2026-12-10: M1 (#72) on the Mac. DONE, SESSION CLOSED
 
 Plan: ~/.claude/plans/vast-yawning-clover.md (three phases, two PRs).
@@ -63,3 +92,33 @@ Plan: ~/.claude/plans/vast-yawning-clover.md (three phases, two PRs).
 
 **Phase B:** `tauri ios init` (after signing identity exists), commit gen/apple, `tauri ios dev` on iPhone, device fixes → PR 2
 **Phase C:** Apple setup + secrets → ios.yml → TestFlight → #72 acceptance
+
+## 2026-12-10: #97 macOS Ctrl+D / Ctrl+K change the note. DONE, MERGED 2026-12-11 (PR #107)
+Branch `issue-97-mac-ctrl-d`, worktree `.claude/worktrees/nervous-khorana-5783cf`. The plan was the eight steps in the task that started this session.
+- [x] Branch from `main`
+- [x] Window shortcuts checked against CodeMirror's Mac-only bindings: Ctrl+D, Ctrl+K, Ctrl+Shift+F and Ctrl+Shift+E collide; Ctrl+S, Ctrl+comma, Ctrl+Shift+G and the zoom keys do not
+- [x] Failing test first (`Editor.mac-keys.test.ts`: 6 of 9 failed on `main`)
+- [x] Fix: `macAppShortcutGuard` in `src/lib/editor/setup.ts`
+- [x] Settings list and README say what works on each platform
+- [x] `npm test` (165), `npm run build`, browser check in mock mode
+- [x] CHANGELOG, PROJECT_STATUS, TECHNICAL_CONTEXT, handoff in `tasks/user.md`
+- [x] Follow-ups filed: #100, #101, #102, #103, #104
+- [x] Sid: handoff test passed in the real app (2026-12-10)
+- [x] Rebased onto PR #105 (182 tests, build green), pushed, PR open
+- [x] Merged as PR #107 on 2026-12-11 (Sid's OK); #97 closed
+
+## 2026-12-10: #106 palette keys (two rows per press, no scrolling). DONE, MERGED 2026-12-11 (PR #108)
+Branch `issue-106-palette-keys`, stacked on `issue-97-mac-ctrl-d` in the same worktree (Sid's test server was running from it, so no branch switch that changes files).
+- [x] Issue filed (#106)
+- [x] Failing test first (`CommandPalette.keys.test.ts`: 4 of 4 failed)
+- [x] Fix: one `handleKeydown` binding in `CommandPalette.svelte`
+- [x] `npm test` (169), `npm run build`, browser check with real key presses
+- [x] CHANGELOG, PROJECT_STATUS, handoff in `tasks/user.md`
+- [x] Sid: row-by-row confirmed; second report: the list does not scroll with the arrows
+- [x] Failing tests first, then `revealSelected()` + reset to the top on a new filter or list (8 tests in the file, 173 in all)
+- [x] Browser check: all 17 rows down and up, each highlighted row inside the list's box; filter after scrolling
+- [x] Lesson written (walk a list to its end)
+- [x] Sid: scroll check passed in the real app (2026-12-10)
+- [x] Unused `.claude/worktrees/issue-106-palette-keys` deleted with Sid's OK
+- [x] Rebased onto the pushed #97 branch (190 tests, build green), pushed, PR open
+- [x] Merged as PR #108 on 2026-12-11, after PR #107 (Sid's OK); #106 closed

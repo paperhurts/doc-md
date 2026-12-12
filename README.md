@@ -127,7 +127,13 @@ Not on the phone yet: sync, photos from the camera, keyboard autocorrect in note
 
 ## Keyboard Shortcuts
 
-| Shortcut | Action |
+**On macOS, press ⌘ wherever this table says Ctrl** (⌘K, ⌘D, ⌘Shift+F, and so on). Settings → Keyboard Shortcuts shows the keys for the computer you are on.
+
+- Ctrl also works on a Mac for the app's own shortcuts: command palette, settings, save, daily note, search, graph, view mode and zoom.
+- Formatting and following a wikilink need ⌘ on a Mac. Ctrl+B, Ctrl+E and the like keep their usual Mac meaning there (move the cursor), and Ctrl+Click is a right-click.
+- Two keys are the same on every platform: the system-wide screenshot hotkey is **Ctrl+Shift+S**, and zooming with the scroll wheel is **Ctrl+Scroll**.
+
+| Shortcut (Windows / Linux) | Action |
 |---|---|
 | Ctrl+K | Command palette — quick access to all commands |
 | Ctrl+, | Settings panel |
@@ -136,7 +142,7 @@ Not on the phone yet: sync, photos from the camera, keyboard autocorrect in note
 | Ctrl+Shift+F | Search all notes |
 | Ctrl+Shift+G | Graph view |
 | Ctrl+B | Bold selected text |
-| Ctrl+I | Italic selected text |
+| Ctrl+I | Italic selected text (not working at the moment, see #100) |
 | Ctrl+E | Inline code |
 | Ctrl+Shift+S | Strikethrough |
 | Ctrl+Shift+H | Cycle heading (H1→H2→H3→none) |
@@ -145,7 +151,10 @@ Not on the phone yet: sync, photos from the camera, keyboard autocorrect in note
 | Ctrl+Shift+E | Cycle view mode (MD source → Split → Preview-edit) |
 | Ctrl+= / Ctrl+- | Zoom the UI in / out (also Ctrl+Scroll; browser-style, persisted) |
 | Ctrl+0 | Reset UI zoom to 100% |
+| Ctrl+Z / Ctrl+Shift+Z | Undo / redo your edits in the current note |
 | Escape | Close modals, cancel rename |
+
+Undo belongs to the note you are in: it never reaches into another tab, and its history starts fresh each time you switch to a tab. Changes that did not come from your typing (another program changing the file, transcript lines) are not undone.
 
 ## Writing Notes
 
@@ -172,13 +181,17 @@ The graph (Ctrl+Shift+G) visualizes connections between notes:
 - Click any node to open that note. Scroll to zoom, drag to rearrange.
 
 ### Daily Notes
-Press Ctrl+D to open today's note (`daily/YYYY-MM-DD.md`). If it doesn't exist, it's created from a template. The `daily/` folder is created automatically.
+Press Ctrl+D to open today's note (`daily/YYYY-MM-DD.md`). If it doesn't exist, it's created from a template. The `daily/` folder is created automatically. "Today" is the date on your computer's clock, in your own time zone.
 
 ### Templates
 Create `.md` files in a `_templates/` folder in your vault. Use template variables:
 - `{{date}}` — today's date (YYYY-MM-DD)
 - `{{title}}` — the note's name
 - `{{time}}` — current time (HH:MM)
+- `{{datetime}}` — date and time together (YYYY-MM-DD HH:MM)
+- `{{year}}`, `{{month}}`, `{{day}}` — the parts of today's date (`2026`, `12`, `09`)
+
+Dates and times are in your local time zone.
 
 Use Ctrl+K → "New from template" to create a note from a template.
 

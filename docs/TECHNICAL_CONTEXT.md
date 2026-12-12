@@ -120,9 +120,22 @@ Single `VaultStore` class (`src/lib/stores/vault.svelte.ts`) using Svelte 5 rune
 - HTML escaped before rendering in markdown preview and search snippets (XSS protection)
 - Shell plugin removed (no process spawning capability)
 
+### Editor, tabs and undo (#91)
+- **One editor per open file.** `EditorPane` wraps `<Editor>` in `{#key file}`, keyed on the open-file object from `vaultStore.activeFile`. Switching tabs destroys the CodeMirror view and creates a new one, so a tab's undo history only holds edits made since that tab was last shown. A rename changes the same object in place, so it does not remount the editor.
+- **Don't reuse one CodeMirror view for several files.** Pushing another file's text through the `content` prop is an ordinary document change: it lands in the undo history, and Undo then puts the previous file's text into the current file, which auto-save writes to disk. That was #91.
+- **External content is not undoable.** A watcher refresh or a transcript append reaches the view through the sync effect in `Editor.svelte`, dispatched with `Transaction.addToHistory.of(false)`. CodeMirror rebases the user's own earlier edits over it, so those stay undoable.
+- **What a remount would otherwise drop**, `EditorPane` carries over in an `$effect.pre`: keyboard focus goes to the new editor if the old one had it (Ctrl+D, Ctrl+click on a wikilink), and the floating toolbar's selection is cleared. The format / insert / scroll handlers (`onformatready`, `editorBridge`) are re-registered by every new editor.
+- Not kept across a tab switch: cursor position, scroll position and undo history. Keeping them means storing an `EditorState` per open file (see the follow-up issue linked from #91).
+
 ## File conventions
 - Rust commands in `src-tauri/src/commands/` with `#[tauri::command]`
 - Svelte components in `src/lib/components/`
 - Types in `src/lib/types/index.ts`
 - State management in `src/lib/stores/`
 - CodeMirror extensions in `src/lib/editor/`
+
+## Keyboard shortcuts
+- **App shortcuts** (palette, daily note, search, graph, settings, zoom, view mode) are `window` keydown listeners in `src/App.svelte` and `src/lib/components/EditorPane.svelte`. They accept Ctrl or Cmd. **Formatting shortcuts** are a CodeMirror keymap (`createFormattingKeymap()` in `src/lib/editor/toolbar.ts`) bound with `Mod`, so they are Ctrl on Windows/Linux and Cmd only on macOS.
+- **The editor sees a key before `window` does**, and it runs its own binding for that key first. On macOS CodeMirror's `defaultKeymap` adds the Emacs-style Ctrl keys (`emacsStyleKeymap` in `@codemirror/commands`: Ctrl-d delete, Ctrl-k delete to end of line, and so on). `macAppShortcutGuard` in `src/lib/editor/setup.ts` claims the ones that are also app shortcuts so they do nothing in the editor (#97). **When adding a `window` shortcut that takes Ctrl, check it against `emacsStyleKeymap`, Shift variants included, and add it to the guard if it is there.** The same double handling with `Mod` keys on every platform is #101.
+- **Shortcut labels:** `isApple()` in `src/lib/services/platform.ts` picks ⌘ or Ctrl; `shortcutList()` in `src/lib/stores/settings.svelte.ts` builds the Settings list.
+- **Testing Mac key handling under jsdom:** CodeMirror decides "mac" once, from `navigator.platform`, when its module loads. `src/lib/components/Editor.mac-keys.test.ts` sets the platform in `vi.hoisted` (which runs before the file's imports) and starts with a control test that proves the Mac keymap is active.

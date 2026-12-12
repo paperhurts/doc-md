@@ -1,0 +1,262 @@
+// @vitest-environment jsdom
+// Tabs and the editor (#91). EditorPane used to reuse ONE CodeMirror view for
+// whichever tab was active, so a tab switch was an ordinary document change
+// sitting in the undo history: Undo in the new tab brought back the previous
+// tab's text, and auto-save wrote it over the new tab's note. Each open file
+// now gets its own editor.
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
+import { mount, unmount, flushSync, tick } from "svelte";
+import { EditorView } from "@codemirror/view";
+import { undo } from "@codemirror/commands";
+import EditorPane from "./EditorPane.svelte";
+import { vaultStore } from "../stores/vault.svelte";
+import { settingsStore } from "../stores/settings.svelte";
+import { editorBridge } from "../stores/editorBridge.svelte";
+import { mockBackend, resetMock, emitMockEvent, MOCK_VAULT_PATH } from "../services/mock";
+
+// Mounting the whole pane with CodeMirror under jsdom is slow on a busy
+// machine; the default 5 s is not a meaningful limit for these tests.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
+const IDEAS = `${MOCK_VAULT_PATH}\\Ideas.md`;
+const WELCOME = `${MOCK_VAULT_PATH}\\Welcome.md`;
+/** Short auto-save delay so the tests can wait for a (wrong) save to land. */
+const AUTOSAVE_MS = 5;
+
+// CodeMirror needs layout APIs jsdom doesn't implement
+beforeAll(() => {
+  if (!Range.prototype.getClientRects) {
+    Range.prototype.getClientRects = () => ({ length: 0, item: () => null }) as unknown as DOMRectList;
+    Range.prototype.getBoundingClientRect = () =>
+      ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }) as DOMRect;
+  }
+  if (!("ResizeObserver" in globalThis)) {
+    (globalThis as Record<string, unknown>).ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+  }
+});
+
+let target: HTMLElement;
+let app: Record<string, unknown>;
+
+beforeEach(async () => {
+  resetMock();
+  vaultStore.vault = null;
+  vaultStore.openFiles = [];
+  vaultStore.activeFilePath = null;
+  await vaultStore.init(); // demo vault
+  // "source" keeps the markdown preview pane out of these tests
+  settingsStore.update({ autoSaveDelay: AUTOSAVE_MS, viewMode: "source" });
+  target = document.createElement("div");
+  document.body.appendChild(target);
+  app = mount(EditorPane, { target });
+  await settle();
+});
+
+afterEach(async () => {
+  // No auto-save may outlive its test. A test that only awaits promises never
+  // lets a timer fire, so a pending save would go off inside a LATER test and
+  // write that test's open note back to the mock disk.
+  await autoSaveSettled();
+  await unmount(app);
+  target.remove();
+  vaultStore.openFiles = [];
+  vaultStore.activeFilePath = null;
+  settingsStore.reset();
+});
+
+/** Let Svelte apply pending state changes and run the effects they trigger. */
+async function settle() {
+  flushSync();
+  await tick();
+}
+
+/** Wait until any auto-save scheduled so far has fired and written. */
+async function autoSaveSettled() {
+  await new Promise((resolve) => setTimeout(resolve, AUTOSAVE_MS * 10));
+  await settle();
+}
+
+async function open(path: string) {
+  await vaultStore.openFile(path, path.slice(path.lastIndexOf("\\") + 1));
+  await settle();
+}
+
+/** The CodeMirror view currently on screen. */
+function liveView(): EditorView {
+  const view = EditorView.findFromDOM(target);
+  if (!view) throw new Error("no live editor in EditorPane");
+  return view;
+}
+
+function editorText(): string {
+  return liveView().state.doc.toString();
+}
+
+/** A user edit: an ordinary CodeMirror transaction, as typing produces. */
+async function typeAtStart(text: string) {
+  liveView().dispatch({ changes: { from: 0, insert: text }, userEvent: "input.type" });
+  await settle();
+}
+
+describe("undo and tabs (#91)", () => {
+  it("undo right after a tab switch leaves the new tab's note alone", async () => {
+    const welcome = await mockBackend.readFile(WELCOME);
+    await open(IDEAS);
+    await open(WELCOME);
+    expect(editorText()).toBe(welcome);
+
+    undo(liveView()); // what Ctrl+Z / Cmd+Z runs
+    await settle();
+
+    expect(editorText()).toBe(welcome);
+    expect(vaultStore.activeFile?.path).toBe(WELCOME);
+    expect(vaultStore.activeFile?.content).toBe(welcome);
+    expect(vaultStore.activeFile?.dirty).toBe(false);
+
+    await autoSaveSettled();
+    expect(await mockBackend.readFile(WELCOME)).toBe(welcome);
+  });
+
+  it("undo only undoes edits made in the tab you are in", async () => {
+    const ideas = await mockBackend.readFile(IDEAS);
+    const welcome = await mockBackend.readFile(WELCOME);
+    await open(IDEAS);
+    await typeAtStart("typed in ideas. ");
+    await autoSaveSettled();
+    await open(WELCOME);
+    await typeAtStart("typed in welcome. ");
+
+    // First undo: this tab's own edit
+    undo(liveView());
+    await settle();
+    expect(editorText()).toBe(welcome);
+    expect(vaultStore.activeFile?.content).toBe(welcome);
+
+    // Second undo: nothing left in THIS tab's history; must not reach back
+    // into what happened in the Ideas tab
+    undo(liveView());
+    await settle();
+    expect(editorText()).toBe(welcome);
+    expect(vaultStore.activeFile?.content).toBe(welcome);
+
+    // The Ideas tab keeps its own edit, in memory and on disk
+    expect(vaultStore.openFiles.find((f) => f.path === IDEAS)?.content).toBe("typed in ideas. " + ideas);
+    await autoSaveSettled();
+    expect(await mockBackend.readFile(WELCOME)).toBe(welcome);
+    expect(await mockBackend.readFile(IDEAS)).toBe("typed in ideas. " + ideas);
+  });
+
+  it("each tab shows its own text, saved or not, when you switch back and forth", async () => {
+    const ideas = await mockBackend.readFile(IDEAS);
+    const welcome = await mockBackend.readFile(WELCOME);
+    await open(IDEAS);
+    await typeAtStart("unsaved. ");
+    await open(WELCOME);
+    expect(editorText()).toBe(welcome);
+
+    vaultStore.setActiveFile(IDEAS);
+    await settle();
+    expect(editorText()).toBe("unsaved. " + ideas);
+
+    vaultStore.setActiveFile(WELCOME);
+    await settle();
+    expect(editorText()).toBe(welcome);
+  });
+});
+
+describe("the editor is remounted per open file, and only then", () => {
+  it("keeps the same editor when the open note is renamed", async () => {
+    const ideas = await mockBackend.readFile(IDEAS);
+    await open(IDEAS);
+    await typeAtStart("mid-sentence ");
+    const before = liveView();
+
+    const renamed = `${MOCK_VAULT_PATH}\\Better Ideas.md`;
+    await vaultStore.renameNote(IDEAS, renamed);
+    await settle();
+
+    expect(vaultStore.activeFile?.path).toBe(renamed);
+    expect(liveView()).toBe(before);
+    // ...so the edit made before the rename can still be undone
+    undo(liveView());
+    await settle();
+    expect(editorText()).toBe(ideas);
+  });
+
+  it("keeps the same editor when another tab is closed", async () => {
+    await open(IDEAS);
+    await open(WELCOME);
+    const before = liveView();
+
+    vaultStore.closeFile(IDEAS);
+    await settle();
+
+    expect(vaultStore.activeFile?.path).toBe(WELCOME);
+    expect(liveView()).toBe(before);
+  });
+
+  it("points screenshot insert and scroll-to-end at the new tab's editor", async () => {
+    const ideas = await mockBackend.readFile(IDEAS);
+    const welcome = await mockBackend.readFile(WELCOME);
+    await open(IDEAS);
+    await open(WELCOME);
+
+    expect(editorBridge.insertAtCursor?.("![shot](attachments/shot.png)")).toBe(true);
+    await settle();
+    expect(editorText()).toBe("![shot](attachments/shot.png)" + welcome);
+    expect(vaultStore.activeFile?.content).toBe("![shot](attachments/shot.png)" + welcome);
+    expect(vaultStore.openFiles.find((f) => f.path === IDEAS)?.content).toBe(ideas);
+    expect(editorBridge.scrollToEnd?.()).toBe(true);
+  });
+
+  it("hands keyboard focus to the new tab's editor when the old one had it", async () => {
+    await open(IDEAS);
+    const ideasView = liveView();
+    ideasView.focus();
+    expect(ideasView.hasFocus).toBe(true);
+
+    // e.g. Ctrl+D (daily note) or Ctrl+click on a wikilink while typing
+    await open(WELCOME);
+    await settle();
+    expect(liveView()).not.toBe(ideasView);
+    expect(liveView().hasFocus).toBe(true);
+  });
+
+  it("does not grab focus when the editor did not have it", async () => {
+    await open(IDEAS);
+    await open(WELCOME);
+    expect(liveView().hasFocus).toBe(false);
+  });
+});
+
+describe("external refresh of the open note (#91)", () => {
+  // Generous timeouts: the store debounces watcher events for 500 ms of real
+  // time, and a busy machine can stretch that a long way.
+  it("cannot be undone into a save of the old text", { timeout: 30_000 }, async () => {
+    await open(WELCOME);
+    const external = "# Welcome\n\nRewritten by another program.\n";
+
+    // Another program rewrites the file; the watcher reports it
+    await mockBackend.writeFile(WELCOME, external);
+    emitMockEvent("fs-change", { kind: "modify", paths: [WELCOME] });
+    await vi.waitFor(() => expect(vaultStore.activeFile?.content).toBe(external), {
+      timeout: 20_000,
+      interval: 50,
+    });
+    await settle();
+    expect(editorText()).toBe(external);
+
+    undo(liveView());
+    await settle();
+
+    expect(editorText()).toBe(external);
+    expect(vaultStore.activeFile?.content).toBe(external);
+    expect(vaultStore.activeFile?.dirty).toBe(false);
+    await autoSaveSettled();
+    expect(await mockBackend.readFile(WELCOME)).toBe(external);
+  });
+});
