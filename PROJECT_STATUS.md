@@ -6,7 +6,7 @@
 ## Current State
 - **Ports (#80, 2026-09-27):** HMR websocket moved off Tauri's default 1421 to **5422**; `vite preview` pinned to **4420** (strictPort). With dev on 5420, doc-md stays in its 5420 block of the machine port registry (`%APPDATA%\server-start\config.toml`).
 
-**Now: Phase 13 (mobile, #71). M2 (#73) and #84 are DONE (2026-12-11).** The Keep-style phone shell passed in browser mock mode, in the iOS 27.2 simulator, and in Sid's test on her iPhone (dev build from the Mac, 2026-12-11). It ships with the PR from `issue-73-mobile-shell`, which also carries `main` as of 2026-12-11 (#91, #96, #97, #106 fixes). **To get it on the phone without the Mac:** after the PR merges, GitHub → Actions → iOS (TestFlight) → Run workflow on `main`. Next: **M3 sync (#21)**. Phone autocorrect is off by default because it broke Return in checklists in the simulator (#98). **#88** (Windows re-test after Tauri 2.13) is still open and now also covers this branch's desktop changes. See "Recent Work (2026-12-09, M2 phone shell)".
+**Now: Phase 13 (mobile, #71). M2 (#73) and #84 are DONE (2026-12-11).** The Keep-style phone shell passed in browser mock mode, in the iOS 27.2 simulator, and in Sid's test on her iPhone (dev build from the Mac, 2026-12-11). It ships with the PR from `issue-73-mobile-shell`, which also carries `main` as of 2026-12-11 (#91, #96, #97, #106 fixes). **To get it on the phone without the Mac:** after the PR merges, GitHub → Actions → iOS (TestFlight) → Run workflow on `main`. Next: **M3 sync (#21)**. Phone autocorrect is on by default: the Return-in-checklist problem seen in the simulator (#98) does not happen with the on-screen keyboard on Sid's iPhone. **#88** (Windows re-test after Tauri 2.13) is still open and now also covers this branch's desktop changes. See "Recent Work (2026-12-09, M2 phone shell)".
 
 Phases 1-9 complete; Phase 10 (Plugin System) not started. v0.2.0 shipped the July 2026 wave (user-tested 2026-07-18):
 - Preview-edit view mode (#36) — CM6 live preview, 3 view modes, Ctrl+Shift+E
@@ -266,8 +266,10 @@ Plan approved by Sid: `~/.claude/plans/jolly-churning-bentley-of-af44620e-d5c3-4
 
 **Sid's iPhone test (2026-12-11, dev build from the Mac):** passed (`tasks/user.md` as of commit `70c18a8` has the steps she ran).
 
+**After the test (2026-12-11):** Sid confirmed Return in checklists works with autocorrect on, on the real keyboard (a new checkbox after an item with text; an empty item ends the list, as intended), so autocorrect and auto-capitals went back to on by default. Sid also ran the desktop check on the Mac. The PR is #110.
+
 **Not verified yet:**
-- **Autocorrect on the real keyboard** (#98): whether Sid tried the optional step is not recorded.
+- **Hardware keyboards on iOS** (#98): the double line break was only ever seen with hardware key presses in the simulator.
 - **Themes:** only Midnight and Hot Dog Stand were looked at; the other five share the same variables.
 - **Windows** (#88).
 
@@ -351,7 +353,7 @@ Sid found it while testing #97. On branch `issue-106-palette-keys`, **stacked on
 - #92 — Mobile: tap a wikilink to open the note, and show backlinks
 - #93 — Write notes atomically (temp file + rename)
 - #94 — One frontmatter detector instead of four
-- #98 — Phone editor: autocorrect / auto-capitals make Return add a blank line in lists (off by default until fixed)
+- #98 — Phone editor, hardware keyboard only: with autocorrect on, Return adds a blank line in lists (the on-screen keyboard is fine; autocorrect is on by default)
 - #95 — Keep each tab's undo history, cursor and scroll position when switching tabs (follow-up to #91; do after `issue-73-mobile-shell` merges)
 - #21 — M3: Vault sync via private GitHub repo (GitHub API sync engine; design in docs/MOBILE.md)
 - #43 — Code signing + notarization for release builds (workflow wired; awaiting Azure/Apple credentials, see docs/SIGNING.md)

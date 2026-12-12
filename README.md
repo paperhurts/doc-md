@@ -120,10 +120,10 @@ The iPhone app is the same notes in a layout made for a thumb. It keeps your vau
 - **Take a note…** (or the **+** button) starts a note and opens the keyboard. The checkbox button next to it starts a checklist. A new note is saved once you type something; an empty one is not kept. New notes go to `inbox/` (Settings → New notes go to).
 - **In a note:** the field at the top is the title, and it is the note's file name. A note you leave untitled is named by date and time. The toolbar above the keyboard adds checklist items, bullets, headings, bold, italic, `[[` note links, `#` labels, undo and redo.
 - **Pin, archive, labels, delete:** the pin and ⋮ buttons in a note, or press and hold a card on the home grid. These are stored in the note's frontmatter (`pinned: true`, `archived: true`, `tags: [a, b]`), so the desktop app sees them too. The phone hides that block while you edit.
-- **Menu (☰):** Notes, Archive, your labels, your folders, and Settings (theme, text size, where new notes go).
+- **Menu (☰):** Notes, Archive, your labels, your folders, and Settings (theme, text size, autocorrect, where new notes go).
 - The app reopens the note you were in if iOS reloads it in the background.
 
-Not on the phone yet: sync, photos from the camera, keyboard autocorrect in notes (off for now, it broke checklists; there is an experimental switch in Settings), following a `[[link]]` by tapping it, graph view, kanban boards as boards (they open as text), and transcription.
+Not on the phone yet: sync, photos from the camera, following a `[[link]]` by tapping it, graph view, kanban boards as boards (they open as text), and transcription.
 
 ## Keyboard Shortcuts
 

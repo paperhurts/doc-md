@@ -20,7 +20,7 @@ Sid's calls: download the iOS 27.2 simulator runtime; frontmatter hidden in the 
 - [x] Sid: iPhone test passed, 2026-12-11 (after `main` was merged into the branch, commit `70c18a8`)
 - [x] Pushed `issue-73-mobile-shell` and opened the PR (closes #73 and #84)
 - [ ] #91: Sid started a separate session for it (own worktree and branch); check its result before telling Sid it is done
-- [ ] #98: after Sid's phone test, decide whether autocorrect can be on by default
+- [x] #98: Sid's phone handles Return correctly with autocorrect on (2026-12-11), so it is on by default; #98 stays open for hardware keyboards only
 
 **Simulator how-to for next time** is in RELEASING.md → Mac toolchain notes → Simulator (slow first boot on this 8 GB Mac, reading the app's debug log and saved notes from the Mac).
 

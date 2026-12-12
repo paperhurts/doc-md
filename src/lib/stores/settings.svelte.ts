@@ -30,10 +30,12 @@ export interface AppSettings {
   quickNoteFolder: string;
   /**
    * Phone keyboard autocorrect, auto-capitalisation and spell check in the
-   * note editor. Off by default, like CodeMirror itself: with them on, the
-   * iOS 27.2 simulator wrote TWO line breaks for Return on a checklist line
-   * (the next item's "- [ ] " plus an empty line), so typing carried on below
-   * the new checkbox. Experimental until that is solved (#98).
+   * note editor. CodeMirror itself leaves them off; a notes app typed with
+   * thumbs wants them, so they are on by default. Known wrinkle (#98): with
+   * them on, Return sent from a HARDWARE keyboard on a checklist line wrote
+   * two line breaks in the iOS 27.2 simulator. The on-screen keyboard on a
+   * real iPhone does not do this (Sid, 2026-12-11). The Settings switch is
+   * the way out for anyone it bites.
    */
   mobileAutocorrect: boolean;
 }
@@ -56,7 +58,7 @@ const DEFAULTS: AppSettings = {
   transcriptionSystem: true,
   uiZoom: 1,
   quickNoteFolder: "inbox",
-  mobileAutocorrect: false,
+  mobileAutocorrect: true,
 };
 
 class SettingsStore {

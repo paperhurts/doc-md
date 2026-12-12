@@ -99,7 +99,7 @@
         <label class="sheet-row">
           <span class="row-main">
             <span class="row-name">Autocorrect and auto-capitals</span>
-            <span class="row-note">Experimental: can add a blank line when you press Return in a checklist. Applies the next time you open a note</span>
+            <span class="row-note">Applies the next time you open a note. Turn it off if Return adds blank lines in checklists with an external keyboard</span>
           </span>
           <input
             type="checkbox"

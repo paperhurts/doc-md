@@ -6,7 +6,7 @@ Pushed as a PR from `issue-73-mobile-shell`. The test steps you ran are in this 
 After the PR merges: GitHub → Actions → **iOS (TestFlight)** → Run workflow on `main`. About 20 minutes plus Apple's processing. Until then the phone has the dev build from the Mac, which only works while the Mac's dev server is running; reinstalling from TestFlight brings back the old build.
 
 ## Still open, when you have a moment
-- **Autocorrect in notes is off (#98).** In the simulator, having it on made Return in a checklist add a blank line. If you didn't try it during the test: ☰ → Settings → **Autocorrect and auto-capitals** on, make a checklist in a new note, press Return, type. If the second item lands beside its checkbox, tell me and I'll turn autocorrect on by default.
+- **Autocorrect in notes is on**, as you asked, since Return in checklists behaved on your phone. If it ever adds blank lines with an external keyboard, the switch is in ☰ → Settings (that case is #98).
 - **#88, Windows re-test** (about 10 minutes next time you're on the PC): `git pull`, `npm ci`, `cargo tauri dev`, then the #88 checklist. It now also covers this work's desktop changes: tabs reopening after a restart, "New note" never replacing an existing note, renames onto a taken name being refused.
 - **TestFlight builds expire after 90 days.** The current one, `0.3.0.5`, runs out on Mar 9, 2027; a new build resets the clock.
 
