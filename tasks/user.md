@@ -1,3 +1,54 @@
+# M3 sync (#21): built, and it needs you for two short tests
+
+Branch `issue-21-github-sync`, in the worktree `.claude/worktrees/issue-21-github-sync`. **Nothing is pushed.** Your normal doc-md, your vault and the two dev apps you had running are untouched.
+
+What works without you (all done): 575 frontend tests and 73 Rust tests, the build, the iOS compile check, the phone and desktop screens by hand in the browser (screenshots in `.verify/m3-*`), GitHub refusing a made-up token through the real transport, and the macOS keychain keeping and forgetting a throwaway value.
+
+What only you can do: paste a real token. I never see it; it goes from the app's own field to the keychain.
+
+## Part 1: the Mac, about 5 minutes
+
+**On screen there is a window titled "doc-md (sync test)".** It is a separate copy of the desktop app, started from the sync branch, with its own scratch vault of 7 small files (`.verify/sync-test-vault`). It is not your real app and does not see your notes.
+
+1. **Create the token.** github.com → your picture → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token.
+   - Name: anything, for example `doc-md Mac test`. Expiration: your choice.
+   - Repository access: **Only select repositories** → `paperhurts/dm-notes`. (I created that repository: private, empty.)
+   - Permissions → Repository permissions → **Contents: Read and write**. Nothing else. ("Metadata: Read-only" is added by GitHub itself.)
+   - Generate, and copy the token (`github_pat_…`). **Do not paste it into this chat.**
+2. **In the "doc-md (sync test)" window:** press ⌘ + `,` (Settings) and scroll to **Sync**. Repository: `paperhurts/dm-notes`. Access token: paste. Press **Connect**.
+   - Expected, after a second or two: "**Connect to paperhurts/dm-notes** … paperhurts/dm-notes is empty. This computer has 6 notes and 1 other file … 7 files will be uploaded. **Nothing is deleted.**" with the buttons Cancel and **Upload and sync**.
+   - If macOS asks whether doc-md may use the keychain: **Always Allow**.
+   - If it shows a red message instead, tell me the message; it is written to say what is wrong (token refused, repository not found, token cannot write, repository is public).
+3. Press **Upload and sync**. Expected: the section now reads "**Synced just now**" with `paperhurts/dm-notes` under it, and the top bar shows "Synced just now" next to the vault name.
+4. **Tell me "connected".** I then run the round trip from here and report: the files and bytes in the repository, a local edit becoming a commit, an edit made in the repository arriving in the scratch vault with its time, two devices editing different lines (merged) and the same line (both kept), a delete, and awkward files (CRLF, a byte-order mark, an emoji name, a PNG).
+
+**If the window is gone**, this starts it again (from a terminal; I ran exactly this):
+
+```bash
+cd .claude/worktrees/issue-21-github-sync && npx tauri dev --config '{"identifier":"com.docmd.app.synctest","build":{"devUrl":"http://localhost:5425","beforeDevCommand":"npx vite --port 5425 --strictPort"},"app":{"windows":[{"title":"doc-md (sync test)","width":1200,"height":800,"resizable":true,"fullscreen":false,"disableInputAccessoryView":true}]}}' -- --no-default-features
+```
+
+## Part 2: the iPhone, about 10 minutes, after part 1
+
+Before this part I empty the test files out of the repository again (by deleting them in the scratch vault and letting sync carry the delete), so your phone does not receive seven test notes. I will say when that is done and give the exact command for the phone build then, because it needs port 5420, which your two running dev apps hold.
+
+What you will do on the phone, so you know what is coming:
+
+1. ☰ → Settings → **GitHub sync**. Repository `paperhurts/dm-notes`, paste a token (the same one, or a second one made the same way and named for the phone), **Connect**. Read the preview: it says how many of the phone's notes go up. Press the button.
+2. Write a note on the phone, then put the app away. Within about half a minute it shows up in the Mac's "doc-md (sync test)" window (click the window once: a computer checks on focus).
+3. On the Mac, edit that note. Open doc-md on the phone: the edit is there.
+4. Conflict: turn on airplane mode on the phone, change one line of a note on the phone and the *same* line on the Mac, wait for the Mac to say "Synced", turn airplane mode off and open doc-md. Expected: a notice that the note was edited on two devices, the phone's text still in the note, and a second note named "… (conflict from Mac …)" holding the Mac's text.
+5. Look at the home grid after the first sync: notes that came from the Mac sit where their edit dates put them, not all at the top.
+
+## After both parts
+
+- I push the branch and open the PR (it will say "Closes #21").
+- **Windows** cannot be tested from here: connect your real vault there once the PR is merged; the steps are the same as part 1, and I added the Windows-specific points to #88.
+- The test left commits in `paperhurts/dm-notes`. It is private, and the history does no harm, but if you would rather start clean, delete the repository on github.com and create it again before you connect your real vaults.
+- To remove what this test put on the Mac: the scratch vault is `.verify/sync-test-vault` in the worktree; the test app's settings are `~/Library/Application Support/com.docmd.app.synctest`; and Disconnect in the test app removes the token from the keychain.
+
+---
+
 # M2, the Keep-style phone UI (#73, #84): done, your iPhone test passed 2026-12-11
 
 Pushed as a PR from `issue-73-mobile-shell`. The test steps you ran are in this file's history at commit `70c18a8`.

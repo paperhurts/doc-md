@@ -186,11 +186,11 @@ doc-md/
 31. Desktop sticky notes via multi-window (#38) ✅ — depends on 30 (tray toggle entry)
 
 ### Phase 12: Team Sharing — NOT STARTED
-32. Git/GitHub vault sync (#21) — **pulled forward into Phase 13 as M3** (GitHub API sync engine, see docs/MOBILE.md)
-33. Conflict surfacing UI — v1 ships as conflict copies in #21; a richer "theirs/mine" UI stays here
+32. Git/GitHub vault sync (#21) — **pulled forward into Phase 13 as M3** and built there (GitHub API sync engine, see docs/MOBILE.md)
+33. Conflict surfacing UI — v1 shipped with #21: conflict copies, a notice, and a list in Settings → Sync. A side-by-side "this one / the other" screen is #113
 34. Attribution via git history
 
-### Phase 13: Mobile — iOS first, replace Google Keep (#71) — IN PROGRESS (M1 done 2026-12-10; M2 done 2026-12-11)
+### Phase 13: Mobile — iOS first, replace Google Keep (#71) — IN PROGRESS (M1 done 2026-12-10; M2 done 2026-12-11; M3 built 2026-12-12, device tests open)
 Design + rationale: `docs/MOBILE.md`. Tauri 2 iOS reusing the Svelte frontend; CI-built on macOS runners and shipped via TestFlight; dev loop (`tauri ios dev` + Safari Web Inspector) on Sid's M1 MacBook Air. Notes sync to the private `paperhurts/dm-notes` repo.
 
 **MVP**
@@ -198,7 +198,8 @@ Design + rationale: `docs/MOBILE.md`. Tauri 2 iOS reusing the Svelte frontend; C
 36. M2 Mobile shell (#73): **DONE 2026-12-11** (built 2026-12-09; passed the simulator check and Sid's iPhone test). Keep-style home grid, full-screen live-preview editor, keyboard toolbar, drawer, long-press sheet, phone settings with a debug log. Photo buttons moved to 39 (M5). What was built and why it differs from the spec: `docs/MOBILE.md` → "As built"
     - 36a. Reopen open notes after a reload or restart (#84): **DONE with 36.** Desktop tabs + the phone's open note, stored vault-relative in localStorage
     - 36b. Follow-ups filed from 36: #91 desktop undo after a tab switch overwrites the note (fixed, PR #99), #98 Return in lists adds a blank line with autocorrect on and a hardware keyboard (fine with the on-screen keyboard), #92 wikilink taps + backlinks on the phone, #93 atomic note writes, #94 one frontmatter detector
-37. M3 Sync via private GitHub repo (#21): TS 3-way sync core + Rust keychain/HTTP transport — core parallel with 35–36; on-device test needs 35
+37. M3 Sync via private GitHub repo (#21): **BUILT 2026-12-12** on `issue-21-github-sync`; open: the round trip against the real `paperhurts/dm-notes` from the Mac, and Sid's iPhone test. Pure-TS sync core (`src/lib/sync/`: three-way plan, line merge, conflict copies, edit times in commit messages) tested against a fake GitHub; Rust host (`src-tauri/src/sync/`: token in the OS keychain, GitHub calls checked for shape, content and order, guarded atomic writes); phone and desktop screens, automatic on both. As built: `docs/MOBILE.md` → "Sync engine"
+    - 37a. Follow-ups filed from 37: #111 rename on one device + edit on another gives two notes, #112 pull-to-refresh on the phone, #113 side-by-side conflict screen, #114 GitHub device-flow sign-in, #115 sticky windows can save over a pulled change; Windows test added to #88, Android keystore noted on #79
 38. M4 Google Keep import from Takeout (#74): pure-TS converter, desktop command — independent; reaches the phone via 37
 39. M5 Photos from camera/library (#75) — depends on 35 (Info.plist) + 36 (toolbar). Includes the photo buttons on the home bottom bar and the keyboard toolbar
 40. M6 iOS Share Extension (#76) — depends on 35 (committed gen/apple, signing); App Group + Swift target, last because most native-heavy

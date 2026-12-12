@@ -846,6 +846,43 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// Talks to the real api.github.com (TLS, headers, error mapping), with
+    /// a token that does not exist. Run by hand:
+    /// `cargo test --no-default-features live_ -- --ignored`
+    #[test]
+    #[ignore = "needs the network"]
+    fn live_github_refuses_a_made_up_token() {
+        let (host, dir) = test_host("live");
+        let made_up = "github_pat_THIS_IS_NOT_A_REAL_TOKEN_000000000000";
+        let err = connect(&host, "v1", "octocat/Hello-World", made_up).unwrap_err();
+        assert_eq!(err, "GitHub did not accept that token.");
+        // Nothing was stored for a refused token
+        assert!(!status(&host, "v1").connected);
+        assert_eq!(host.store().unwrap().get("v1").unwrap(), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Uses the real OS keychain with a throwaway value, and removes it
+    /// again. Run by hand: `cargo test --no-default-features live_ -- --ignored`
+    #[test]
+    #[ignore = "touches the real keychain"]
+    fn live_the_os_keychain_keeps_and_forgets_a_value() {
+        let keychain = Keychain::open().expect("the platform has a keychain");
+        let account = format!("selftest-{}", std::process::id());
+        let value = "not-a-token-just-a-self-test";
+
+        assert_eq!(keychain.get(&account).unwrap(), None);
+        keychain.set(&account, value).unwrap();
+        assert_eq!(keychain.get(&account).unwrap().as_deref(), Some(value));
+        // Saving again replaces, it does not duplicate
+        keychain.set(&account, "second value").unwrap();
+        assert_eq!(keychain.get(&account).unwrap().as_deref(), Some("second value"));
+        keychain.delete(&account).unwrap();
+        assert_eq!(keychain.get(&account).unwrap(), None);
+        // Deleting what is not there is fine
+        keychain.delete(&account).unwrap();
+    }
+
     #[test]
     fn the_repository_must_be_reachable_and_private() {
         let private = r#"{"full_name":"paperhurts/dm-notes","private":true,"default_branch":"main"}"#;

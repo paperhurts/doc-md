@@ -45,6 +45,16 @@ export type DownloadResult =
   | { kind: "skipped" }
   | { kind: "refused"; response: ApiResponse };
 
+/**
+ * A modified time as the backend takes it: whole milliseconds, or null for
+ * "now". A time that is not a sane number (it can come from a commit message
+ * someone edited) is dropped rather than failing the whole write.
+ */
+function wholeMs(modified: number | undefined): number | null {
+  if (modified === undefined || !Number.isFinite(modified) || modified <= 0) return null;
+  return Math.min(Math.trunc(modified), 8.64e15);
+}
+
 export async function syncStatus(): Promise<SyncStatusInfo> {
   if (!isTauri()) return mockSync.status();
   return await invoke("sync_status");
@@ -101,7 +111,7 @@ export async function syncWriteText(
   expect: string | null,
 ): Promise<boolean> {
   if (!isTauri()) return mockSync.writeText(path, text, modified, expect);
-  return await invoke("sync_write_text", { path, text, modified: modified ?? null, expect });
+  return await invoke("sync_write_text", { path, text, modified: wholeMs(modified), expect });
 }
 
 /** Delete a vault file if it is still the version with blob SHA `expect`. False when it was not. */
@@ -122,7 +132,7 @@ export async function syncDownloadBlob(
   expect: string | null,
 ): Promise<DownloadResult> {
   if (!isTauri()) return mockSync.downloadBlob(sha, path, modified, expect);
-  return await invoke("sync_download_blob", { sha, path, modified: modified ?? null, expect });
+  return await invoke("sync_download_blob", { sha, path, modified: wholeMs(modified), expect });
 }
 
 export async function syncLoadState(): Promise<string | null> {

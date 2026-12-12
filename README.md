@@ -2,7 +2,7 @@
 
 A local-first markdown knowledge management app — an Obsidian alternative built with **Tauri 2** (Rust) and **Svelte 5**.
 
-Notes are stored as **plain markdown files** on disk. No proprietary formats, no cloud lock-in. Targets **Windows, macOS, iOS, and Android** from a single codebase. An iPhone build runs via a private TestFlight beta, with its own Keep-style phone UI (see [On the phone](#on-the-phone)). Sync is next (design: [docs/MOBILE.md](docs/MOBILE.md); build and dev loop: [RELEASING.md → iOS](RELEASING.md#ios-testflight)).
+Notes are stored as **plain markdown files** on disk. No proprietary formats, no cloud lock-in. Targets **Windows, macOS, iOS, and Android** from a single codebase. An iPhone build runs via a private TestFlight beta, with its own Keep-style phone UI (see [On the phone](#on-the-phone)). Notes sync between your devices through a private GitHub repository that you own (see [Sync between devices](#sync-between-devices); design: [docs/MOBILE.md](docs/MOBILE.md); iPhone build and dev loop: [RELEASING.md → iOS](RELEASING.md#ios-testflight)).
 
 **⬇️ [Download the latest release](https://paperhurts.github.io/doc-md/)** — installers for Windows, macOS, and Linux, with install instructions. (Or browse [raw releases](https://github.com/paperhurts/doc-md/releases).)
 
@@ -16,6 +16,7 @@ Notes are stored as **plain markdown files** on disk. No proprietary formats, no
 - **Kanban boards** — Any note with `kanban: true` frontmatter opens as a drag & drop board (`## headings` = columns, `- [ ]` items = cards). Boards stay plain markdown: diffable, syncable, editable as text
 - **Sticky notes** — Pop any note out as a small always-on-top desktop sticky (📌 Stick button or command palette). Toggle all stickies from the tray; positions persist across restarts. Each sticky keeps the theme that was active when you popped it out — switch themes between pop-outs to build a color-coded desktop mosaic
 - **System tray** — Closing the window minimizes to the tray (setting-gated); tray menu: Show, Toggle sticky notes, Quit
+- **Sync between devices** — Connect a vault to a private GitHub repository and it stays in step on every device, by itself. Edits to different lines of the same note merge; edits to the same line keep both versions as two notes. See [Sync between devices](#sync-between-devices)
 - **Wiki links** — `[[note-name]]` linking with `[[` autocomplete, Ctrl+Click navigation, and backlinks panel
 - **Full-text search** — MiniSearch-powered instant search with highlighted snippets (Ctrl+Shift+F)
 - **Graph view** — D3 force-directed visualization with current-note highlighting and folder coloring (Ctrl+Shift+G)
@@ -83,7 +84,7 @@ npm test
 cd src-tauri && cargo test --lib
 ```
 
-Running `npm run dev` and opening http://localhost:5420 in a plain browser starts the app in **mock mode**. Add `?mobile=1` (http://localhost:5420/?mobile=1) to get the phone UI instead of the desktop one; a phone-sized window (390×844) shows it as it looks on an iPhone. In mock mode an in-memory demo vault backs all file operations, so the full UI (including kanban, live preview, and image paste) works without Tauri. This mode powers the screenshot verification in `.verify/` (git-ignored).
+Running `npm run dev` and opening http://localhost:5420 in a plain browser starts the app in **mock mode**. Add `?mobile=1` (http://localhost:5420/?mobile=1) to get the phone UI instead of the desktop one; a phone-sized window (390×844) shows it as it looks on an iPhone. In mock mode an in-memory demo vault backs all file operations, so the full UI (including kanban, live preview, and image paste) works without Tauri. Sync works there too, against an in-memory stand-in for GitHub: Settings → Sync accepts any repository name and any made-up token of ten characters or more, and nothing leaves the page. This mode powers the screenshot verification in `.verify/` (git-ignored).
 
 ## Project Structure
 
@@ -97,6 +98,7 @@ doc-md/
 │       ├── mobile/         # Phone screens: home grid, note, drawer, sheets, settings
 │       ├── editor/         # CodeMirror setup, theme, wikilink plugin, autocomplete
 │       ├── services/       # Tauri IPC, parser, indexer, search
+│       ├── sync/           # Vault sync core: plan, merge, engine, fake GitHub for tests
 │       ├── stores/         # Svelte 5 rune-based state management
 │       └── types/          # TypeScript interfaces
 ├── src-tauri/              # Tauri/Rust backend
@@ -105,6 +107,7 @@ doc-md/
 │   └── src/
 │       ├── lib.rs          # App entry, plugin registration
 │       ├── watcher.rs      # File system watcher (desktop only)
+│       ├── sync/           # Vault sync host: keychain, GitHub transport, file bytes
 │       └── commands/       # Tauri command handlers (file I/O, vault)
 ├── PLAN.md                 # 10-phase implementation plan
 ├── PROJECT_STATUS.md       # Current project state
@@ -120,10 +123,40 @@ The iPhone app is the same notes in a layout made for a thumb. It keeps your vau
 - **Take a note…** (or the **+** button) starts a note and opens the keyboard. The checkbox button next to it starts a checklist. A new note is saved once you type something; an empty one is not kept. New notes go to `inbox/` (Settings → New notes go to).
 - **In a note:** the field at the top is the title, and it is the note's file name. A note you leave untitled is named by date and time. The toolbar above the keyboard adds checklist items, bullets, headings, bold, italic, `[[` note links, `#` labels, undo and redo.
 - **Pin, archive, labels, delete:** the pin and ⋮ buttons in a note, or press and hold a card on the home grid. These are stored in the note's frontmatter (`pinned: true`, `archived: true`, `tags: [a, b]`), so the desktop app sees them too. The phone hides that block while you edit.
-- **Menu (☰):** Notes, Archive, your labels, your folders, and Settings (theme, text size, autocorrect, where new notes go).
+- **Menu (☰):** Notes, Archive, your labels, your folders, **Sync now** (once the phone is connected), and Settings (theme, text size, autocorrect, where new notes go, sync).
 - The app reopens the note you were in if iOS reloads it in the background.
 
-Not on the phone yet: sync, photos from the camera, following a `[[link]]` by tapping it, graph view, kanban boards as boards (they open as text), and transcription.
+Not on the phone yet: photos from the camera, following a `[[link]]` by tapping it, graph view, kanban boards as boards (they open as text), and transcription.
+
+## Sync between devices
+
+doc-md can keep a vault in step across your devices through a **private GitHub repository that you own**. Notes stay plain files on every device; GitHub holds a copy and every earlier version. There is no doc-md server.
+
+**Set up, once**
+
+1. On github.com, create a **private** repository for your notes (empty is fine). doc-md refuses to sync to a public one.
+2. Create an access token for it: Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token. Under *Repository access* pick **Only select repositories** and choose the notes repository. Under *Permissions → Repository permissions* set **Contents** to **Read and write**. Nothing else is needed. Make one token per device if you like; each can be revoked on its own.
+3. On each device: Settings → Sync (on a computer: Ctrl/⌘ + `,`; on the phone: ☰ → Settings → GitHub sync). Type the repository as `owner/name`, paste the token, press **Connect**.
+4. The app shows what connecting will do (how many files go up, how many come down, how many exist in both) and does nothing until you press the button. Connecting never deletes or overwrites anything: a note that exists on both sides with different text is kept twice.
+
+The token is stored in the operating system's keychain (Keychain on macOS and iOS, Credential Manager on Windows, Secret Service on Linux), not in the vault and not in the app's settings. The app can use it only for that one repository.
+
+**From then on** sync runs by itself: when the app starts, about 20 seconds after you stop editing, on the phone whenever the app is opened or put away, and on a computer whenever its window gets focus and every 5 minutes. **Sync now** (Settings → Sync, the phone's menu) does it at once. The status reads "Synced 2 min ago", "Offline", and so on; on a computer it is also in the top bar.
+
+**When two devices edit the same note**
+
+- Different lines: the edits are combined (ticking different checklist items on two devices just works).
+- The same line: both versions are kept. The note keeps the text of the device that noticed, and the other version is saved beside it as `Name (conflict from <device> <date> <time>).md`. The app tells you, and Settings → Sync lists these copies. Compare, keep what you want, delete the copy.
+- Deleted on one device, edited on the other: the edit wins and the note stays.
+- A note renamed on one device and edited on another before they sync becomes two notes.
+
+**Good to know**
+
+- A pulled note keeps the time it was last edited on the other device, so the phone's newest-first grid stays in order.
+- Not synced: hidden files and folders (names starting with a dot), `node_modules`, `target`, symlinks, files over 50 MB, and names a device cannot hold (on Windows: `: ? * < > | "`). They are left alone on both sides; Settings → Sync lists them.
+- **Disconnect** (Settings → Sync) removes the token from that device. Notes stay where they are, on the device and in the repository. To cut a device off from elsewhere, revoke its token on github.com.
+- Don't also commit to the synced folder by hand with git. Cloning the repository somewhere else to browse its history is fine.
+- Each computer vault has its own connection; the phone has one vault.
 
 ## Keyboard Shortcuts
 

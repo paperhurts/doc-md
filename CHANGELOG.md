@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Features
+- **Sync between devices** (#21) — connect a vault to a private GitHub repository that you own (Settings → Sync) and it stays in step on every device: when the app starts, about 20 seconds after you stop editing, whenever the phone app is opened or put away, and on a computer on window focus and every 5 minutes. "Sync now" does it at once.
+  - Connecting shows what it will do first (files to upload, to download, in both) and never deletes or overwrites: a note that exists on both sides with different text is kept twice.
+  - Two devices editing different lines of a note are merged, including ticks on neighbouring checklist items. Editing the same line keeps both versions: the other device's is saved beside the note as `Name (conflict from <device> <date> <time>).md`, with a notice and a list in Settings → Sync. An edit always beats a delete.
+  - A pulled note keeps the time it was last edited on the other device, so the phone's newest-first grid stays in order.
+  - The access token (fine-grained, one repository, Contents: Read and write) is kept in the operating system's keychain and can only be used for that repository. A public repository is refused.
+  - Set-up and details: README → "Sync between devices".
 - **iPhone app** (#71, #72) — doc-md runs on iOS, built in CI and installed through TestFlight. The vault is the app's own folder, visible in Files → On My iPhone → doc-md.
 - **Keep-style phone UI** (#73) — a home grid of note cards (pinned first, newest first), search that narrows the grid as you type, label chips, and a menu with Archive, labels and folders. Notes open full screen with a title field, tappable checkboxes, and a toolbar above the keyboard (checklist, bullet, heading, bold, italic, `[[`, `#`, undo, redo). Pin, archive, labels and delete from the note or by pressing and holding a card. Pin, archive and labels are stored in the note's frontmatter, so desktop sees them too.
 - **Open notes come back after a restart** (#84) — the desktop app reopens the tabs you had open, with the same one active; the phone reopens the note you were in when iOS reloads the app.
@@ -21,6 +27,7 @@
 - Renaming in the file tree keeps the vault's own path separator.
 
 ### Infrastructure
+- Sync (#21): new Rust dependencies `keyring-core` with one keychain store per platform, `sha1`, and `ureq` on every platform (it was desktop-only, for the transcription model download); new npm dependency `node-diff3` (three-way merge).
 - Tauri 2.10 → 2.13 (required for iOS 27); iOS builds on Xcode 27.
 - Auto-save, rename and delete run on a single write queue in the vault store.
 - The file listing reports each file's modified time.
