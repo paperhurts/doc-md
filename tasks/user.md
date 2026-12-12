@@ -35,11 +35,24 @@ cd .claude/worktrees/issue-21-github-sync && npx tauri dev --config '{"identifie
 
 ## Part 2: the iPhone, about 10 minutes, after part 1
 
-Before this part I empty the test files out of the repository again (by deleting them in the scratch vault and letting sync carry the delete), so your phone does not receive seven test notes. I will say when that is done and give the exact command for the phone build then, because it needs port 5420, which your two running dev apps hold.
+The repository is ready for the phone: with your OK (2026-12-12, 13:18) I deleted the 8 test files from the scratch vault and sync removed them from `paperhurts/dm-notes`, which now holds only `.gitattributes`. (They are still in the repository's history.) The Rust part of the phone build is pre-built in the worktree.
+
+**Start the phone build:**
+
+1. Stop the old phone dev session with Ctrl+C in its terminal (the `tauri ios dev HK-16` that runs from the main checkout). It holds port 5420 and serves the build without sync.
+2. With the phone plugged in and unlocked:
+
+```bash
+cd .claude/worktrees/issue-21-github-sync && npx tauri ios dev HK-16
+```
+
+I could not run this command to the end myself (it needs your phone and port 5420); I checked its options and pre-built the Rust library for the phone. Two things have never run on iOS and are the first suspects if Connect misbehaves: the system dialog ("Connect this vault to …?") and the phone's keychain. Tell me exactly what you see.
+
+Keep the Mac's "doc-md (sync test)" window open: it is the other device. Connecting the phone uploads the phone's notes to `dm-notes`, and the Mac test app then downloads them into its scratch vault (`.verify/sync-test-vault`).
 
 What you will do on the phone, so you know what is coming:
 
-1. ☰ → Settings → **GitHub sync**. Repository `paperhurts/dm-notes`, paste a token (the same one, or a second one made the same way and named for the phone), **Connect**. Read the preview: it says how many of the phone's notes go up. Press the button.
+1. ☰ → Settings → **GitHub sync**. Repository `paperhurts/dm-notes`, paste a token (the same one, or a second one made the same way and named for the phone), **Connect**, and confirm the system dialog. Read the preview: it should say the repository is empty and how many of the phone's files will be uploaded. Press the button. Expected: "Synced just now".
 2. Write a note on the phone, then put the app away. Within about half a minute it shows up in the Mac's "doc-md (sync test)" window (click the window once: a computer checks on focus).
 3. On the Mac, edit that note. Open doc-md on the phone: the edit is there.
 4. Conflict: turn on airplane mode on the phone, change one line of a note on the phone and the *same* line on the Mac, wait for the Mac to say "Synced", turn airplane mode off and open doc-md. Expected: a notice that the note was edited on two devices, the phone's text still in the note, and a second note named "… (conflict from Mac …)" holding the Mac's text.

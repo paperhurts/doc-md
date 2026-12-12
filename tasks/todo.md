@@ -17,7 +17,8 @@ Sid's calls: desktop and phone both automatic; conflicts = notice + list in Sett
 - [x] Live checks: GitHub refuses a made-up token through the real transport; the macOS keychain keeps and forgets a value. The "doc-md (sync test)" app runs from the worktree with the scratch vault `.verify/sync-test-vault`
 - [x] Two independent reviews (data loss, security): all findings fixed with tests (84b53c0). Critical: a 404 on the branch read as an empty repository would have deleted local notes. Filed #116, #117; #115 fixed
 - [x] 4. Real round trip against `paperhurts/dm-notes` from the Mac desktop dev build: PASSED 2026-12-12 13:00–13:11 (Sid connected; first connect to the empty repo, exact bytes, edits both ways, merge, conflict copy, deletes, binaries; table in PROJECT_STATUS.md)
-- [ ] 5. iPhone, by Sid, from `tasks/user.md`
+- [x] Test files removed again (Sid's OK, 13:18): 8 files deleted from the scratch vault, sync removed them from `dm-notes` (only `.gitattributes` left). iOS Rust library pre-built in the worktree
+- [ ] 5. iPhone, by Sid, from `tasks/user.md` part 2 (stop the old `tauri ios dev`, run it from the worktree)
 - [ ] Review of the diff (token path, silent failures), docs, handoff
 
 ## 2026-12-09 → 12-11: M2 mobile shell (#73) + reopen open notes (#84). DONE, pushed as a PR
