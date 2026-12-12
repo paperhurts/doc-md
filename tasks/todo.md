@@ -16,6 +16,7 @@ Branch `issue-91-undo-across-tabs` (from `main`), pushed.
 - [x] Pushed, PR opened (closes #91)
 - [x] 2026-12-10: `main` moved (PR #105, #96). Merged it into the branch, kept both sides in CHANGELOG, PROJECT_STATUS, `tasks/user.md`, `tasks/todo.md`; 177 tests and the build pass
 - [x] 2026-12-11: `main` moved again (PR #107, #97). Merged it in; only `tasks/user.md` conflicted (both sections kept); 193 tests and the build pass
+- [x] 2026-12-11: `main` moved a third time (PR #108, #106). Merged it in; only `tasks/lessons.md` conflicted (all three lessons kept); 201 tests and the build pass
 - [ ] CI green, then merge (Sid's call)
 - [ ] When this meets `issue-73-mobile-shell`: code merges cleanly; resolve the doc conflicts (CHANGELOG `## Unreleased`, PROJECT_STATUS, `tasks/user.md`, `tasks/todo.md`)
 
@@ -67,7 +68,7 @@ Plan: ~/.claude/plans/vast-yawning-clover.md (three phases, two PRs).
 **Phase B:** `tauri ios init` (after signing identity exists), commit gen/apple, `tauri ios dev` on iPhone, device fixes → PR 2
 **Phase C:** Apple setup + secrets → ios.yml → TestFlight → #72 acceptance
 
-## 2026-12-10: #97 macOS Ctrl+D / Ctrl+K change the note. TESTED, PR OPEN
+## 2026-12-10: #97 macOS Ctrl+D / Ctrl+K change the note. DONE, MERGED 2026-12-11 (PR #107)
 Branch `issue-97-mac-ctrl-d`, worktree `.claude/worktrees/nervous-khorana-5783cf`. The plan was the eight steps in the task that started this session.
 - [x] Branch from `main`
 - [x] Window shortcuts checked against CodeMirror's Mac-only bindings: Ctrl+D, Ctrl+K, Ctrl+Shift+F and Ctrl+Shift+E collide; Ctrl+S, Ctrl+comma, Ctrl+Shift+G and the zoom keys do not
@@ -79,4 +80,20 @@ Branch `issue-97-mac-ctrl-d`, worktree `.claude/worktrees/nervous-khorana-5783cf
 - [x] Follow-ups filed: #100, #101, #102, #103, #104
 - [x] Sid: handoff test passed in the real app (2026-12-10)
 - [x] Rebased onto PR #105 (182 tests, build green), pushed, PR open
-- [ ] Merge when Sid says so; then close #97
+- [x] Merged as PR #107 on 2026-12-11 (Sid's OK); #97 closed
+
+## 2026-12-10: #106 palette keys (two rows per press, no scrolling). DONE, MERGED 2026-12-11 (PR #108)
+Branch `issue-106-palette-keys`, stacked on `issue-97-mac-ctrl-d` in the same worktree (Sid's test server was running from it, so no branch switch that changes files).
+- [x] Issue filed (#106)
+- [x] Failing test first (`CommandPalette.keys.test.ts`: 4 of 4 failed)
+- [x] Fix: one `handleKeydown` binding in `CommandPalette.svelte`
+- [x] `npm test` (169), `npm run build`, browser check with real key presses
+- [x] CHANGELOG, PROJECT_STATUS, handoff in `tasks/user.md`
+- [x] Sid: row-by-row confirmed; second report: the list does not scroll with the arrows
+- [x] Failing tests first, then `revealSelected()` + reset to the top on a new filter or list (8 tests in the file, 173 in all)
+- [x] Browser check: all 17 rows down and up, each highlighted row inside the list's box; filter after scrolling
+- [x] Lesson written (walk a list to its end)
+- [x] Sid: scroll check passed in the real app (2026-12-10)
+- [x] Unused `.claude/worktrees/issue-106-palette-keys` deleted with Sid's OK
+- [x] Rebased onto the pushed #97 branch (190 tests, build green), pushed, PR open
+- [x] Merged as PR #108 on 2026-12-11, after PR #107 (Sid's OK); #106 closed
