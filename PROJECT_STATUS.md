@@ -352,7 +352,7 @@ Sid found it while testing #97. On branch `issue-106-palette-keys`, **stacked on
 - A spare checkout made by mistake for this fix (`.claude/worktrees/issue-106-palette-keys`, no commits) was deleted on 2026-12-10 with Sid's OK.
 
 ## Recent Work (2026-12-11 → 12, M3 sync)
-Plan approved by Sid: `~/.claude/plans/cuddly-stirring-hummingbird-of-265dc8bf-d15c-4b1f-b24a-5817c63a2396.md`. Branch `issue-21-github-sync` in the worktree `.claude/worktrees/issue-21-github-sync`, **not pushed** (handoff first). The main checkout was serving Sid's two dev apps, so this work never switched its branch.
+Plan approved by Sid: `~/.claude/plans/cuddly-stirring-hummingbird-of-265dc8bf-d15c-4b1f-b24a-5817c63a2396.md`. Branch `issue-21-github-sync` in the worktree `.claude/worktrees/issue-21-github-sync`. **Pushed and opened as PR #119 on 2026-12-12**, after Sid's handoff test passed on the Mac and the iPhone and she said to push. The main checkout was serving Sid's two dev apps, so this work never switched its branch.
 
 **Sid's calls (2026-12-11):** desktop and phone both sync, both automatic; conflicts show a notice plus a list in Settings → Sync; first connect combines both sides after a preview; "last edited" order survives a pull because edit times travel with each sync commit.
 

@@ -1,9 +1,9 @@
 # Session scratchpad
 
-## 2026-12-11 →: M3 vault sync through a private GitHub repo (#21). IN PROGRESS
+## 2026-12-11 → 12-12: M3 vault sync through a private GitHub repo (#21). DONE, pushed as PR #119
 
 Plan (approved by Sid 2026-12-11): `~/.claude/plans/cuddly-stirring-hummingbird-of-265dc8bf-d15c-4b1f-b24a-5817c63a2396.md`.
-Branch `issue-21-github-sync` in the worktree `.claude/worktrees/issue-21-github-sync`. Not pushed until Sid passes the handoff test.
+Branch `issue-21-github-sync` in the worktree `.claude/worktrees/issue-21-github-sync`.
 
 Sid's calls: desktop and phone both automatic; conflicts = notice + list in Settings → Sync; first connect combines after a preview; edit times travel with each sync commit.
 
@@ -23,7 +23,9 @@ Sid's calls: desktop and phone both automatic; conflicts = notice + list in Sett
 - [x] Sid's go-ahead to push and open the PR once the last two items are done (17:43: "sure")
 - [x] Mac with its window hidden: measured first (behind another app: every timer on time; hidden: none of three), then fixed with a clock in Rust (`sync/heartbeat.rs` → `syncStore.heartbeat()`), tests first; hidden runs at 17:48 → 17:53 and 18:08 → 18:13 on schedule
 - [x] Final runs: `npm test` 614, `npm run build`, `cargo test --no-default-features` 84, iOS check clean
-- [ ] The Mac account name taken out of the handoff's paths, in the files and in the unpushed commits (the repository is public); then push and open the PR ("Closes #21", also #115)
+- [x] The Mac account name taken out of the handoff's paths, in the files and in the then-unpushed commits (the repository is public)
+- [x] Pushed; PR #119 ("Closes #21", "Closes #115"); note on #79 (Android needs its own way to finish a sync after the app is hidden)
+- [ ] After the merge, Sid: the one-minute put-away check on the TestFlight build (`tasks/user.md`); Windows on #88
 
 ## 2026-12-09 → 12-11: M2 mobile shell (#73) + reopen open notes (#84). DONE, pushed as a PR
 

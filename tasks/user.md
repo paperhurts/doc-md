@@ -1,4 +1,4 @@
-# M3 sync (#21): built, and both of your tests have passed
+# M3 sync (#21): both of your tests passed; it is PR #119
 
 Branch `issue-21-github-sync`, in the worktree `.claude/worktrees/issue-21-github-sync`. Your normal doc-md and your vault are untouched. **The commands in this file start from your doc-md folder** (the main checkout); I ran each of them with the full path to that folder in front.
 
@@ -61,7 +61,8 @@ The TestFlight build after the merge has none of these ties.
 
 ## After both parts
 
-- You said to push once the last measurements and runs are done (2026-12-12, 17:43). The PR says "Closes #21".
+- Pushed on your go-ahead (2026-12-12, 17:43) as **PR #119**, which closes #21 and #115. Merging is yours to do.
+- **Still running on the Mac after the test:** the "doc-md (sync test)" window (yours; quit it when you like, your real doc-md is separate) and the dev server the phone build loads from (started by Claude at 17:03; while it runs, the phone app works on your home Wi-Fi). The phone keeps this development build until you install from TestFlight.
 - **One check for the TestFlight build after the merge** (one minute): write a note on the phone, put it away at once, and look for it on another device or on github.com without opening the phone again. It passed on the development build; the TestFlight build talks to its Rust side a different way, and this has not run there yet.
 - **Windows** cannot be tested from here: connect your real vault there once the PR is merged; the steps are the same as part 1, and I added the Windows-specific points to #88.
 - The test left commits in `paperhurts/dm-notes`. It is private, and the history does no harm, but if you would rather start clean, delete the repository on github.com and create it again before you connect your real vaults.
