@@ -6,7 +6,9 @@ What works without you (all done): 594 frontend tests and 82 Rust tests, the bui
 
 What only you can do: paste a real token. I never see it; it goes from the app's own field to the keychain.
 
-## Part 1: the Mac, about 5 minutes
+## Part 1: the Mac: DONE, passed 2026-12-12
+
+You connected at 13:00; I ran the round trip from the shell until 13:11. Everything passed: first connect to the empty repository, exact bytes for every file (CRLF, byte-order mark, emoji name, PNG), a local edit becoming a commit in about 15 seconds, an edit in the repository arriving in 24 seconds with its own time, two sides editing different lines (merged) and the same line (both kept), deletes and binary files both ways. The table is in `PROJECT_STATUS.md`. The steps you followed are kept below for the record.
 
 **The test runs in a window titled "doc-md (sync test)".** It is a separate copy of the desktop app, started from the sync branch, with its own scratch vault of 7 small files (`.verify/sync-test-vault`). It is not your real app and does not see your notes.
 

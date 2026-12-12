@@ -1,12 +1,12 @@
 # Project Status
 
-**Last updated**: 2026-12-12 (M3 sync built; waiting for the test against the real notes repository and on the iPhone)
+**Last updated**: 2026-12-12 (M3 sync built; the round trip against the real notes repository passed on the Mac; the iPhone test is next)
 **Release**: v0.3.0 **PUBLISHED** 2026-08-12 (7 artifacts, all platforms, unsigned — #43 on hold). Took 3 tag attempts; release CI hardened: ubuntu-24.04 runner (libspa needs newer pipewire than 22.04; Linux artifacts need glibc ≥ 2.39), macOS 10.15 deployment target (whisper std::filesystem), Apple signing env gated on non-empty credentials (empty GitHub secret = empty env var = tauri-cli tries to sign). Windows attempt-1 failure was only a transient WiX download.
 
 ## Current State
 - **Ports (#80, 2026-09-27):** HMR websocket moved off Tauri's default 1421 to **5422**; `vite preview` pinned to **4420** (strictPort). With dev on 5420, doc-md stays in its 5420 block of the machine port registry (`%APPDATA%\server-start\config.toml`).
 
-**Now: Phase 13 (mobile, #71). M3 sync (#21) is BUILT on `issue-21-github-sync` (2026-12-12), not pushed.** Open before it can merge: the round trip against the real `paperhurts/dm-notes` from the Mac desktop app (Sid pastes a token into the app; steps in `tasks/user.md`), then her iPhone test. See "Recent Work (2026-12-11 → 12, M3 sync)".
+**Now: Phase 13 (mobile, #71). M3 sync (#21) is BUILT on `issue-21-github-sync` (2026-12-12), not pushed.** The round trip against the real `paperhurts/dm-notes` from the Mac desktop app **passed on 2026-12-12**. Open before it can merge: Sid's iPhone test (part 2 of `tasks/user.md`). See "Recent Work (2026-12-11 → 12, M3 sync)".
 
 **Before that: M2 (#73) and #84 are DONE (2026-12-11).** The Keep-style phone shell passed in browser mock mode, in the iOS 27.2 simulator, and in Sid's test on her iPhone (dev build from the Mac, 2026-12-11). It ships with the PR from `issue-73-mobile-shell`, which also carries `main` as of 2026-12-11 (#91, #96, #97, #106 fixes). **To get it on the phone without the Mac:** after the PR merges, GitHub → Actions → iOS (TestFlight) → Run workflow on `main`. Next: **M3 sync (#21)**. Phone autocorrect is on by default: the Return-in-checklist problem seen in the simulator (#98) does not happen with the on-screen keyboard on Sid's iPhone. **#88** (Windows re-test after Tauri 2.13) is still open and now also covers this branch's desktop changes. See "Recent Work (2026-12-09, M2 phone shell)".
 
@@ -33,7 +33,7 @@ Test infrastructure added (#35): Vitest (59 TS tests) + cargo tests (7), browser
 | 8. Command Palette | **COMPLETE** | — |
 | 9. Polish | **COMPLETE** | — |
 | 10. Plugin System | **NOT STARTED** | — |
-| 13. Mobile (iOS first) | **IN PROGRESS** | M1 done (TestFlight, 2026-12-10); M2 shell #73 + #84 done (2026-12-11); M3 sync #21 built (2026-12-12), real-repo and iPhone tests open; then M4–M6. See #71 + docs/MOBILE.md |
+| 13. Mobile (iOS first) | **IN PROGRESS** | M1 done (TestFlight, 2026-12-10); M2 shell #73 + #84 done (2026-12-11); M3 sync #21 built (2026-12-12), real-repo test passed on the Mac, iPhone test open; then M4–M6. See #71 + docs/MOBILE.md |
 
 ## What's been built
 - **File management**: Open vault, file tree with icons, create/rename/delete notes, FS watcher for live external changes
@@ -379,17 +379,34 @@ Plan approved by Sid: `~/.claude/plans/cuddly-stirring-hummingbird-of-265dc8bf-d
 - Browser mock mode on port 5425, phone (390×844) and desktop: connect, preview, first sync, conflict notice and list, an edit from "the other device", Sync now, disconnect. 8 screenshots in `.verify/m3-*`.
 - The desktop dev app builds and starts from the worktree as a separate "sync test" copy with a scratch vault.
 
+**Real round trip on the Mac: PASSED (2026-12-12, 13:00–13:11).** Sid started the "doc-md (sync test)" app (desktop dev build from the worktree, scratch vault `.verify/sync-test-vault`), made a fine-grained token and connected to `paperhurts/dm-notes`; I checked everything else from the shell with `gh api` (its own login) and the file system. The token went from the app's field to the keychain; I never saw it.
+
+| Check | Result |
+|---|---|
+| First connect to the empty repository | Set-up commit with `.gitattributes`, then one "Sync from Mac" commit with all 7 files |
+| Exact bytes | Every file's blob SHA in the repository equals the file on disk: CRLF line endings, a byte-order mark, an accented and emoji file name, a file with no final newline, an empty file, a PNG |
+| Edit times | The commit message carries each file's time and version; `Welcome.md` kept "Dec 1 10:30" |
+| Local edit (made by another program) → repository | A commit about 15 s later, byte-identical |
+| Edit in the repository → vault | Arrived on the next pass (24 s), byte-identical, file time = the commit's time, no commit of our own for a pure pull |
+| Both sides, different lines | Merged (a tick here, a sentence changed there), pushed, no conflict copy |
+| Both sides, the same line | The note keeps this Mac's line; `Groceries (conflict from another device 2026-12-12 1310).md` holds the repository's; both pushed |
+| Delete here / delete there | Both carried over |
+| Binary file added here / there | Blob upload and download, byte-identical |
+| Keychain | One entry, service "doc-md sync", account = the vault id; state file in app data, `settled: true` |
+| Device name | Sid set it to "HK-21" in Settings; later commits read "Sync from HK-21" |
+
+After all of it, every synced file is byte-identical on both sides.
+
 **Not verified yet (the #21 criteria still open):**
-- **The real repository.** Connect, first push to the empty repo, pull, merge, conflict, delete and awkward files against `paperhurts/dm-notes` from the Mac. Needs Sid to paste a token into the app (part 1 of `tasks/user.md`).
 - **The iPhone** (part 2 of `tasks/user.md`), including the iOS keychain and the pass that runs when the app is put away.
 - **Windows** (Credential Manager, backslash paths): compiles in CI only; added to #88.
 
 **#21 acceptance criteria:**
 - [x] Sync core unit tests: every row of the table, clean merge, conflict copy, edit-vs-delete, the 422 race, first connect ×3 (`engine.test.ts`, `plan.test.ts`, `merge3.test.ts`)
 - [x] Token in the OS keychain, no access from JS (Rust tests, `sync.test.ts`, the review above)
-- [ ] Desktop: connect to `dm-notes`; edits appear as commits; remote edits appear locally (waiting for part 1)
+- [x] Desktop: connect to `dm-notes`; edits appear as commits; remote edits appear locally (Mac, 2026-12-12, table above; Windows is #88)
 - [ ] iPhone ↔ desktop with no manual steps (waiting for part 2)
-- [ ] Simulated conflict on two real devices (part 2; proven on the fake)
+- [ ] Simulated conflict on two real devices (part 2). Proven on the fake, and on the real repository with one device against edits made in the repository
 - [x] docs/COLLABORATION.md + README updated (set-up: repository, token, connect)
 
 **Filed:** #111 rename on one device + edit on another gives two notes, #112 pull-to-refresh on the phone, #113 side-by-side conflict screen, #114 GitHub device-flow sign-in, #115 sticky windows can save over a pulled change (fixed on this branch; the real sticky window is unchecked), #116 separate permissions for sticky and capture windows, #117 `set_current_vault` accepts any folder. Notes on #88 (Windows sync test) and #79 (Android keystore).

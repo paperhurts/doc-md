@@ -46,7 +46,7 @@ Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPh
 
 Files stay the only source of truth (docs/COLLABORATION.md). Sync is just moving files, and it must never lose an edit.
 
-**Status (2026-12-12):** built on `issue-21-github-sync`. Proven against a fake GitHub (unit tests), in browser mock mode on phone and desktop sizes, and with one live call to the real API (a made-up token is refused). The round trip against the real `paperhurts/dm-notes` from the Mac, and the iPhone test, are the two steps still open: see PROJECT_STATUS.md.
+**Status (2026-12-12):** built on `issue-21-github-sync`. Proven against a fake GitHub (unit tests), in browser mock mode on phone and desktop sizes, and against the real `paperhurts/dm-notes` from the Mac desktop app (first connect to the empty repository, edits both ways, merge, conflict copy, deletes, binaries, exact bytes: table in PROJECT_STATUS.md). The iPhone test is the step still open.
 
 ### The three layers
 
@@ -140,7 +140,7 @@ Connecting checks the token, then runs a **preview** (`previewSync`: reads both 
 > **Connect to paperhurts/dm-notes** — This phone has 12 notes (9 KB). paperhurts/dm-notes has 340 files. 10 files only on this phone: uploaded. 338 files only in the repository: downloaded. 2 files in both with different content: both versions are kept. **Nothing is deleted or overwritten.** [Cancel] [Combine and sync]
 
 - Nothing syncs until the button is pressed; until then the app says "Not connected". Cancel removes the token again, and so does closing the app on this screen.
-- **Empty repository:** the Git Database API refuses one (409), so the first commit is made through the Contents API: a `.gitattributes` holding `* -text`. That line stops git from converting line endings in a clone of the notes (on Windows it otherwise could, and every note would look edited). It is a dot-file, so it never appears in a vault. A repository that lacks the file gets it with the first push.
+- **Empty repository:** the Git Database API refuses one (409; confirmed against GitHub on 2026-12-12, as was the Contents API accepting the first commit), so the first commit is made through the Contents API: a `.gitattributes` holding `* -text`. That line stops git from converting line endings in a clone of the notes (on Windows it otherwise could, and every note would look edited). It is a dot-file, so it never appears in a vault. A repository that lacks the file gets it with the first push.
 - **Empty vault:** everything is pulled. **Both have files:** the union; same path with different content keeps both (there is no base to merge against).
 - Desktop adds a warning when the vault folder is itself a git repository.
 

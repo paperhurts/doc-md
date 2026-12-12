@@ -16,7 +16,7 @@ Sid's calls: desktop and phone both automatic; conflicts = notice + list in Sett
 - [x] Docs: MOBILE (Sync engine as built), README (Sync between devices), TECHNICAL_CONTEXT, COLLABORATION, PLAN, CHANGELOG, PROJECT_STATUS, lessons, `tasks/user.md`
 - [x] Live checks: GitHub refuses a made-up token through the real transport; the macOS keychain keeps and forgets a value. The "doc-md (sync test)" app runs from the worktree with the scratch vault `.verify/sync-test-vault`
 - [x] Two independent reviews (data loss, security): all findings fixed with tests (84b53c0). Critical: a 404 on the branch read as an empty repository would have deleted local notes. Filed #116, #117; #115 fixed
-- [ ] 4. Real round trip against `paperhurts/dm-notes` from the Mac desktop dev build. **Waiting for Sid** to paste the token in the app (`tasks/user.md`, part 1); then my checks from the shell (list in the shared hand-over note)
+- [x] 4. Real round trip against `paperhurts/dm-notes` from the Mac desktop dev build: PASSED 2026-12-12 13:00–13:11 (Sid connected; first connect to the empty repo, exact bytes, edits both ways, merge, conflict copy, deletes, binaries; table in PROJECT_STATUS.md)
 - [ ] 5. iPhone, by Sid, from `tasks/user.md`
 - [ ] Review of the diff (token path, silent failures), docs, handoff
 
