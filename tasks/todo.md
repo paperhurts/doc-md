@@ -9,7 +9,7 @@ Sid's calls: desktop and phone both automatic; conflicts = notice + list in Sett
 
 - [x] 0. Plan approved; `paperhurts/dm-notes` created (private, empty); worktree; `node-diff3` 4.0.0 added; decisions on #21; follow-ups filed (#111 rename detection, #112 pull-to-refresh, #113 resolve screen, #114 device-flow sign-in, #115 sticky windows vs pulls); notes on #88 and #79
 - [x] 1. Sync core + fake GitHub, pure TS (`src/lib/sync/`): 130 tests (every table row, merge, conflict copy, edit-vs-delete, 422 retry, first connect ×4, ignore rules, crash-resume, rate limit, edit times). 509 vitest, build green
-- [ ] 2. Rust host (`src-tauri/src/sync/`): keychain, `github_api` allow-list, scan / hash / atomic write / blobs, state files; `cargo test --no-default-features`; `cargo check --target aarch64-apple-ios`
+- [x] 2. Rust host (`src-tauri/src/sync/`): keychain (`keyring-core` + per-platform stores), `github_api` allow-list, scan / hash / guarded atomic writes / blob up- and download, connection + state files. 60 cargo tests (`--no-default-features`, 34 new); `cargo check --target aarch64-apple-ios` clean
 - [ ] 3. Wiring + UI in browser mock mode (port 5425): `sync.svelte.ts`, `vaultStore.applySynced`, phone and desktop screens; screenshots in `.verify/`
 - [ ] 4. Real round trip against `paperhurts/dm-notes` from the Mac desktop dev build (Sid pastes the token in the app)
 - [ ] 5. iPhone, by Sid, from `tasks/user.md`

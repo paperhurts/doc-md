@@ -7,7 +7,7 @@ edition = "2021"
 # Local Whisper transcription. Default-ON so CI/release always build it;
 # lean dev builds: cargo tauri dev -- --no-default-features
 default = ["transcription"]
-transcription = ["dep:whisper-rs", "dep:cpal", "dep:ureq"]
+transcription = ["dep:whisper-rs", "dep:cpal"]
 
 [dependencies]
 # >= 2.11: iOS builds made with Xcode 27 must adopt the UIScene lifecycle,
@@ -19,6 +19,26 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 base64 = "0.22"
+# Vault sync (#21), every platform: HTTPS to api.github.com (rustls with
+# bundled roots, so no system TLS to cross-compile for iOS), git blob SHAs,
+# and the OS keychain for the token. `keyring-core` is used with one store
+# crate per platform (below) because the all-in-one `keyring` crate has no
+# iOS support.
+ureq = "2"
+sha1 = "0.11"
+keyring-core = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["protected"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
 
 # Desktop-only: screenshot capture (global hotkey + screen grab) and the
 # vault file watcher. Mobile builds get stub commands instead (see
@@ -30,10 +50,10 @@ tauri-plugin-global-shortcut = "2"
 # border; the default GDI path is silent.
 xcap = { version = "0.9", features = ["image"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
-# Transcription (feature-gated): whisper.cpp bindings, audio capture, model download
+# Transcription (feature-gated): whisper.cpp bindings and audio capture.
+# The model download uses `ureq` from the general dependencies.
 whisper-rs = { version = "0.16", optional = true }
 cpal = { version = "0.18", optional = true }
-ureq = { version = "2", optional = true }
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

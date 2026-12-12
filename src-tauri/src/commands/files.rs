@@ -21,6 +21,14 @@ fn modified_ms(meta: &fs::Metadata) -> Option<u64> {
     u64::try_from(since_epoch.as_millis()).ok()
 }
 
+/// Names the file tree never shows: hidden files and folders, and the two
+/// build folders that turn up when a vault is also a code project. Vault sync
+/// skips the same names (`sync::files::scan`), so what you see in the tree is
+/// what syncs.
+pub fn is_skipped_name(name: &str) -> bool {
+    name.starts_with('.') || name == "node_modules" || name == "target"
+}
+
 fn build_tree(dir: &Path, depth: usize) -> Result<Vec<VaultEntry>, String> {
     if depth > 20 {
         return Ok(vec![]);
@@ -35,7 +43,7 @@ fn build_tree(dir: &Path, depth: usize) -> Result<Vec<VaultEntry>, String> {
         let name = entry.file_name().to_string_lossy().to_string();
 
         // Skip hidden files/dirs and common non-note directories
-        if name.starts_with('.') || name == "node_modules" || name == "target" {
+        if is_skipped_name(&name) {
             continue;
         }
 

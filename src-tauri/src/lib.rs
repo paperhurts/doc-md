@@ -1,5 +1,6 @@
 mod commands;
 mod screenshot;
+mod sync;
 mod transcription;
 mod watcher;
 
@@ -15,6 +16,11 @@ use screenshot::{
 use transcription::{
     download_transcription_model, get_transcription_models, start_transcription,
     stop_transcription,
+};
+use sync::{
+    github_api, sync_connect, sync_delete, sync_disconnect, sync_download_blob, sync_hash,
+    sync_load_state, sync_read_text, sync_save_state, sync_scan, sync_status, sync_upload_blob,
+    sync_write_text,
 };
 use watcher::{start_watching, stop_watching};
 #[cfg(desktop)]
@@ -99,6 +105,9 @@ pub fn run() {
             }
             app.manage(vault_state);
 
+            // Vault sync (#21): keychain, GitHub client, per-vault sync files
+            app.manage(std::sync::Arc::new(sync::SyncHost::new(&handle)));
+
             // Desktop only: vault watcher state (empty until a vault is
             // opened) and the system tray (close-to-tray restore, sticky
             // toggle, quit). Neither exists on iOS/Android.
@@ -133,6 +142,19 @@ pub fn run() {
             download_transcription_model,
             start_transcription,
             stop_transcription,
+            sync_connect,
+            sync_disconnect,
+            sync_status,
+            github_api,
+            sync_scan,
+            sync_hash,
+            sync_read_text,
+            sync_write_text,
+            sync_delete,
+            sync_upload_blob,
+            sync_download_blob,
+            sync_load_state,
+            sync_save_state,
         ])
         .on_window_event(|window, event| {
             // However the capture overlay dies (finish, Escape, Alt+F4),
