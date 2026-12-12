@@ -3,10 +3,11 @@
 ## Unreleased
 
 ### Features
-- **Sync between devices** (#21) — connect a vault to a private GitHub repository that you own (Settings → Sync) and it stays in step on every device: when the app starts, about 20 seconds after you stop editing, whenever the phone app is opened or put away, and on a computer on window focus and every 5 minutes. "Sync now" does it at once.
+- **Sync between devices** (#21) — connect a vault to a private GitHub repository that you own (Settings → Sync) and it stays in step on every device: when the app starts, about 20 seconds after you stop editing, whenever the phone app is opened or put away, and on a computer on window focus and about every 5 minutes, also while its window is hidden. "Sync now" does it at once.
   - Connecting shows what it will do first (files to upload, to download, in both) and never deletes or overwrites: a note that exists on both sides with different text is kept twice.
   - Two devices editing different lines of a note are merged, including ticks on neighbouring checklist items. Editing the same line keeps both versions: the other device's is saved beside the note as `Name (conflict from <device> <date> <time>).md`, with a notice and a list in Settings → Sync. An edit always beats a delete.
   - A pulled note keeps the time it was last edited on the other device, so the phone's newest-first grid stays in order.
+  - On the iPhone, a note written and put away at once is on its way within seconds: the app asks iOS for the short time it grants to finish work, instead of being frozen mid-sync until it is next opened.
   - The access token (fine-grained, one repository, Contents: Read and write) is kept in the operating system's keychain and can only be used for that repository. A public repository is refused.
   - Set-up and details: README → "Sync between devices".
 - **iPhone app** (#71, #72) — doc-md runs on iOS, built in CI and installed through TestFlight. The vault is the app's own folder, visible in Files → On My iPhone → doc-md.

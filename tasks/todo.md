@@ -18,8 +18,12 @@ Sid's calls: desktop and phone both automatic; conflicts = notice + list in Sett
 - [x] Two independent reviews (data loss, security): all findings fixed with tests (84b53c0). Critical: a 404 on the branch read as an empty repository would have deleted local notes. Filed #116, #117; #115 fixed
 - [x] 4. Real round trip against `paperhurts/dm-notes` from the Mac desktop dev build: PASSED 2026-12-12 13:00–13:11 (Sid connected; first connect to the empty repo, exact bytes, edits both ways, merge, conflict copy, deletes, binaries; table in PROJECT_STATUS.md)
 - [x] Test files removed again (Sid's OK, 13:18): 8 files deleted from the scratch vault, sync removed them from `dm-notes` (only `.gitattributes` left). iOS Rust library pre-built in the worktree
-- [ ] 5. iPhone, by Sid, from `tasks/user.md` part 2 (stop the old `tauri ios dev`, run it from the worktree)
-- [ ] Review of the diff (token path, silent failures), docs, handoff
+- [x] 5. iPhone, by Sid (2026-12-12): first connect 13:34; phone → Mac, Mac → phone and a same-line conflict in airplane mode 16:47–16:54, each confirmed from the repository, the Mac's files and the phone's sync state
+- [x] Found on the phone: a note written and put away at once stayed on the phone (iOS freezes the hidden page mid-pass). Fixed, tests first: `src-tauri/src/background.rs` (background task + `callAsyncJavaScript`), `services/background.ts`, `syncStore.beforeSuspend()`. On the device at 17:38:59 → in the repository at 17:39:02 → on the Mac at 17:39:58
+- [x] Sid's go-ahead to push and open the PR once the last two items are done (17:43: "sure")
+- [x] Mac with its window hidden: measured first (behind another app: every timer on time; hidden: none of three), then fixed with a clock in Rust (`sync/heartbeat.rs` → `syncStore.heartbeat()`), tests first; hidden runs at 17:48 → 17:53 and 18:08 → 18:13 on schedule
+- [x] Final runs: `npm test` 614, `npm run build`, `cargo test --no-default-features` 84, iOS check clean
+- [ ] The Mac account name taken out of the handoff's paths, in the files and in the unpushed commits (the repository is public); then push and open the PR ("Closes #21", also #115)
 
 ## 2026-12-09 → 12-11: M2 mobile shell (#73) + reopen open notes (#84). DONE, pushed as a PR
 

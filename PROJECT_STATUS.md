@@ -373,8 +373,8 @@ Plan approved by Sid: `~/.claude/plans/cuddly-stirring-hummingbird-of-265dc8bf-d
 **Found in my own re-read, fixed with a failing test first** (each would have deleted files from the repository): a file that exists but cannot be read was taken for deleted; a file pulled more than 20 folders deep, or through a symlinked folder, would not be seen by the next scan and so read as deleted. The rule is now written down in `docs/MOBILE.md`: a pull only writes where the next scan will look.
 
 **Verified:**
-- `npm test`: 594 tests in 43 files (215 new: 166 for the sync core and its wording, 27 for the sync store, 14 for the two screens, 5 for sticky saves, 3 for device names). `npm run build`.
-- `cargo test --no-default-features`: 82 tests (56 new). `cargo check --target aarch64-apple-ios`: clean.
+- `npm test`: 614 tests in 44 files (235 new: 166 for the sync core and its wording, 41 for the sync store, 14 for the two screens, 6 for the background hook, 5 for sticky saves, 3 for device names). `npm run build`.
+- `cargo test --no-default-features`: 84 tests (58 new). `cargo check --target aarch64-apple-ios`: clean.
 - Two live checks, run by hand (`cargo test --no-default-features live_ -- --ignored`): GitHub refuses a made-up token through the real transport, and the macOS keychain keeps, replaces and forgets a throwaway value.
 - Browser mock mode on port 5425, phone (390×844) and desktop: connect, preview, first sync, conflict notice and list, an edit from "the other device", Sync now, disconnect. 8 screenshots in `.verify/m3-*`.
 - The desktop dev app builds and starts from the worktree as a separate "sync test" copy with a scratch vault.
@@ -397,21 +397,38 @@ Plan approved by Sid: `~/.claude/plans/cuddly-stirring-hummingbird-of-265dc8bf-d
 
 After all of it, every synced file is byte-identical on both sides.
 
-**Not verified yet (the #21 criteria still open):**
-- **The iPhone** (part 2 of `tasks/user.md`), including the iOS keychain and the pass that runs when the app is put away.
-- **Windows** (Credential Manager, backslash paths): compiles in CI only; added to #88.
+**Real round trip, iPhone ↔ Mac: PASSED with the app open (2026-12-12, 13:34 and 16:47–16:54).** Sid on her iPhone (dev build from the worktree) and the "doc-md (sync test)" Mac app, both connected to `paperhurts/dm-notes`. I checked the repository with `gh api`, the Mac's files and sync state on disk, and the phone's sync state and in-app log copied off the device with `xcrun devicectl`.
+
+| Check | Result |
+|---|---|
+| First connect on the phone (repository emptied of test files first) | "Sync from iPhone", 13:34:24: her 5 notes pushed with their edit times of the night before. The iOS keychain, the system "Connect?" dialog and the Rust transport all work on the device |
+| Phone → Mac | The 5 notes on the Mac byte-identical, each with the phone's edit time, and no commit of the Mac's own. A new phone note (16:38) reached the Mac at 16:48, byte-identical, edit time 16:38:03 |
+| Mac → phone | An edit made on the Mac at 16:36 pushed 20 s later; the phone's sync state matched the repository on every note after its next pass |
+| The same line edited on both, phone in airplane mode | The phone kept its text, wrote `… (conflict from HK-21 2026-12-12 1653).md` holding exactly the version the Mac had pushed, and pushed both; the Mac pulled both. Sid saw the notice |
+| End state | Repository, Mac and phone agree on all 7 notes |
+
+**Found in that test: a note written and put away at once stayed on the phone** until the app was next opened (16:38 written, 16:47 pushed, only because Sid reopened it). The phone's log shows the cause: the pass that starts as the app is hidden never finished. iOS freezes a hidden app's page about a second after it is hidden, and a pass is a chain of page-driven steps. "iOS may cut it short, which is safe" was true and useless: this is the main way a phone is used.
+
+**Fixed (tests first) and checked on the iPhone (2026-12-12, 17:38):** when iOS says the app entered the background, the native side (`src-tauri/src/background.rs`) takes a background task (the half minute iOS grants to finish work) and calls a hook in the page with `callAsyncJavaScript`, which keeps the page's process running until the hook's promise settles. The hook (`services/background.ts`, registered by the sync store) saves what was typed and runs a pass (`syncStore.beforeSuspend()`). On the device: Sid wrote a note and put the app away at 17:38:59; the note was in the repository at 17:39:02, and the phone's sync state had moved on while the app stayed in the background. The same steps with the build before left the note on the phone. Why each part is needed: `docs/MOBILE.md` → "Finishing after the app is put away".
+
+**Also found and fixed that day: a hidden desktop window stopped syncing by itself.** A note pushed by the phone at 13:34 was not on the Mac at 13:41 and arrived at 16:29, once Sid was back at it. Measured in the evening before changing anything (every pass rewrites the sync state file, so its modified time shows when passes run): with the window only behind another app, three 5-minute timers fired on time; hidden with ⌘H, none of the three that were due fired. Page timers stop in a hidden window. Now a thread in Rust (`src-tauri/src/sync/heartbeat.rs`) tells the main window once a minute that a minute has passed, and `syncStore.heartbeat()` starts whatever has come due (an edit older than 20 s, or 5 minutes since the last pass). With that, still hidden: a pass at 17:53:24, five minutes after the one before, and a commit made in the repository meanwhile was fetched; and in a clean run with the app's own log switched on for the occasion, hidden throughout, passes at 18:08:56 and 18:13:57 and nothing in between. That log also showed the first version waiting six minutes instead of five (fixed, with a test). Tests first (7). Table and reasoning: `docs/MOBILE.md` → "A clock that does not live in the page".
+
+**Not verified yet:**
+- **The put-away fix on a TestFlight build.** It passed on the development build, where the page reaches Rust through Tauri's `postMessage` fallback; a release build uses the custom protocol. One-minute check for Sid after the merge, in `tasks/user.md`.
+- **The Mac asleep or its lid closed:** nothing runs then, by design; the pass on wake comes from the window getting focus or the first heartbeat.
+- **Windows** (Credential Manager, backslash paths, whether a hidden window's timers stop there too): compiles in CI only; added to #88.
 
 **#21 acceptance criteria:**
 - [x] Sync core unit tests: every row of the table, clean merge, conflict copy, edit-vs-delete, the 422 race, first connect ×3 (`engine.test.ts`, `plan.test.ts`, `merge3.test.ts`)
 - [x] Token in the OS keychain, no access from JS (Rust tests, `sync.test.ts`, the review above)
 - [x] Desktop: connect to `dm-notes`; edits appear as commits; remote edits appear locally (Mac, 2026-12-12, table above; Windows is #88)
-- [ ] iPhone ↔ desktop with no manual steps (waiting for part 2)
-- [ ] Simulated conflict on two real devices (part 2). Proven on the fake, and on the real repository with one device against edits made in the repository
+- [x] iPhone ↔ desktop with no manual steps (2026-12-12): a note written on the phone and put away at once was in the repository 3 s later and on the Mac, its window in the background, 56 s after that
+- [x] Simulated conflict on two real devices (iPhone in airplane mode against the Mac, 2026-12-12, table above)
 - [x] docs/COLLABORATION.md + README updated (set-up: repository, token, connect)
 
 **Filed:** #111 rename on one device + edit on another gives two notes, #112 pull-to-refresh on the phone, #113 side-by-side conflict screen, #114 GitHub device-flow sign-in, #115 sticky windows can save over a pulled change (fixed on this branch; the real sticky window is unchecked), #116 separate permissions for sticky and capture windows, #117 `set_current_vault` accepts any folder. Notes on #88 (Windows sync test) and #79 (Android keystore).
 
-**Changed since Sid chose the first-connect flow:** connecting now shows one extra, small system dialog ("Connect this vault to paperhurts/dm-notes?") before the in-app preview. It is there so that nothing running inside the app can choose where the notes go. Sid has not seen it yet; say so if it is one click too many.
+**Changed since Sid chose the first-connect flow:** connecting now shows one extra, small system dialog ("Connect this vault to paperhurts/dm-notes?") before the in-app preview. It is there so that nothing running inside the app can choose where the notes go. Sid has clicked through it on the Mac and on the iPhone (2026-12-12) and has not said anything about it.
 
 ## Open Issues
 - #111 — Sync: a note renamed on one device and edited on the other ends up as two notes

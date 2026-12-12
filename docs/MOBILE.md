@@ -149,10 +149,49 @@ Connecting checks the token, then runs a **preview** (`previewSync`: reads both 
 One pass at a time; asking during a pass makes exactly one more follow it.
 
 - **Everywhere:** when the vault is ready at start-up, 20 s after the last change on this device (typing bursts become one commit), and **Sync now**.
-- **Phone:** when the app comes to the foreground (after `refreshFromDisk`), and once when it is hidden (after `flushAll`), so a note jotted down and pocketed still reaches the repository. iOS may cut that pass short, which is safe.
-- **Desktop (main window):** on window focus (at most every 30 s), every 5 minutes, and after changes made by other programs (the file watcher).
+- **Phone:** when the app comes to the foreground (after `refreshFromDisk`), and when it is put away (`syncStore.beforeSuspend()`: save what was typed, then a pass, without waiting out the 20 s), so a note jotted down and pocketed reaches the repository. See "Finishing after the app is put away" below for what that takes on iOS.
+- **Desktop (main window):** on window focus (at most every 30 s), when 5 minutes have passed since the last pass, and after changes made by other programs (the file watcher). See "A clock that does not live in the page" below for how the waits are kept in a hidden window.
 - Offline or "other devices keep pushing" only change the status row; the next trigger tries again. After a rate limit a timer starts the next pass when the pause GitHub asked for is over. A refused token, or a repository that is gone, stops automatic passes until **Sync now** or a new connection.
 - The status never says "Synced" when it is not: a file that could not be written here (disk full, read-only) turns the row into "1 file could not be updated" with the reason, and files that are only waiting for the next pass show in the headline ("Synced 2 min ago, 1 waiting").
+
+### A clock that does not live in the page (desktop)
+
+A hidden window's page timers stop. Measured on the Mac (2026-12-12, the "sync test" app, three 5-minute timers running):
+
+| Window | Timers due | Fired |
+|---|---|---|
+| Behind another app's window | 17:41:15, 17:41:54, 17:42:29 | all three, on time |
+| Hidden (⌘H) at 17:43:34 | 17:46:15, 17:46:54, 17:47:30 | none |
+| Hidden, with the clock below | a pass due 5 min after 17:48:22 | 17:53:24, and a commit made in the repository meanwhile was fetched |
+| Hidden, one clean copy of the app, with the clock below | a pass due 5 min after 18:08:56 | 18:13:57, and nothing in between |
+
+So a note from the phone did not reach a hidden desktop app until its window was used again. That is what had happened earlier the same day: pushed by the phone at 13:34, not on the Mac at 13:41, there at 16:29 once Sid was back at it.
+
+- **The clock is in Rust** (`src-tauri/src/sync/heartbeat.rs`): a thread that sends the main window a `sync-heartbeat` event once a minute. Desktop only.
+- **The page decides** (`syncStore.heartbeat()`): start a pass if an edit has waited out its 20 s, or if 5 minutes have passed since the last pass started, whatever started it. Otherwise nothing. The 5 minutes carry half a tick of slack: a pass the clock started begins a few milliseconds after its tick, and the tick five minutes later would otherwise find "4 min 59.98 s" and wait a sixth minute, every time (seen in the first run).
+- **Two clocks, one question.** The page's own one-minute timer calls the same `heartbeat()`. It is all there is in a browser, and it is enough while the window can be seen; hidden, the Rust clock carries on. Asking twice does no harm: the answer depends only on the two timestamps. (In the last run the page's one-minute timer kept firing while hidden as well, which it had not done for the 5-minute timers before; being woken once a minute may be what keeps it going. Nothing relies on that.)
+- The 20 s timer after an edit stays, so a visible window still pushes on the dot.
+- Not covered: a change made by another program while the window is hidden is noticed by the watcher's own debounce timer, which is a page timer too. It is still pushed by the next 5-minute pass, which scans the disk; the file tree on screen catches up when the window is shown.
+- Phones do not run this clock. iOS freezes a hidden app whatever its clock says; they sync as the app is hidden and shown.
+
+### Finishing after the app is put away (iOS)
+
+The September design, and the first build, made "one best-effort pass when the app is hidden; iOS may cut it short, which is safe". On the real iPhone (2026-12-12) it was cut short every time. iOS freezes a hidden app's page about a second after it is hidden, and a pass is a chain of page-driven steps (page → Rust → page → …), so it stopped after the first. A note written at 16:38 and pocketed left the phone at 16:47, when the app was next opened.
+
+What it takes, and why each part is needed:
+
+| Part | Where | Why |
+|---|---|---|
+| A **background task** (`beginBackgroundTask`), taken the moment iOS posts "did enter background" | `src-tauri/src/background.rs` | Keeps the app's own process running for the roughly 30 s iOS grants, and with it the Rust side's network calls |
+| The page's hook called with **`callAsyncJavaScript`** | same | WebKit runs the page in a process of its own and freezes it separately. It keeps that process running until the promise of a `callAsyncJavaScript` call settles. A plain script call, or a Tauri event, wakes the page for one turn only |
+| The hook, `window.__docmdEnterBackground` | `src/lib/services/background.ts`, registered by `syncStore.start()` | The page decides what the work is: `beforeSuspend()`. The promise settles when the note is saved and the pass has ended (or given up), and never rejects |
+| Ending the task on every path | `background.rs` | When the hook finishes; when iOS says the time is up; when the hook cannot be called. iOS kills an app that holds a task past its time |
+
+- The page's own `visibilitychange` handler still calls `beforeSuspend()` too (it is all there is on other platforms). The two calls make one save and one pass, unless the second save wrote something the pass under way may have missed.
+- Still true: a pass that iOS does cut short (no time granted, half a minute not enough for a large upload) is safe, and the next pass picks up where it stopped.
+- Checked on the iPhone (2026-12-12, development build): app put away at 17:38:59, the note in the repository at 17:39:02. Only the two native parts together were tried on the device. That each is needed on its own is reasoning from how iOS and WebKit treat the two processes, not something measured; if this is ever simplified, try the simpler form on a phone first.
+- Not yet checked on a TestFlight build, where the page talks to Rust over Tauri's custom protocol (the development build falls back to `postMessage`). The hook does not depend on which, but it has only run one way.
+- Android (#79) will need its own answer; nothing calls the hook there.
 
 ### What does not sync
 

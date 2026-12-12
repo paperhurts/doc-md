@@ -141,7 +141,7 @@ doc-md can keep a vault in step across your devices through a **private GitHub r
 
 The token is stored in the operating system's keychain (Keychain on macOS and iOS, Credential Manager on Windows, Secret Service on Linux), together with the name of the repository it is for; not in the vault and not in the app's settings. The app can use it only for that one repository.
 
-**From then on** sync runs by itself: when the app starts, about 20 seconds after you stop editing, on the phone whenever the app is opened or put away, and on a computer whenever its window gets focus and every 5 minutes. **Sync now** (Settings → Sync, the phone's menu) does it at once. The status reads "Synced 2 min ago", "Offline", and so on; on a computer it is also in the top bar.
+**From then on** sync runs by itself: when the app starts, about 20 seconds after you stop editing, on the phone whenever the app is opened or put away (a note written and pocketed is on its way within seconds), and on a computer whenever its window gets focus and about every 5 minutes, also while the window is hidden. **Sync now** (Settings → Sync, the phone's menu) does it at once. The status reads "Synced 2 min ago", "Offline", and so on; on a computer it is also in the top bar.
 
 **When two devices edit the same note**
 
