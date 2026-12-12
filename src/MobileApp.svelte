@@ -37,12 +37,15 @@
   // app any time it is in the background. So: write everything the moment
   // the app is hidden, and catch up with the disk when it comes back.
   // Sync follows both: a pass when the app is shown (what did the other
-  // devices do?), and one try when it is hidden, so a note jotted down and
-  // pocketed still reaches the repository. iOS may cut that one short, which
-  // is safe: the next pass picks up wherever it stopped.
+  // devices do?), and one when it is hidden, so a note jotted down and
+  // pocketed still reaches the repository. On iOS the page is frozen about
+  // a second after it is hidden, so there the native side asks for time and
+  // runs the same step through a hook (services/background.ts); the two
+  // calls become one pass. If iOS cuts it short anyway, that is safe: the
+  // next pass picks up wherever it stopped.
   $effect(() => {
     const onVisibility = () => {
-      if (document.hidden) void vaultStore.flushAll().then(() => syncStore.request());
+      if (document.hidden) void syncStore.beforeSuspend();
       else void vaultStore.refreshFromDisk().then(() => syncStore.request());
     };
     const onPageHide = () => void vaultStore.flushAll();

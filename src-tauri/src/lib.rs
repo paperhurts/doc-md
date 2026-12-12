@@ -1,3 +1,4 @@
+mod background;
 mod commands;
 mod screenshot;
 mod sync;
@@ -108,6 +109,9 @@ pub fn run() {
             // Vault sync (#21): keychain, GitHub client, per-vault sync files
             app.manage(std::sync::Arc::new(sync::SyncHost::new(&handle)));
 
+            // iOS: time to finish a sync after the app is put away (#21)
+            background::init(&handle);
+
             // Desktop only: vault watcher state (empty until a vault is
             // opened) and the system tray (close-to-tray restore, sticky
             // toggle, quit). Neither exists on iOS/Android.
@@ -115,6 +119,8 @@ pub fn run() {
             {
                 app.manage(watcher::WatcherState::new());
                 setup_tray(app)?;
+                // Sync's clock: page timers stall in a hidden window (#21)
+                sync::heartbeat::start(&handle);
             }
 
             Ok(())

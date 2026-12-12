@@ -21,6 +21,8 @@
 pub mod credentials;
 pub mod files;
 pub mod github;
+#[cfg(desktop)]
+pub mod heartbeat;
 
 use crate::commands::vault::VaultState;
 use base64::Engine as _;

@@ -4,12 +4,13 @@
 // The backend is the in-memory mock: a fake GitHub seeded with "the Mac's"
 // notes (services/mockSync.ts).
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { EDIT_DELAY_MS, syncStore } from "./sync.svelte";
+import { EDIT_DELAY_MS, HEARTBEAT_EVENT, INTERVAL_MS, syncStore } from "./sync.svelte";
 import { vaultStore } from "./vault.svelte";
 import { settingsStore } from "./settings.svelte";
-import { mockBackend, resetMock, MOCK_VAULT_PATH } from "../services/mock";
+import { emitMockEvent, mockBackend, resetMock, MOCK_VAULT_PATH } from "../services/mock";
 import { mockSync } from "../services/mockSync";
 import { getDebugLog, installDebugLog, clearDebugLog } from "../services/debugLog";
+import { BACKGROUND_HOOK } from "../services/background";
 import { isConflictCopy } from "../sync/plan";
 
 const V = MOCK_VAULT_PATH;
@@ -455,6 +456,226 @@ describe("when passes run", () => {
   it("does not sync a vault that is not connected", async () => {
     await vaultStore.editNote(IDEAS, (text) => `${text}local only\n`);
     await syncStore.request();
+    expect(remote().requests).toEqual([]);
+  });
+});
+
+// Found on the real iPhone (2026-12-12): a note written and put away at once
+// never left the phone, because iOS froze the page a second into the pass.
+// The native side now asks iOS for time and calls this hook; the page keeps
+// running until the promise it returns settles. So that promise has to mean
+// "what was typed is saved and in the repository".
+describe("when the app is put away", () => {
+  const systemHook = () =>
+    (window as unknown as Record<string, () => Promise<null>>)[BACKGROUND_HOOK]();
+
+  it("a note still being typed is in the repository when the system's hook returns", async () => {
+    await connected();
+    await vaultStore.openFile(IDEAS, "Ideas.md");
+    // Typed, still waiting on the auto-save delay, and the phone is pocketed
+    vaultStore.updateContent(IDEAS, `${IDEAS_TEXT}jotted down\n`);
+    vaultStore.scheduleSave(IDEAS);
+
+    await systemHook();
+
+    expect(await onDisk(IDEAS)).toBe(`${IDEAS_TEXT}jotted down\n`);
+    expect(remote().text("Ideas.md")).toBe(`${IDEAS_TEXT}jotted down\n`);
+  });
+
+  it("does not wait 20 seconds for the edit timer", async () => {
+    await connected();
+    await vaultStore.editNote(IDEAS, (text) => `${text}quick thought\n`);
+    vi.useFakeTimers();
+
+    // No timer is advanced: the pass has to start from the hook itself
+    await systemHook();
+
+    expect(remote().text("Ideas.md")).toBe(`${IDEAS_TEXT}quick thought\n`);
+  });
+
+  it("waits for a pass that was already running, and for the one that follows it", async () => {
+    await connected();
+    const running = syncStore.request();
+    await vaultStore.editNote(IDEAS, (text) => `${text}typed during a pass\n`);
+
+    await systemHook();
+
+    expect(remote().text("Ideas.md")).toBe(`${IDEAS_TEXT}typed during a pass\n`);
+    await running;
+  });
+
+  it("the page's own 'hidden' handler and the system's hook make one pass, not two", async () => {
+    await connected();
+    await vaultStore.editNote(IDEAS, (text) => `${text}one commit\n`);
+    const refReads = () => remote().count("GET", "git/ref/");
+    const before = refReads();
+
+    // Both fire as the app is put away, a moment apart
+    const fromThePage = syncStore.beforeSuspend();
+    await Promise.all([fromThePage, systemHook()]);
+
+    expect(refReads()).toBe(before + 1);
+    expect(remote().text("Ideas.md")).toBe(`${IDEAS_TEXT}one commit\n`);
+  });
+
+  it("text typed between two quick put-aways is saved and sent too", async () => {
+    await connected();
+    await vaultStore.openFile(IDEAS, "Ideas.md");
+    await vaultStore.editNote(IDEAS, (text) => `${text}first\n`);
+    const typed = `${vaultStore.openFiles.find((f) => f.path === IDEAS)!.content}second\n`;
+
+    // Put away, opened again at once, a word typed, put away again: the
+    // first pass is already pushing when the second "hidden" arrives
+    let second: Promise<unknown> | undefined;
+    const api = mockSync.api.bind(mockSync);
+    vi.spyOn(mockSync, "api").mockImplementation(async (method, path, body, etag) => {
+      if (method === "POST" && path === "git/trees" && !second) {
+        vaultStore.updateContent(IDEAS, typed);
+        vaultStore.scheduleSave(IDEAS);
+        second = systemHook();
+      }
+      return api(method, path, body, etag);
+    });
+
+    await syncStore.beforeSuspend();
+    await second;
+
+    expect(second).toBeDefined();
+    expect(await onDisk(IDEAS)).toBe(typed);
+    expect(remote().text("Ideas.md")).toBe(typed);
+  });
+
+  it("saves what was typed even when sync is not connected", async () => {
+    await vaultStore.openFile(IDEAS, "Ideas.md");
+    vaultStore.updateContent(IDEAS, `${IDEAS_TEXT}local only\n`);
+    vaultStore.scheduleSave(IDEAS);
+
+    await systemHook();
+
+    expect(await onDisk(IDEAS)).toBe(`${IDEAS_TEXT}local only\n`);
+    expect(remote().requests).toEqual([]);
+  });
+
+  it("lets the app go when GitHub cannot be reached", async () => {
+    await connected();
+    await vaultStore.editNote(IDEAS, (text) => `${text}offline\n`);
+    vi.spyOn(mockSync, "api").mockRejectedValue("Could not reach GitHub: Dns");
+
+    expect(await systemHook()).toBeNull();
+    expect(syncStore.summary.label).toBe("Offline");
+  });
+});
+
+// Seen on the Mac (2026-12-12): with the window behind others, the page's
+// timers did not fire, and a note from the phone only arrived once the
+// window was clicked. The app now keeps the time itself (Rust, once a
+// minute, `sync/heartbeat.rs`) and tells the page; the page decides whether
+// a pass is due. In these tests no page timer ever fires.
+describe("the app's own clock (a hidden desktop window)", () => {
+  const refReads = () => remote().count("GET", "git/ref/");
+  const tick = () => emitMockEvent(HEARTBEAT_EVENT, null);
+  /** Time passes, but no page timer fires. */
+  const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+  it("starts the pass an edit has been waiting for", async () => {
+    await connected();
+    vi.useFakeTimers();
+    await vaultStore.editNote(IDEAS, (text) => `${text}typed, then the window was covered\n`);
+    later(EDIT_DELAY_MS + 1000);
+
+    tick();
+    vi.useRealTimers();
+    await syncStore.idle();
+
+    expect(remote().text("Ideas.md")).toBe(`${IDEAS_TEXT}typed, then the window was covered\n`);
+  });
+
+  it("leaves an edit of a moment ago alone, so a burst of typing is still one commit", async () => {
+    await connected();
+    vi.useFakeTimers();
+    const before = refReads();
+    await vaultStore.editNote(IDEAS, (text) => `${text}still typing\n`);
+    later(EDIT_DELAY_MS / 2);
+
+    tick();
+    vi.useRealTimers();
+    await syncStore.idle();
+
+    expect(refReads()).toBe(before);
+  });
+
+  it("fetches what another device did once five minutes have passed", async () => {
+    await connected();
+    vi.useFakeTimers();
+    remote().commitFiles({ "Ideas.md": `${IDEAS_TEXT}\nAdded on the phone.\n` }, "Sync from iPhone");
+    later(INTERVAL_MS + 1000);
+
+    tick();
+    vi.useRealTimers();
+    await syncStore.idle();
+
+    expect(await onDisk(IDEAS)).toBe(`${IDEAS_TEXT}\nAdded on the phone.\n`);
+  });
+
+  // Measured on the Mac: a pass started by the clock begins a few
+  // milliseconds after the tick, so the tick five minutes later found
+  // "4 min 59.98 s" and waited a sixth minute, every time.
+  it("keeps to five minutes, not six, when the clock itself started the last pass", async () => {
+    await connected();
+    vi.useFakeTimers();
+    const startedByTheClock = Date.now() + INTERVAL_MS + 1000;
+    vi.setSystemTime(startedByTheClock);
+    tick();
+    vi.useRealTimers();
+    await syncStore.idle();
+    const before = refReads();
+
+    // The same tick of the clock, five minutes on, a moment "early"
+    vi.useFakeTimers();
+    vi.setSystemTime(startedByTheClock + INTERVAL_MS - 20);
+    tick();
+    vi.useRealTimers();
+    await syncStore.idle();
+
+    expect(refReads()).toBe(before + 1);
+  });
+
+  it("does nothing when a pass ran a moment ago and nothing was typed", async () => {
+    await connected();
+    vi.useFakeTimers();
+    const before = refReads();
+    later(60_000);
+
+    tick();
+    vi.useRealTimers();
+    await syncStore.idle();
+
+    expect(refReads()).toBe(before);
+  });
+
+  it("counts the five minutes from the last pass, whatever started it", async () => {
+    await connected();
+    vi.useFakeTimers();
+    later(INTERVAL_MS - 60_000);
+    await syncStore.request();
+    const before = refReads();
+    later(2 * 60_000);
+
+    tick();
+    vi.useRealTimers();
+    await syncStore.idle();
+
+    expect(refReads()).toBe(before);
+  });
+
+  it("does not sync a vault that is not connected", async () => {
+    vi.useFakeTimers();
+    later(INTERVAL_MS * 2);
+
+    tick();
+    vi.useRealTimers();
+    await syncStore.idle();
+
     expect(remote().requests).toEqual([]);
   });
 });

@@ -47,6 +47,8 @@ import {
   isWindows,
 } from "../services/platform";
 import { collectFiles } from "../services/vaultTree";
+import { onEnterBackground } from "../services/background";
+import { listenEvent } from "../services/events";
 import { settingsStore } from "./settings.svelte";
 import { vaultStore } from "./vault.svelte";
 
@@ -56,6 +58,10 @@ export const EDIT_DELAY_MS = 20_000;
 export const INTERVAL_MS = 5 * 60_000;
 /** Desktop: a window focus starts a pass at most this often. */
 export const FOCUS_GAP_MS = 30_000;
+/** Desktop: the app's own clock, one event a minute from Rust (`sync/heartbeat.rs`). */
+export const HEARTBEAT_EVENT = "sync-heartbeat";
+/** How often the page's own timer asks the same question as the heartbeat. */
+const CLOCK_MS = 60_000;
 
 const PREFS_KEY = "doc-md-sync";
 const DISCONNECTED: SyncStatusInfo = { vaultId: "", connected: false, repo: null, branch: null, problem: null };
@@ -220,6 +226,14 @@ class SyncStore {
   private again = false;
   private editTimer: ReturnType<typeof setTimeout> | undefined;
   private lastFocusPass = 0;
+  /** When this device last changed something no pass has looked at yet. */
+  private changedAt: number | null = null;
+  /** When the last pass started, whatever asked for it. */
+  private lastPassAt = 0;
+  /** The pass that runs as the app is put away, while it runs. */
+  private suspending: Promise<void> | null = null;
+  /** How many changes on this device have been announced so far. */
+  private changes = 0;
   /** Do not start a pass before this time (GitHub asked for a pause). */
   private notBefore = 0;
   /** The token was refused: wait for the user instead of asking again and again. */
@@ -241,8 +255,14 @@ class SyncStore {
         console.error("[sync] could not load the connection:", messageOf(e)),
       );
     });
-    vaultStore.onLocalChange(() => this.scheduleAfterEdit());
+    vaultStore.onLocalChange(() => {
+      this.changes++;
+      this.scheduleAfterEdit();
+    });
     setInterval(() => this.tick++, 60_000);
+    // iOS: the native side calls this as the app goes to the background and
+    // keeps the page running until it has finished (services/background.ts)
+    onEnterBackground(() => this.beforeSuspend());
 
     if (!isMobile()) {
       window.addEventListener("focus", () => {
@@ -250,7 +270,14 @@ class SyncStore {
         this.lastFocusPass = Date.now();
         void this.request();
       });
-      setInterval(() => void this.request(), INTERVAL_MS);
+      // Two clocks ask the same question. The page's own timer is enough
+      // while the window can be seen (and in a browser). Hidden or covered,
+      // the system slows page timers down or stops them, so the app keeps
+      // the time too and says so once a minute.
+      setInterval(() => this.heartbeat(), CLOCK_MS);
+      void listenEvent(HEARTBEAT_EVENT, () => this.heartbeat()).catch((e) =>
+        console.warn("[sync] no heartbeat from the app:", messageOf(e)),
+      );
     }
   }
 
@@ -426,6 +453,7 @@ class SyncStore {
 
   private scheduleAfterEdit() {
     if (!this.status.connected || this.pending) return;
+    this.changedAt = Date.now();
     clearTimeout(this.editTimer);
     this.editTimer = setTimeout(() => void this.request(), EDIT_DELAY_MS);
   }
@@ -435,6 +463,43 @@ class SyncStore {
     this.blocked = false;
     this.notBefore = 0;
     return this.request();
+  }
+
+  /**
+   * A minute has passed (desktop: the page's timer, or the app's own clock
+   * when the window is hidden). Start whatever has come due: an edit that
+   * has waited out its delay, or five minutes without a look at what the
+   * other devices did. Anything else can wait for the next minute.
+   */
+  heartbeat() {
+    const now = Date.now();
+    const editIsDue = this.changedAt !== null && now - this.changedAt >= EDIT_DELAY_MS;
+    // Half a tick of slack: a pass the clock started begins a few
+    // milliseconds after its tick, and "4 min 59.98 s" would otherwise
+    // wait a sixth minute, every time
+    const lookIsDue = now - this.lastPassAt >= INTERVAL_MS - CLOCK_MS / 2;
+    if (editIsDue || lookIsDue) void this.request();
+  }
+
+  /**
+   * The app is being put away and may be frozen at any moment (phone): write
+   * what was typed, then sync it. Resolves when both are done, or the pass
+   * gave up. Not held back by the delay after an edit: a note jotted down
+   * and pocketed should be on its way before the screen is dark.
+   */
+  async beforeSuspend(): Promise<void> {
+    // Always, and first: typed text has to be on disk before a freeze
+    const heard = this.changes;
+    await vaultStore.flushAll();
+    // The page's "hidden" event and the system's hook both land here, a
+    // moment apart. One pass serves both, unless this save wrote something
+    // the pass already under way may not have seen.
+    if (this.suspending && this.changes === heard) return this.suspending;
+    const pass = this.request().finally(() => {
+      if (this.suspending === pass) this.suspending = null;
+    });
+    this.suspending = pass;
+    return pass;
   }
 
   /**
@@ -472,6 +537,9 @@ class SyncStore {
     const config = this.config();
     if (!config) return;
     const started = Date.now();
+    this.lastPassAt = started;
+    // Changes from here on are for the next pass
+    this.changedAt = null;
     this.writeProblems = [];
 
     // Everything typed goes to disk first, so the pass compares real files
@@ -536,6 +604,9 @@ class SyncStore {
     this.blocked = false;
     this.notBefore = 0;
     this.lastFocusPass = 0;
+    this.suspending = null;
+    this.changedAt = null;
+    this.lastPassAt = 0;
   }
 
   /** Resolves once the vault's connection is loaded and no pass is running. */
