@@ -129,6 +129,7 @@ The design, the rules and the reasons are in `docs/MOBILE.md` → "Sync engine".
   - `fakeGitHub.ts` — an in-memory repository answering the same calls (real blob SHAs, ETag/304, 409 when empty, 422 on a non-fast-forward); `testHost.ts` — an in-memory vault for tests
 - **`src-tauri/src/sync/`**: `mod.rs` (commands, connect, per-vault connection and state files), `credentials.rs` (keychain per platform behind `TokenStore`), `github.rs` (`check_api_call`, `Session`, `send`), `files.rs` (`scan`, `git_blob_sha`, `resolve` / `inside`, `matches_expected`, `write_atomic`)
 - **`src/lib/stores/sync.svelte.ts`**: the app's `SyncHost` (`createHost`), triggers, the connect flow (`connect` → `pending` → `confirmConnect`), status (`summary`), the conflict notice and list. Started by each shell with `syncStore.start()`; sticky and capture windows never start it.
+- **Sticky notes** save through `services/stickySync.ts` (`reconcileStickySave`), so a sticky never writes old text over a pulled change.
 - **`vaultStore`** gained `applySynced` (a guarded change from a pass), `refreshAfterSync`, `onLocalChange` and `onVaultReady`.
 - **Testing sync without GitHub:** engine scenarios go in `src/lib/sync/engine.test.ts` with two `MemoryVault`s on one `FakeGitHub` (two devices, one repository); `github.intercept` plays outages, rate limits and "another device pushed just now". App-level behaviour (typing during a pass, triggers, the connect flow) goes in `src/lib/stores/sync.test.ts` against `mockSync`. In a browser, `window.__mockGitHub.commitFiles({ "Ideas.md": "…" }, "Sync from Mac")` plays the other device.
 - **One live check** exists for the real transport: `cargo test --no-default-features live_ -- --ignored` asks api.github.com with a made-up token and expects the refusal.
@@ -140,11 +141,12 @@ The design, the rules and the reasons are in `docs/MOBILE.md` → "Sync engine".
 - Shell plugin removed (no process spawning capability)
 - **The sync token** (review record for #21; details in `docs/MOBILE.md` → "Token and transport"):
   - It is stored in the OS keychain by `sync_connect` and read only inside Rust. No command returns it; it is in no file, log, error string or `localStorage` (tests in `src-tauri/src/sync/mod.rs` and `src/lib/stores/sync.test.ts` check this). It passes through the webview once, in a password field that is emptied before the request is made.
-  - It is sent only to `https://api.github.com` (no redirects), only for the connected repository, which JavaScript can read but not change.
+  - It is sent only to `https://api.github.com` (no redirects), only for the connected repository. Repository and branch are part of the same keychain entry as the token: JavaScript can read them but not change them, and no file holds them (the webview can write files in any folder it makes the vault, #117).
+  - Connecting needs a person: after its checks, `sync_connect` asks through an operating-system dialog. A script cannot connect the vault to a repository of its own.
   - `github_api` accepts only the calls a sync pass makes, checks what a write contains (regular files at vault paths: no dot-paths such as `.github/`, no links, no submodules, no force), and requires writes to follow from the current branch head as GitHub reported it in this run (`github::Session`). A script running in the webview therefore gains nothing from the token that the vault's own file commands do not already give it.
   - `sync_connect` refuses a public repository and a token that cannot write.
-  - Sync commands answer only the `main` window.
-  - Paths from the repository are untrusted: the core drops unsafe ones (`pathProblem`), Rust resolves and contains every path again (`files::inside`), and sync never writes a dot-file.
+  - Sync commands answer only the `main` window (a guard against accidents, not a wall: windows share one capability set, #116), and only for the vault the pass started on (`bound_vault`).
+  - Paths from the repository are untrusted: the core drops unsafe ones (`pathProblem`), Rust resolves and contains every path again and refuses one that goes through a link or is spelled differently on disk (`files::inside`), and sync never writes a dot-file.
 
 ### Editor, tabs and undo (#91)
 - **One editor per open file.** `EditorPane` wraps `<Editor>` in `{#key file}`, keyed on the open-file object from `vaultStore.activeFile`. Switching tabs destroys the CodeMirror view and creates a new one, so a tab's undo history only holds edits made since that tab was last shown. A rename changes the same object in place, so it does not remount the editor.

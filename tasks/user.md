@@ -2,13 +2,15 @@
 
 Branch `issue-21-github-sync`, in the worktree `.claude/worktrees/issue-21-github-sync`. **Nothing is pushed.** Your normal doc-md, your vault and the two dev apps you had running are untouched.
 
-What works without you (all done): 578 frontend tests and 77 Rust tests, the build, the iOS compile check, the phone and desktop screens by hand in the browser (screenshots in `.verify/m3-*`), GitHub refusing a made-up token through the real transport, and the macOS keychain keeping and forgetting a throwaway value.
+What works without you (all done): 594 frontend tests and 82 Rust tests, the build, the iOS compile check, the phone and desktop screens by hand in the browser (screenshots in `.verify/m3-*`), GitHub refusing a made-up token through the real transport, and the macOS keychain keeping and forgetting a throwaway value.
 
 What only you can do: paste a real token. I never see it; it goes from the app's own field to the keychain.
 
 ## Part 1: the Mac, about 5 minutes
 
-**On screen there is a window titled "doc-md (sync test)".** It is a separate copy of the desktop app, started from the sync branch, with its own scratch vault of 7 small files (`.verify/sync-test-vault`). It is not your real app and does not see your notes.
+**The test runs in a window titled "doc-md (sync test)".** It is a separate copy of the desktop app, started from the sync branch, with its own scratch vault of 7 small files (`.verify/sync-test-vault`). It is not your real app and does not see your notes.
+
+I had it open on the evening of 2026-12-11; it was quit (together with your own desktop dev app) around 00:20, and I did not open it again uninvited. **To start it, tell me "start the test app"**, or run the command at the end of this part yourself. It takes about a minute to appear.
 
 1. **Create the token.** github.com → your picture → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token.
    - Name: anything, for example `doc-md Mac test`. Expiration: your choice.
@@ -16,13 +18,14 @@ What only you can do: paste a real token. I never see it; it goes from the app's
    - Permissions → Repository permissions → **Contents: Read and write**. Nothing else. ("Metadata: Read-only" is added by GitHub itself.)
    - Generate, and copy the token (`github_pat_…`). **Do not paste it into this chat.**
 2. **In the "doc-md (sync test)" window:** press ⌘ + `,` (Settings) and scroll to **Sync**. Repository: `paperhurts/dm-notes`. Access token: paste. Press **Connect**.
-   - Expected, after a second or two: "**Connect to paperhurts/dm-notes** … paperhurts/dm-notes is empty. This computer has 6 notes and 1 other file … 7 files will be uploaded. **Nothing is deleted.**" with the buttons Cancel and **Upload and sync**.
+   - First a small system dialog: "**Connect to GitHub** — Connect this vault to paperhurts/dm-notes? …" Press **Connect**. (It is the operating system's dialog on purpose: where your notes go is decided by you, never by anything running inside the app.)
+   - Then, in the app: "**Connect to paperhurts/dm-notes** … paperhurts/dm-notes is empty. This computer has 6 notes and 1 other file … 7 files will be uploaded. **Nothing is deleted.**" with the buttons Cancel and **Upload and sync**.
    - If macOS asks whether doc-md may use the keychain: **Always Allow**.
    - If it shows a red message instead, tell me the message; it is written to say what is wrong (token refused, repository not found, token cannot write, repository is public).
 3. Press **Upload and sync**. Expected: the section now reads "**Synced just now**" with `paperhurts/dm-notes` under it, and the top bar shows "Synced just now" next to the vault name.
 4. **Tell me "connected".** I then run the round trip from here and report: the files and bytes in the repository, a local edit becoming a commit, an edit made in the repository arriving in the scratch vault with its time, two devices editing different lines (merged) and the same line (both kept), a delete, and awkward files (CRLF, a byte-order mark, an emoji name, a PNG).
 
-**If the window is gone**, this starts it again (from a terminal; I ran exactly this):
+**To start the test app yourself** (from a terminal; I ran exactly this):
 
 ```bash
 cd .claude/worktrees/issue-21-github-sync && npx tauri dev --config '{"identifier":"com.docmd.app.synctest","build":{"devUrl":"http://localhost:5425","beforeDevCommand":"npx vite --port 5425 --strictPort"},"app":{"windows":[{"title":"doc-md (sync test)","width":1200,"height":800,"resizable":true,"fullscreen":false,"disableInputAccessoryView":true}]}}' -- --no-default-features

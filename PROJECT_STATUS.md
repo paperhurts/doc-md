@@ -366,11 +366,15 @@ Plan approved by Sid: `~/.claude/plans/cuddly-stirring-hummingbird-of-265dc8bf-d
 
 **Security review.** The automated review of the Rust commits found three real gaps in a row, all fixed with tests before going on: tree and commit bodies were unchecked (dot-paths such as `.github/`, links, submodules); a commit could name any existing tree; an earlier head could be built on. `github_api` now checks where a call goes, what a write contains, and that it follows from the current branch head. Lesson recorded.
 
+**Two independent reviews before any real sync (2026-12-12), all findings fixed with tests** (commit `84b53c0`):
+- *Data loss.* **Critical:** a branch answering "not found" (repository deleted or renamed, token access lost) was read as an empty repository, and a pass would have deleted every unchanged local note while saying "Synced". Now a vanished branch stops the pass, and a head that does not build on the last synced commit (force push, recreated repository) drops the base so nothing is deleted. Also: a pass could carry on against another vault after a desktop vault switch (every command now names its vault); sticky notes put old text back over pulled changes (a sticky now follows the file and merges on save, #115); a failed write was reported as "Synced".
+- *Security.* The repository and branch were in a file the webview could rewrite (they are in the keychain entry with the token now); connecting needed no person (it now asks through a system dialog); 8.3 short names and case variants reached dot-folders on Windows (a path must be spelled as on disk). Two findings are about the app at large, not sync, and are filed: #116 (sticky and capture windows share the main window's permissions) and #117 (`set_current_vault` accepts any folder the webview names).
+
 **Found in my own re-read, fixed with a failing test first** (each would have deleted files from the repository): a file that exists but cannot be read was taken for deleted; a file pulled more than 20 folders deep, or through a symlinked folder, would not be seen by the next scan and so read as deleted. The rule is now written down in `docs/MOBILE.md`: a pull only writes where the next scan will look.
 
 **Verified:**
-- `npm test`: 578 tests in 42 files (199 new: 157 for the sync core and its wording, 25 for the sync store, 14 for the two screens, 3 for device names). `npm run build`.
-- `cargo test --no-default-features`: 77 tests (51 new). `cargo check --target aarch64-apple-ios`: clean.
+- `npm test`: 594 tests in 43 files (215 new: 166 for the sync core and its wording, 27 for the sync store, 14 for the two screens, 5 for sticky saves, 3 for device names). `npm run build`.
+- `cargo test --no-default-features`: 82 tests (56 new). `cargo check --target aarch64-apple-ios`: clean.
 - Two live checks, run by hand (`cargo test --no-default-features live_ -- --ignored`): GitHub refuses a made-up token through the real transport, and the macOS keychain keeps, replaces and forgets a throwaway value.
 - Browser mock mode on port 5425, phone (390×844) and desktop: connect, preview, first sync, conflict notice and list, an edit from "the other device", Sync now, disconnect. 8 screenshots in `.verify/m3-*`.
 - The desktop dev app builds and starts from the worktree as a separate "sync test" copy with a scratch vault.
@@ -388,14 +392,18 @@ Plan approved by Sid: `~/.claude/plans/cuddly-stirring-hummingbird-of-265dc8bf-d
 - [ ] Simulated conflict on two real devices (part 2; proven on the fake)
 - [x] docs/COLLABORATION.md + README updated (set-up: repository, token, connect)
 
-**Filed:** #111 rename on one device + edit on another gives two notes, #112 pull-to-refresh on the phone, #113 side-by-side conflict screen, #114 GitHub device-flow sign-in, #115 sticky windows can save over a pulled change. Notes on #88 (Windows sync test) and #79 (Android keystore).
+**Filed:** #111 rename on one device + edit on another gives two notes, #112 pull-to-refresh on the phone, #113 side-by-side conflict screen, #114 GitHub device-flow sign-in, #115 sticky windows can save over a pulled change (fixed on this branch; the real sticky window is unchecked), #116 separate permissions for sticky and capture windows, #117 `set_current_vault` accepts any folder. Notes on #88 (Windows sync test) and #79 (Android keystore).
+
+**Changed since Sid chose the first-connect flow:** connecting now shows one extra, small system dialog ("Connect this vault to paperhurts/dm-notes?") before the in-app preview. It is there so that nothing running inside the app can choose where the notes go. Sid has not seen it yet; say so if it is one click too many.
 
 ## Open Issues
 - #111 — Sync: a note renamed on one device and edited on the other ends up as two notes
 - #112 — Phone: pull down on the home grid to sync
 - #113 — Sync conflicts: a screen to compare both versions and pick
 - #114 — Sync: sign in with GitHub (device flow) instead of pasting a token
-- #115 — Sticky-note windows can save over a change that sync just pulled
+- #115 — Sticky-note windows can save over a change that sync just pulled (fixed on `issue-21-github-sync`; closes with its PR)
+- #116 — Sticky and capture windows share the main window's permissions
+- #117 — `set_current_vault` accepts any folder the webview names
 - #92 — Mobile: tap a wikilink to open the note, and show backlinks
 - #93 — Write notes atomically (temp file + rename)
 - #94 — One frontmatter detector instead of four

@@ -136,10 +136,10 @@ doc-md can keep a vault in step across your devices through a **private GitHub r
 
 1. On github.com, create a **private** repository for your notes (empty is fine). doc-md refuses to sync to a public one.
 2. Create an access token for it: Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token. Under *Repository access* pick **Only select repositories** and choose the notes repository. Under *Permissions → Repository permissions* set **Contents** to **Read and write**. Nothing else is needed. Make one token per device if you like; each can be revoked on its own.
-3. On each device: Settings → Sync (on a computer: Ctrl/⌘ + `,`; on the phone: ☰ → Settings → GitHub sync). Type the repository as `owner/name`, paste the token, press **Connect**.
+3. On each device: Settings → Sync (on a computer: Ctrl/⌘ + `,`; on the phone: ☰ → Settings → GitHub sync). Type the repository as `owner/name`, paste the token, press **Connect**, and confirm the system dialog that names the repository.
 4. The app shows what connecting will do (how many files go up, how many come down, how many exist in both) and does nothing until you press the button. Connecting never deletes or overwrites anything: a note that exists on both sides with different text is kept twice.
 
-The token is stored in the operating system's keychain (Keychain on macOS and iOS, Credential Manager on Windows, Secret Service on Linux), not in the vault and not in the app's settings. The app can use it only for that one repository.
+The token is stored in the operating system's keychain (Keychain on macOS and iOS, Credential Manager on Windows, Secret Service on Linux), together with the name of the repository it is for; not in the vault and not in the app's settings. The app can use it only for that one repository.
 
 **From then on** sync runs by itself: when the app starts, about 20 seconds after you stop editing, on the phone whenever the app is opened or put away, and on a computer whenever its window gets focus and every 5 minutes. **Sync now** (Settings → Sync, the phone's menu) does it at once. The status reads "Synced 2 min ago", "Offline", and so on; on a computer it is also in the top bar.
 
@@ -154,6 +154,7 @@ The token is stored in the operating system's keychain (Keychain on macOS and iO
 
 - A pulled note keeps the time it was last edited on the other device, so the phone's newest-first grid stays in order.
 - Not synced: hidden files and folders (names starting with a dot), `node_modules`, `target`, symlinks, files over 50 MB, files more than 20 folders deep, files another program is holding at that moment, and names a device cannot hold (on Windows: `: ? * < > | "`). They are left alone on both sides; Settings → Sync lists them.
+- If the repository is deleted, renamed or emptied, or the token loses its access, sync stops with "Needs attention" and changes nothing on the device. Disconnect and connect again to carry on; that never deletes anything.
 - **Disconnect** (Settings → Sync) removes the token from that device. Notes stay where they are, on the device and in the repository. To cut a device off from elsewhere, revoke its token on github.com.
 - Don't also commit to the synced folder by hand with git. Cloning the repository somewhere else to browse its history is fine.
 - Each computer vault has its own connection; the phone has one vault.
