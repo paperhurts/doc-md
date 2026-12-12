@@ -25,6 +25,19 @@ Merged to `main` as PR #107. Nothing left for you to do.
 
 ---
 
+# Undo after switching tabs (#91): done, merged as PR #99
+
+Merged to `main` as PR #99. Nothing left for you to do.
+
+- **What was wrong:** in the desktop app (v0.3.0 and earlier), open one note, open a second note, press Cmd+Z in the second one. The second note turned into a copy of the first, and a second later auto-save wrote that into the second note's file.
+- **Now:** each open note has its own editor, so Undo only undoes what you typed in the note you are looking at. You ran the handoff checks on 2026-12-10 and they passed.
+- **Two things behave differently, on purpose:**
+  - A tab's undo history starts fresh each time you switch to it. Type in A, go to B, come back to A: Cmd+Z in A does nothing. Keeping the history across tab switches is #95.
+  - Transcript lines, and changes another program makes to an open note, can no longer be undone from doc-md. Undoing them used to save the older text over the file. What you typed before they arrived can still be undone.
+- **Not checked by anyone:** Windows and Linux. The change is in the editor code every platform shares.
+
+---
+
 # The daily note uses your local date (#96): done, merged 2026-12-10
 
 Merged to `main` as PR #105. Nothing left for you to do.

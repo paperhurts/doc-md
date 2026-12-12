@@ -1,5 +1,26 @@
 # Session scratchpad
 
+## 2026-12-09 → 12-11: #91 undo after a tab switch overwrites the note. DONE, merged as PR #99
+
+Branch `issue-91-undo-across-tabs` (from `main`).
+
+- [x] Failing tests first: `EditorPane.svelte.test.ts` (new) and two in `Editor.svelte.test.ts`; six fail on `main`
+- [x] Fix: `{#key file}` around `<Editor>` in `EditorPane.svelte`; focus hand-off and toolbar reset on a remount
+- [x] Fix: external-sync dispatch in `Editor.svelte` is `addToHistory(false)`
+- [x] `npm test` (160 pass), `npm run build`
+- [x] By hand in browser mock mode (port 5425; 5420 belonged to the M2 session's server)
+- [x] Desktop dev app builds and starts from the worktree on port 5425 (command in `tasks/user.md`)
+- [x] Docs: CHANGELOG (Unreleased), README, TECHNICAL_CONTEXT, PROJECT_STATUS, lessons, `tasks/user.md`
+- [x] Filed: #95 (per-tab undo history, cursor, scroll), #96 (daily note uses the UTC date), #97 (Mac Ctrl+D deletes a character)
+- [x] Sid: handoff test (`tasks/user.md`) passed 2026-12-10
+- [x] Pushed, PR opened (closes #91)
+- [x] 2026-12-10: `main` moved (PR #105, #96). Merged it into the branch, kept both sides in CHANGELOG, PROJECT_STATUS, `tasks/user.md`, `tasks/todo.md`; 177 tests and the build pass
+- [x] 2026-12-11: `main` moved again (PR #107, #97). Merged it in; only `tasks/user.md` conflicted (both sections kept); 193 tests and the build pass
+- [x] 2026-12-11: `main` moved a third time (PR #108, #106). Merged it in; only `tasks/lessons.md` conflicted (all three lessons kept); 201 tests and the build pass
+- [x] Sid said yes to auto-merge (2026-12-11) → PR #99 merges when CI passes, which closes #91
+
+Still ahead, for whoever merges `issue-73-mobile-shell`: its code merges cleanly with this fix; expect conflicts in the docs both edit (CHANGELOG `## Unreleased`, PROJECT_STATUS, `tasks/user.md`, `tasks/todo.md`).
+
 ## 2026-12-10: #96 daily note uses the local date. DONE, merged as PR #105
 - [x] Failing test first: `src/lib/services/templates.test.ts` (17 tests, all fail on `main`)
 - [x] Fix: `formatLocalDate` in `templates.ts`, used by `getDailyNotePath` and `getTemplateVars`

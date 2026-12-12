@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick, untrack } from "svelte";
+  import { EditorView } from "@codemirror/view";
   import { vaultStore } from "../stores/vault.svelte";
   import { settingsStore, type ViewMode } from "../stores/settings.svelte";
   import Editor from "./Editor.svelte";
@@ -50,6 +52,27 @@
       editorBridge.insertAtCursor = null;
       editorBridge.scrollToEnd = null;
     }
+  });
+
+  // Each open file gets its own <Editor> ({#key file} in the markup), so a
+  // change of active file swaps the editor out. Runs BEFORE that swap, to
+  // carry over the two things the old single editor used to keep:
+  let editorHost = $state<HTMLDivElement>();
+  $effect.pre(() => {
+    void file; // the only trigger
+    untrack(() => {
+      // 1. Keyboard focus. If the outgoing editor had it (Ctrl+D for the daily
+      //    note, Ctrl+click on a wikilink), give it to the incoming one once
+      //    it exists, so typing carries on.
+      if (editorHost?.contains(document.activeElement)) {
+        void tick().then(() => {
+          if (editorHost) EditorView.findFromDOM(editorHost)?.focus();
+        });
+      }
+      // 2. The floating toolbar belongs to the outgoing editor's selection;
+      //    the incoming editor reports its own.
+      selectionInfo = null;
+    });
   });
 
   function setMode(mode: ViewMode) {
@@ -157,22 +180,31 @@
     {:else}
       <div class="flex min-h-0 flex-1 overflow-hidden">
         <div
+          bind:this={editorHost}
           class="h-full overflow-hidden"
           style="width: {viewMode === 'split' ? '50%' : '100%'};"
         >
-          <Editor
-            content={file.content}
-            livePreview={viewMode === "preview"}
-            resolveImage={(src) => resolveImageSrc(src, vaultStore.vault?.path ?? "")}
-            onchange={handleChange}
-            onsave={handleSave}
-            onnavigate={(name) => vaultStore.navigateToNote(name)}
-            onselectionchange={(info) => { selectionInfo = info; }}
-            onformatready={(handler) => { formatHandler = handler; }}
-            oninsertready={(handler) => { editorBridge.insertAtCursor = handler; }}
-            onscrollready={(handler) => { editorBridge.scrollToEnd = handler; }}
-            onpasteimage={handlePasteImage}
-          />
+          <!-- One editor per open file (#91). Reusing a single CodeMirror view
+               for every tab put each tab switch into its undo history, so
+               Undo in the new tab brought back the previous tab's text and
+               auto-save wrote it over this note. Keyed on the open-file
+               OBJECT, not its path: a rename keeps the object, so it does
+               not remount the editor mid-typing. -->
+          {#key file}
+            <Editor
+              content={file.content}
+              livePreview={viewMode === "preview"}
+              resolveImage={(src) => resolveImageSrc(src, vaultStore.vault?.path ?? "")}
+              onchange={handleChange}
+              onsave={handleSave}
+              onnavigate={(name) => vaultStore.navigateToNote(name)}
+              onselectionchange={(info) => { selectionInfo = info; }}
+              onformatready={(handler) => { formatHandler = handler; }}
+              oninsertready={(handler) => { editorBridge.insertAtCursor = handler; }}
+              onscrollready={(handler) => { editorBridge.scrollToEnd = handler; }}
+              onpasteimage={handlePasteImage}
+            />
+          {/key}
         </div>
 
         {#if viewMode === "split"}

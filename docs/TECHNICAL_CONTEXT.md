@@ -102,6 +102,13 @@ Single `VaultStore` class (`src/lib/stores/vault.svelte.ts`) using Svelte 5 rune
 - HTML escaped before rendering in markdown preview and search snippets (XSS protection)
 - Shell plugin removed (no process spawning capability)
 
+### Editor, tabs and undo (#91)
+- **One editor per open file.** `EditorPane` wraps `<Editor>` in `{#key file}`, keyed on the open-file object from `vaultStore.activeFile`. Switching tabs destroys the CodeMirror view and creates a new one, so a tab's undo history only holds edits made since that tab was last shown. A rename changes the same object in place, so it does not remount the editor.
+- **Don't reuse one CodeMirror view for several files.** Pushing another file's text through the `content` prop is an ordinary document change: it lands in the undo history, and Undo then puts the previous file's text into the current file, which auto-save writes to disk. That was #91.
+- **External content is not undoable.** A watcher refresh or a transcript append reaches the view through the sync effect in `Editor.svelte`, dispatched with `Transaction.addToHistory.of(false)`. CodeMirror rebases the user's own earlier edits over it, so those stay undoable.
+- **What a remount would otherwise drop**, `EditorPane` carries over in an `$effect.pre`: keyboard focus goes to the new editor if the old one had it (Ctrl+D, Ctrl+click on a wikilink), and the floating toolbar's selection is cleared. The format / insert / scroll handlers (`onformatready`, `editorBridge`) are re-registered by every new editor.
+- Not kept across a tab switch: cursor position, scroll position and undo history. Keeping them means storing an `EditorState` per open file (see the follow-up issue linked from #91).
+
 ## File conventions
 - Rust commands in `src-tauri/src/commands/` with `#[tauri::command]`
 - Svelte components in `src/lib/components/`
