@@ -151,7 +151,9 @@ One pass at a time; asking during a pass makes exactly one more follow it.
 
 ### What does not sync
 
-Dot-files and dot-folders (`.git`, `.obsidian`), `node_modules`, `target` (the file tree's own rule, shared in `is_skipped_name`), symlinks, files over 50 MB, and names this device cannot hold (Windows: `: ? * < > | "`, reserved names, a trailing dot or space; on Windows and macOS: a second file whose name differs only in capitals). Such files are left out on *both* sides: never written here, never deleted there. Settings → Sync lists them with the reason. Empty folders do not exist in git and are not carried.
+Dot-files and dot-folders (`.git`, `.obsidian`), `node_modules`, `target` (the file tree's own rule, shared in `is_skipped_name`), symlinks and anything reached through one, files over 50 MB, files nested more than 20 folders deep (as deep as the scan and the file tree read), files that cannot be read at the moment (held by another program, no permission), and names this device cannot hold (Windows: `: ? * < > | "`, reserved names, a trailing dot or space; on Windows and macOS: a second file whose name differs only in capitals). Such files are left out on *both* sides: never written here, never deleted there. Settings → Sync lists them with the reason. Empty folders do not exist in git and are not carried.
+
+The rule behind that list: **a pull may only write where the next scan will look.** A file written somewhere the scan does not read would be missing from the next pass's view of the vault, and "in the base, not in the vault" means "deleted here": the pass would delete it from the repository and from every other device. So the core leaves out every path the scan cannot see (`pathProblem`, `isIgnoredPath` in `plan.ts`), Rust refuses to write through a link (`files::inside`), and a file that is there but unreadable is reported as such instead of as gone (`files::hash_files`).
 
 **Notes repo:** `paperhurts/dm-notes` (private), not the doc-md code repo, which is public. Do not also commit to the synced folder by hand with local git. Cloning the repository elsewhere to browse history is fine.
 

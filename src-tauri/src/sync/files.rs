@@ -16,7 +16,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Folders nested deeper than this are not scanned (the file tree has the
-/// same limit).
+/// same limit). The sync core leaves deeper paths out on both sides:
+/// `MAX_FOLDER_DEPTH` in src/lib/sync/plan.ts must stay equal to this.
 const MAX_DEPTH: usize = 20;
 /// Marks the temporary files `write_atomic` makes. Dot-files, so neither the
 /// file tree nor sync ever sees one.
@@ -144,10 +145,26 @@ pub fn resolve(root: &Path, rel: &str) -> Result<PathBuf, String> {
     Ok(out)
 }
 
-/// `resolve`, then make sure the result really is inside the vault once
-/// symlinks are followed. `root` must already be canonical.
+/// `resolve`, then make sure nothing on the way is a symlink and that the
+/// result really is inside the vault. `root` must already be canonical.
+///
+/// Links are refused even when they point back into the vault: the scan
+/// leaves them out, so a file written through one would never be seen again
+/// and the next pass would take it for deleted.
 pub fn inside(root: &Path, rel: &str) -> Result<PathBuf, String> {
     let absolute = resolve(root, rel)?;
+    let mut step = root.to_path_buf();
+    for part in rel.split('/') {
+        step.push(part);
+        match fs::symlink_metadata(&step) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(format!("Path goes through a link: {}", rel));
+            }
+            Ok(_) => {}
+            // Nothing there yet: neither is anything below it
+            Err(_) => break,
+        }
+    }
     let canonical = canonicalize_or_parent(&absolute.to_string_lossy())?;
     if !canonical.starts_with(root) {
         return Err(format!("Path is outside the vault: {}", rel));
@@ -357,6 +374,47 @@ mod tests {
         assert!(inside(&root, "notes/new.md").is_ok());
         let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&outside);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn inside_refuses_a_path_through_a_symlink_even_one_that_stays_in_the_vault() {
+        // The scan leaves links out, so a file written through one would never
+        // be seen again and would read as deleted on the next pass
+        let root = temp_vault("inside-link");
+        fs::create_dir_all(root.join("real")).unwrap();
+        fs::write(root.join("real").join("note.md"), "x").unwrap();
+        std::os::unix::fs::symlink(root.join("real"), root.join("alias")).unwrap();
+        std::os::unix::fs::symlink(root.join("real").join("note.md"), root.join("link.md")).unwrap();
+
+        assert!(inside(&root, "alias/note.md").is_err());
+        assert!(inside(&root, "alias/new.md").is_err());
+        assert!(inside(&root, "link.md").is_err());
+        assert!(inside(&root, "real/note.md").is_ok());
+        assert!(inside(&root, "real/new/deeper.md").is_ok());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn scan_and_the_path_rule_agree_on_how_deep_a_vault_goes() {
+        let root = temp_vault("depth");
+        let mut dir = root.clone();
+        for i in 0..=MAX_DEPTH {
+            dir.push(format!("f{i}"));
+            if i + 1 == MAX_DEPTH {
+                fs::create_dir_all(&dir).unwrap();
+                fs::write(dir.join("seen.md"), "x").unwrap();
+            }
+        }
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("too-deep.md"), "x").unwrap();
+
+        let found = scan(&root).unwrap();
+        // 20 folders down is read; 21 is not (src/lib/sync/plan.ts leaves such paths out)
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].path.split('/').count(), MAX_DEPTH + 1);
+        assert!(found[0].path.ends_with("seen.md"));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

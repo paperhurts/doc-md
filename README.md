@@ -153,7 +153,7 @@ The token is stored in the operating system's keychain (Keychain on macOS and iO
 **Good to know**
 
 - A pulled note keeps the time it was last edited on the other device, so the phone's newest-first grid stays in order.
-- Not synced: hidden files and folders (names starting with a dot), `node_modules`, `target`, symlinks, files over 50 MB, and names a device cannot hold (on Windows: `: ? * < > | "`). They are left alone on both sides; Settings → Sync lists them.
+- Not synced: hidden files and folders (names starting with a dot), `node_modules`, `target`, symlinks, files over 50 MB, files more than 20 folders deep, files another program is holding at that moment, and names a device cannot hold (on Windows: `: ? * < > | "`). They are left alone on both sides; Settings → Sync lists them.
 - **Disconnect** (Settings → Sync) removes the token from that device. Notes stay where they are, on the device and in the repository. To cut a device off from elsewhere, revoke its token on github.com.
 - Don't also commit to the synced folder by hand with git. Cloning the repository somewhere else to browse its history is fine.
 - Each computer vault has its own connection; the phone has one vault.

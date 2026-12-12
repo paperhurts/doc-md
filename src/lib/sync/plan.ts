@@ -10,6 +10,14 @@ import type { Manifest, RelPath, Sha } from "./types";
 /** Files larger than this are left alone on both sides. */
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
+/**
+ * How many folders deep the vault scan reads (`MAX_DEPTH` in
+ * src-tauri/src/sync/files.rs, and the file tree's own limit). A file below
+ * that would be written by a pull and never seen by a scan again, which the
+ * next pass would read as "deleted here": such paths take no part at all.
+ */
+export const MAX_FOLDER_DEPTH = 20;
+
 /** Folder and file names the file tree never shows; sync follows the same rule. */
 const SKIPPED_NAMES = new Set(["node_modules", "target"]);
 
@@ -34,7 +42,9 @@ const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
  */
 export function pathProblem(path: RelPath, windowsPaths: boolean): string | null {
   if (!path || path.startsWith("/")) return "not a path inside the vault";
-  for (const part of path.split("/")) {
+  const parts = path.split("/");
+  if (parts.length > MAX_FOLDER_DEPTH + 1) return `nested more than ${MAX_FOLDER_DEPTH} folders deep`;
+  for (const part of parts) {
     if (part === "" || part === "." || part === "..") return "not a path inside the vault";
     if (CONTROL_OR_BACKSLASH.test(part)) return "the name has a backslash or a control character";
     if (!windowsPaths) continue;

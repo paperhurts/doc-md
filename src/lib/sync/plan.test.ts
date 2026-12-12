@@ -188,6 +188,14 @@ describe("which paths take part", () => {
     }
   });
 
+  it("leaves out files nested deeper than the vault scan goes", () => {
+    // The scan reads 20 folders deep. A file below that would be written by a
+    // pull and then never seen again, which reads as "deleted here".
+    const folders = (n: number) => Array.from({ length: n }, (_, i) => `f${i}`).join("/");
+    expect(pathProblem(`${folders(20)}/note.md`, false)).toBeNull();
+    expect(pathProblem(`${folders(21)}/note.md`, false)).toMatch(/deep/);
+  });
+
   it("applies Windows' extra rules only on Windows", () => {
     for (const path of ["What?.md", "a:b.md", "inbox/con.md", "NUL", "ends with dot.", "inbox /a.md", "star*.md"]) {
       expect(pathProblem(path, true), path).not.toBeNull();
