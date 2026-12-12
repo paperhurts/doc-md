@@ -1,6 +1,6 @@
 # Session scratchpad
 
-## 2026-12-09: M2 mobile shell (#73) + reopen open notes (#84). IN PROGRESS
+## 2026-12-09 → 12-11: M2 mobile shell (#73) + reopen open notes (#84). DONE, pushed as a PR
 
 Plan (approved by Sid 2026-12-09): `~/.claude/plans/jolly-churning-bentley-of-af44620e-d5c3-4565-90c2-30b83263278c.md`.
 Branch `issue-73-mobile-shell`, one PR. Not pushed until Sid passes the handoff test.
@@ -17,8 +17,8 @@ Sid's calls: download the iOS 27.2 simulator runtime; frontmatter hidden in the 
 - [x] Docs: MOBILE ("As built"), README ("On the phone"), PLAN, PROJECT_STATUS, CHANGELOG (Unreleased), TECHNICAL_CONTEXT, RELEASING
 - [x] Issues: #73 amended + progress, #84, #75, #21, #74 notes; filed #91 (desktop undo bug, found in review), #92, #93, #94
 - [x] Handoff written: tasks/user.md
-- [ ] Sid: desktop check on the Mac + iPhone check (tasks/user.md)
-- [ ] After Sid confirms: push `issue-73-mobile-shell`, open the PR (closes #84; #73 after TestFlight), bind it, watch CI
+- [x] Sid: iPhone test passed, 2026-12-11 (after `main` was merged into the branch, commit `70c18a8`)
+- [x] Pushed `issue-73-mobile-shell` and opened the PR (closes #73 and #84)
 - [ ] #91: Sid started a separate session for it (own worktree and branch); check its result before telling Sid it is done
 - [ ] #98: after Sid's phone test, decide whether autocorrect can be on by default
 

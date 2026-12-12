@@ -1,7 +1,7 @@
 # Mobile App Design (Phase 13)
 
 Goal: a doc-md app on Sid's iPhone good enough to **retire Google Keep**. Android follows.
-Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPhone from TestFlight. M2, the Keep-style shell (#73), is built and waiting on its iPhone test (2026-12-09; see "As built" below). Next: M3 sync (#21).
+Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPhone from TestFlight. M2, the Keep-style shell (#73), is done (2026-12-11): it passed in the simulator and on Sid's iPhone (see "As built" below). Next: M3 sync (#21).
 
 ## Decisions
 
@@ -122,7 +122,7 @@ The shell follows the spec above, with these differences and additions. Code: `s
 - Creating or renaming never replaces another file: a taken name gets ` 2`, and Rust `rename_file` refuses an existing target.
 - `visibilitychange` → hidden flushes every unsaved note immediately.
 
-**Checked in the iOS simulator (2026-12-09, iPhone 18 Pro Max, iOS 27.2).** Home and note screens clear the status bar and the home indicator. "Take a note…" raises the keyboard by itself. With the keyboard up the toolbar sits flush on it, all buttons fit, and the page does not pan (the app logged `layout=956 visible=636 offsetTop=0`). The ☐ button adds a checkbox and keeps the keyboard. Return continues a checklist. Tapping a checkbox toggles it with the keyboard open (keyboard stays) and closed (keyboard stays away). Screenshots: `.verify/m2-simulator-*.png`. Still to check on the real iPhone: the on-screen keyboard's own Return key, autocorrect (#98), long-press, and background/return.
+**Checked in the iOS simulator (2026-12-09, iPhone 18 Pro Max, iOS 27.2).** Home and note screens clear the status bar and the home indicator. "Take a note…" raises the keyboard by itself. With the keyboard up the toolbar sits flush on it, all buttons fit, and the page does not pan (the app logged `layout=956 visible=636 offsetTop=0`). The ☐ button adds a checkbox and keeps the keyboard. Return continues a checklist. Tapping a checkbox toggles it with the keyboard open (keyboard stays) and closed (keyboard stays away). Screenshots: `.verify/m2-simulator-*.png`. Sid's test on the real iPhone passed on 2026-12-11. Autocorrect on the real keyboard (#98) is still an open question.
 
 **Debugging a TestFlight build.** Settings → Debug log shows the last 300 console lines and uncaught errors (`services/debugLog.ts`), kept across webview reloads, with a Copy button. It records viewport numbers each time the keyboard opens or closes.
 

@@ -1,12 +1,12 @@
 # Project Status
 
-**Last updated**: 2026-12-11 (M2 phone shell built, checked in the iOS simulator, and brought up to date with `main`; waiting on Sid's iPhone test)
+**Last updated**: 2026-12-11 (M2 done: the Keep-style phone shell passed Sid's iPhone test)
 **Release**: v0.3.0 **PUBLISHED** 2026-08-12 (7 artifacts, all platforms, unsigned — #43 on hold). Took 3 tag attempts; release CI hardened: ubuntu-24.04 runner (libspa needs newer pipewire than 22.04; Linux artifacts need glibc ≥ 2.39), macOS 10.15 deployment target (whisper std::filesystem), Apple signing env gated on non-empty credentials (empty GitHub secret = empty env var = tauri-cli tries to sign). Windows attempt-1 failure was only a transient WiX download.
 
 ## Current State
 - **Ports (#80, 2026-09-27):** HMR websocket moved off Tauri's default 1421 to **5422**; `vite preview` pinned to **4420** (strictPort). With dev on 5420, doc-md stays in its 5420 block of the machine port registry (`%APPDATA%\server-start\config.toml`).
 
-**Now: Phase 13 (mobile, #71). M2 (#73) and #84 are BUILT on `issue-73-mobile-shell`, NOT pushed.** The Keep-style phone shell works in browser mock mode and in the iOS 27.2 simulator, where the keyboard go/no-go passed (screenshots in `.verify/`). One check is left before the push: Sid's test on the iPhone (`tasks/user.md`). Then PR, then **M3 sync (#21)**. Phone autocorrect is off by default because it broke Return in checklists (#98). **#91** (desktop: Undo after a tab switch overwrites the note), found in the M2 review, is fixed and merged (PR #99), as are #96, #97 and #106, which turned up while testing it. `main` with those fixes was merged into this branch on 2026-12-11. **#88** (Windows re-test after Tauri 2.13) is still open and now also covers this branch's desktop changes. M1 (#72) is done: doc-md runs on Sid's iPhone from TestFlight (build `0.3.0.5`). See "Recent Work (2026-12-09, M2 phone shell)".
+**Now: Phase 13 (mobile, #71). M2 (#73) and #84 are DONE (2026-12-11).** The Keep-style phone shell passed in browser mock mode, in the iOS 27.2 simulator, and in Sid's test on her iPhone (dev build from the Mac, 2026-12-11). It ships with the PR from `issue-73-mobile-shell`, which also carries `main` as of 2026-12-11 (#91, #96, #97, #106 fixes). **To get it on the phone without the Mac:** after the PR merges, GitHub → Actions → iOS (TestFlight) → Run workflow on `main`. Next: **M3 sync (#21)**. Phone autocorrect is off by default because it broke Return in checklists in the simulator (#98). **#88** (Windows re-test after Tauri 2.13) is still open and now also covers this branch's desktop changes. See "Recent Work (2026-12-09, M2 phone shell)".
 
 Phases 1-9 complete; Phase 10 (Plugin System) not started. v0.2.0 shipped the July 2026 wave (user-tested 2026-07-18):
 - Preview-edit view mode (#36) — CM6 live preview, 3 view modes, Ctrl+Shift+E
@@ -31,7 +31,7 @@ Test infrastructure added (#35): Vitest (59 TS tests) + cargo tests (7), browser
 | 8. Command Palette | **COMPLETE** | — |
 | 9. Polish | **COMPLETE** | — |
 | 10. Plugin System | **NOT STARTED** | — |
-| 13. Mobile (iOS first) | **IN PROGRESS** | M1 done (TestFlight, 2026-12-10); M2 shell #73 built (2026-12-09), awaiting iPhone test; next M3 sync #21, then M4–M6. See #71 + docs/MOBILE.md |
+| 13. Mobile (iOS first) | **IN PROGRESS** | M1 done (TestFlight, 2026-12-10); M2 shell #73 + #84 done (2026-12-11); next M3 sync #21, then M4–M6. See #71 + docs/MOBILE.md |
 
 ## What's been built
 - **File management**: Open vault, file tree with icons, create/rename/delete notes, FS watcher for live external changes
@@ -264,8 +264,10 @@ Plan approved by Sid: `~/.claude/plans/jolly-churning-bentley-of-af44620e-d5c3-4
 - **Found, worked around:** with iOS autocorrect on, Return on a checklist line wrote two line breaks. Autocorrect and auto-capitals are now off by default (CodeMirror's default), with an experimental Settings toggle. Filed as #98.
 - The first boot of the new runtime made the 8 GB Mac close to unusable for about 40 minutes (notes in RELEASING.md).
 
+**Sid's iPhone test (2026-12-11, dev build from the Mac):** passed (`tasks/user.md` as of commit `70c18a8` has the steps she ran).
+
 **Not verified yet:**
-- **The real iPhone:** the on-screen keyboard's own Return key and autocorrect (#98), long-press on a card, background/return keeping the open note, the Files app view.
+- **Autocorrect on the real keyboard** (#98): whether Sid tried the optional step is not recorded.
 - **Themes:** only Midnight and Hot Dog Stand were looked at; the other five share the same variables.
 - **Windows** (#88).
 
@@ -350,14 +352,12 @@ Sid found it while testing #97. On branch `issue-106-palette-keys`, **stacked on
 - #93 — Write notes atomically (temp file + rename)
 - #94 — One frontmatter detector instead of four
 - #98 — Phone editor: autocorrect / auto-capitals make Return add a blank line in lists (off by default until fixed)
-- #73 — M2: Mobile shell. Built on `issue-73-mobile-shell`; open until the iPhone test passes and the PR merges
 - #95 — Keep each tab's undo history, cursor and scroll position when switching tabs (follow-up to #91; do after `issue-73-mobile-shell` merges)
 - #21 — M3: Vault sync via private GitHub repo (GitHub API sync engine; design in docs/MOBILE.md)
 - #43 — Code signing + notarization for release builds (workflow wired; awaiting Azure/Apple credentials, see docs/SIGNING.md)
 - #46 — Accessibility audit of the app (screen reader support)
 - #57 — Per-theme default font scale (user wants to hand-tune values)
 - #58 — Make per-sticky themes restart-proof
-- #84 — Reopen the open notes (and active note) after a reload or restart. Built with M2 on `issue-73-mobile-shell`; closes with that PR
 - #88 — Re-test the Windows desktop app after the Tauri 2.13 upgrade (now also covers the M2 branch's desktop changes: auto-save queue, rename/create guards, tabs reopening)
 - #71 — Epic: Mobile app (iOS first) to replace Google Keep. Sub-issues: #72 M1 foundation (done 2026-12-10), #73 M2 shell (built 2026-12-09), #21 M3 sync, #74 M4 Keep import, #75 M5 photos, #76 M6 share extension, #77 widget, #78 reminders, #79 Android
 - #100 — Ctrl/Cmd+I does not italicise (CodeMirror's "select parent syntax" takes the key)
