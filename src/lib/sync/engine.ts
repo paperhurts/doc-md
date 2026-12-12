@@ -172,7 +172,12 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
 
   for (let i = 0; i < toHash.length; i += HASH_BATCH) {
     const hashed = new Map(Object.entries(await host.hash(toHash.slice(i, i + HASH_BATCH))));
-    for (const [path, sha] of hashed) manifest.set(path, sha);
+    for (const [path, sha] of hashed) {
+      if (sha !== null) manifest.set(path, sha);
+      // There, but unreadable: leave it out of the pass on both sides. Taking
+      // it for "gone" would delete it from the repository.
+      else excluded.set(path, "could not be read");
+    }
   }
   // A file that vanished between the scan and the hash is simply not there
   for (const path of [...files.keys()]) if (!manifest.has(path)) files.delete(path);

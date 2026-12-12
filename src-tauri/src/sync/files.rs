@@ -8,6 +8,7 @@ use crate::commands::files::is_skipped_name;
 use crate::commands::vault::canonicalize_or_parent;
 use serde::Serialize;
 use sha1::{Digest, Sha1};
+use std::collections::HashMap;
 use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::{Component, Path, PathBuf};
@@ -93,6 +94,24 @@ fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<ScanEntry>) -> Res
         }
     }
     Ok(())
+}
+
+/// Git blob SHA of each vault-relative path. A path that does not exist is
+/// left out; a file that is there but cannot be read (in use by another
+/// program, no permission, or a path that leaves the vault) is `None`.
+/// The caller must not take "unreadable" for "gone": a gone file may be a
+/// delete to pass on, an unreadable one never is.
+pub fn hash_files(root: &Path, paths: Vec<String>) -> HashMap<String, Option<String>> {
+    let mut out = HashMap::new();
+    for rel in paths {
+        let sha = match inside(root, &rel).map(fs::read) {
+            Ok(Ok(bytes)) => Some(git_blob_sha(&bytes)),
+            Ok(Err(e)) if e.kind() == ErrorKind::NotFound => continue,
+            _ => None,
+        };
+        out.insert(rel, sha);
+    }
+    out
 }
 
 /// Clear away a temporary file that a cut-short write left behind.
@@ -253,6 +272,48 @@ mod tests {
         assert_eq!(found.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(), ["real.md"]);
         let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn hash_files_tells_gone_from_unreadable() {
+        let root = temp_vault("hash");
+        fs::write(root.join("note.md"), "hello\n").unwrap();
+        fs::create_dir_all(root.join("folder.md")).unwrap();
+
+        let hashed = hash_files(
+            &root,
+            vec!["note.md".into(), "missing.md".into(), "folder.md".into(), "../outside.md".into()],
+        );
+
+        assert_eq!(
+            hashed.get("note.md"),
+            Some(&Some("ce013625030ba8dba906f756967f9e9ca394464a".to_string()))
+        );
+        // Gone: not in the answer at all
+        assert!(!hashed.contains_key("missing.md"));
+        // There but not readable as a file, or not a path in the vault: present, without a SHA
+        assert_eq!(hashed.get("folder.md"), Some(&None));
+        assert_eq!(hashed.get("../outside.md"), Some(&None));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hash_files_reports_a_file_without_read_permission_as_unreadable() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = temp_vault("hash-perm");
+        let locked = root.join("locked.md");
+        fs::write(&locked, "private").unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+
+        let hashed = hash_files(&root, vec!["locked.md".into()]);
+
+        // Root can read anything, so only assert when the permission bites
+        if fs::read(&locked).is_err() {
+            assert_eq!(hashed.get("locked.md"), Some(&None));
+        }
+        let _ = fs::set_permissions(&locked, fs::Permissions::from_mode(0o644));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

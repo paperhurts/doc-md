@@ -777,6 +777,47 @@ describe("which files take part", () => {
     expect(phone.files.has("clip.mov")).toBe(true);
   });
 
+  it("a file that cannot be read is left alone on both sides, never taken for deleted", async () => {
+    const { github, phone, mac } = await inStep({ "a.md": "alpha\n", "locked.md": "important\n" });
+    // Another program holds the file: it is listed, but reading it fails
+    phone.write("locked.md", "important, and edited\n");
+    phone.unreadable.add("locked.md");
+    phone.write("a.md", "alpha, edited\n");
+
+    const result = ok(await sync(phone));
+
+    expect(result.excluded).toEqual([{ path: "locked.md", reason: "could not be read" }]);
+    // Not deleted from the repo, and the other device keeps its copy
+    expect(github.text("locked.md")).toBe("important\n");
+    expect(github.text("a.md")).toBe("alpha, edited\n");
+    ok(await sync(mac, "Mac"));
+    expect(mac.text("locked.md")).toBe("important\n");
+
+    // Readable again: its edit goes up like any other
+    phone.unreadable.clear();
+    ok(await sync(phone));
+    expect(github.text("locked.md")).toBe("important, and edited\n");
+  });
+
+  it("an unreadable file is not overwritten by a pull either", async () => {
+    const { phone, mac } = await inStep({ "locked.md": "important\n" });
+    mac.write("locked.md", "changed on the mac\n");
+    ok(await sync(mac, "Mac"));
+    phone.unreadable.add("locked.md");
+
+    const result = ok(await sync(phone));
+
+    // Its SHA was cached, so the pass tries the pull; the write is refused
+    // because the file cannot be checked, and the path waits for next time
+    expect(result.deferred).toEqual(["locked.md"]);
+    expect(phone.text("locked.md")).toBe("important\n");
+    expect(phone.applied).toEqual([]);
+
+    phone.unreadable.clear();
+    ok(await sync(phone));
+    expect(phone.text("locked.md")).toBe("changed on the mac\n");
+  });
+
   it("on Windows, skips names Windows cannot hold and leaves them in the repo", async () => {
     const { github, phone, mac } = devices();
     phone.write("What?.md", "a question\n");

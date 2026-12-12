@@ -589,29 +589,17 @@ pub async fn sync_scan(
     blocking(move || files::scan(&vault.root)).await
 }
 
-/// Git blob SHA of each file. A path that is gone (or unreadable) is left
-/// out of the answer.
+/// Git blob SHA of each file. A path that is gone is left out of the answer;
+/// a file that is there but cannot be read is `null` (see `files::hash_files`).
 #[tauri::command]
 pub async fn sync_hash(
     window: tauri::Window,
     vault_state: tauri::State<'_, VaultState>,
     paths: Vec<String>,
-) -> Result<HashMap<String, String>, String> {
+) -> Result<HashMap<String, Option<String>>, String> {
     main_window_only(&window)?;
     let vault = current_vault(&vault_state).await?;
-    blocking(move || {
-        let mut out = HashMap::new();
-        for rel in paths {
-            let Ok(file) = files::inside(&vault.root, &rel) else {
-                continue;
-            };
-            if let Ok(bytes) = fs::read(&file) {
-                out.insert(rel, files::git_blob_sha(&bytes));
-            }
-        }
-        Ok(out)
-    })
-    .await
+    blocking(move || Ok(files::hash_files(&vault.root, paths))).await
 }
 
 /// A file's text, or nothing when it is missing or not valid UTF-8.

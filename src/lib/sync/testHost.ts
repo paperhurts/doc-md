@@ -36,6 +36,8 @@ export class MemoryVault implements SyncHost {
   offline = false;
   /** Runs before each local change: the place to simulate a save landing mid-sync. */
   beforeApply: ((change: LocalChange) => void) | null = null;
+  /** Files that exist but cannot be read right now (locked by another program, no permission). */
+  unreadable = new Set<RelPath>();
   /** Sizes to report from the scan instead of the real ones (a "60 MB" file without 60 MB). */
   reportedSize = new Map<RelPath, number>();
   /** Every change made to the vault by sync, in order. */
@@ -96,17 +98,18 @@ export class MemoryVault implements SyncHost {
     }));
   }
 
-  async hash(paths: RelPath[]): Promise<Record<RelPath, Sha>> {
+  async hash(paths: RelPath[]): Promise<Record<RelPath, Sha | null>> {
     this.hashed.push([...paths]);
-    const entries: [RelPath, Sha][] = [];
+    const entries: [RelPath, Sha | null][] = [];
     for (const path of paths) {
       const sha = this.shaOf(path);
-      if (sha) entries.push([path, sha]);
+      if (sha) entries.push([path, this.unreadable.has(path) ? null : sha]);
     }
     return Object.fromEntries(entries);
   }
 
   async readText(path: RelPath): Promise<string | null> {
+    if (this.unreadable.has(path)) throw new Error(`Read error: ${path} is in use`);
     return this.text(path);
   }
 
@@ -123,6 +126,8 @@ export class MemoryVault implements SyncHost {
 
   async applyLocal(change: LocalChange): Promise<ApplyResult> {
     this.beforeApply?.(change);
+    // Like the real backend: a file that cannot be read cannot be checked, so it is not replaced
+    if (this.unreadable.has(change.path)) return "skipped";
     if (this.busy.has(change.path)) return "skipped";
     if (this.shaOf(change.path) !== change.expect) return "skipped";
 

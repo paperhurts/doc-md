@@ -91,8 +91,13 @@ export interface SyncHost {
 
   /** Every file in the vault (the tree's own skip rules applied, symlinks left out). */
   scan(): Promise<LocalFile[]>;
-  /** Git blob SHA of each file; a path that is gone is missing from the result. */
-  hash(paths: RelPath[]): Promise<Record<RelPath, Sha>>;
+  /**
+   * Git blob SHA of each file. A path that is gone is missing from the
+   * result; a file that is there but cannot be read right now (locked by
+   * another program, no permission) is `null`. The difference matters: "gone"
+   * may mean a delete to pass on, "unreadable" never does.
+   */
+  hash(paths: RelPath[]): Promise<Record<RelPath, Sha | null>>;
   /** A file's text, or null when it is missing or not valid UTF-8. */
   readText(path: RelPath): Promise<string | null>;
   /**

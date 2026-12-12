@@ -90,7 +90,8 @@ export async function syncScan(): Promise<ScanEntry[]> {
   return await invoke("sync_scan");
 }
 
-export async function syncHash(paths: string[]): Promise<Record<string, string>> {
+/** Blob SHA per path; a missing path is gone, `null` is a file that could not be read. */
+export async function syncHash(paths: string[]): Promise<Record<string, string | null>> {
   if (!isTauri()) return mockSync.hash(paths);
   return await invoke("sync_hash", { paths });
 }
