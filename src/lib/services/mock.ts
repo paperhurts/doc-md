@@ -159,9 +159,17 @@ Scanned and filed. Safe to forget.
 }
 seed();
 
+const resetHooks = new Set<() => void>();
+
+/** Run `hook` whenever the mock goes back to its seeded state (mock sync keeps its own state). */
+export function onMockReset(hook: () => void): void {
+  resetHooks.add(hook);
+}
+
 /** Reset to the seeded demo state (used by tests). */
 export function resetMock() {
   seed();
+  for (const hook of resetHooks) hook();
 }
 
 export function emitMockEvent(name: string, payload: unknown) {
@@ -302,5 +310,40 @@ export const mockBackend = {
   /** Test/browser helper: read binary file back. */
   getBinaryFile(filePath: string): Uint8Array | undefined {
     return binaryFiles.get(filePath);
+  },
+
+  // ---- raw access for mock sync (services/mockSync.ts), which works in bytes
+
+  /** Every file as bytes, with its modified time. */
+  allFiles(): { path: string; bytes: Uint8Array; modified: number }[] {
+    const encoder = new TextEncoder();
+    return [
+      ...[...textFiles].map(([path, text]) => ({ path, bytes: encoder.encode(text) })),
+      ...[...binaryFiles].map(([path, bytes]) => ({ path, bytes })),
+    ].map((file) => ({ ...file, modified: mtimes.get(file.path) ?? 0 }));
+  },
+
+  /** A file's bytes, or undefined when it does not exist. */
+  getBytes(filePath: string): Uint8Array | undefined {
+    const text = textFiles.get(filePath);
+    return text !== undefined ? new TextEncoder().encode(text) : binaryFiles.get(filePath);
+  },
+
+  /** Write bytes; valid UTF-8 is kept as text so `readFile` can open it. */
+  putBytes(filePath: string, bytes: Uint8Array, modified: number = Date.now()): void {
+    let text: string | null = null;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch {
+      // not text
+    }
+    if (text !== null) {
+      binaryFiles.delete(filePath);
+      textFiles.set(filePath, text);
+    } else {
+      textFiles.delete(filePath);
+      binaryFiles.set(filePath, bytes);
+    }
+    mtimes.set(filePath, modified);
   },
 };

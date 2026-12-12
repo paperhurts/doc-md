@@ -154,6 +154,11 @@ export class LinkIndex {
     this.readAt.delete(filePath);
   }
 
+  /** Make the next `syncWithTree` read this note again, whatever its modified time says. */
+  markStale(filePath: string) {
+    this.readAt.delete(filePath);
+  }
+
   /**
    * Bring the index in line with a freshly listed tree without re-reading the
    * whole vault: reads only notes that are new or whose modified time moved,

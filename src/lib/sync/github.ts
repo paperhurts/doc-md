@@ -25,6 +25,18 @@ export class GitHubError extends Error {
   }
 }
 
+/**
+ * GitHub could not be reached at all (no network, a timeout). A host throws
+ * this from any call that needed the network; the pass then ends as
+ * "offline" and is tried again later.
+ */
+export class NetworkError extends Error {
+  constructor(message = "Could not reach GitHub.") {
+    super(message);
+    this.name = "NetworkError";
+  }
+}
+
 /** GitHub's own one-line explanation from an error body, if it sent one. */
 function apiMessage(res: ApiResponse): string {
   try {

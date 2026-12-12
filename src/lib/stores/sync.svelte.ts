@@ -1,0 +1,517 @@
+/**
+ * Vault sync in the app (#21): when a pass runs, what the UI shows, and the
+ * hand-off between the sync core and the vault store.
+ *
+ * The decisions of a pass are made by the pure core (`src/lib/sync/`). This
+ * store gives it a host (Rust for the token, the network and file bytes;
+ * the vault store for changes to notes, so a pull can never race a save),
+ * runs one pass at a time, and turns results into status, a conflict notice
+ * and a refreshed vault.
+ *
+ * Only the main window runs sync. Sticky notes and the capture overlay never
+ * call `start()`.
+ */
+import { GitHubError, NetworkError } from "../sync/github";
+import { previewSync, syncPass } from "../sync/engine";
+import { describeSync, passLogLine, type SyncSummary } from "../sync/describe";
+import { conflictSource } from "../sync/plan";
+import type {
+  ConflictInfo,
+  PassResult,
+  SyncConfig,
+  SyncHost,
+  SyncPreview,
+  SyncState,
+} from "../sync/types";
+import {
+  githubApi,
+  syncConnect,
+  syncDisconnect,
+  syncHash,
+  syncLoadState,
+  syncReadText,
+  syncSaveState,
+  syncScan,
+  syncStatus,
+  syncUploadBlob,
+  type ConnectInfo,
+  type SyncStatusInfo,
+} from "../services/syncBackend";
+import { readFile } from "../services/tauri";
+import { joinPath, toAbsolute, toRelative } from "../services/paths";
+import {
+  defaultDeviceName,
+  hasCaseInsensitiveFiles,
+  isMobile,
+  isWindows,
+} from "../services/platform";
+import { collectFiles } from "../services/vaultTree";
+import { settingsStore } from "./settings.svelte";
+import { vaultStore } from "./vault.svelte";
+
+/** Sync this long after the last change on this device (typing bursts become one commit). */
+export const EDIT_DELAY_MS = 20_000;
+/** Desktop: look for changes from other devices this often. */
+export const INTERVAL_MS = 5 * 60_000;
+/** Desktop: a window focus starts a pass at most this often. */
+export const FOCUS_GAP_MS = 30_000;
+
+const PREFS_KEY = "doc-md-sync";
+const DISCONNECTED: SyncStatusInfo = { connected: false, repo: null, branch: null, problem: null };
+
+/** A conflict copy that is still in the vault. */
+export interface ConflictCopy {
+  /** Absolute path of the copy. */
+  path: string;
+  name: string;
+  /** File name of the note it belongs to. */
+  sourceName: string;
+}
+
+/** What the first-connect screen shows before anything is synced. */
+export interface PendingConnect {
+  info: ConnectInfo;
+  preview: SyncPreview;
+  /** Desktop: the vault folder is itself a git repository. */
+  isGitRepo: boolean;
+}
+
+interface Prefs {
+  /** When the last pass that reached GitHub and finished ended. */
+  lastOkAt?: number;
+  /** A connection was stored but the user has not confirmed the preview yet. */
+  unconfirmed?: boolean;
+}
+
+/** Message of anything thrown, including the plain strings Tauri commands reject with. */
+function messageOf(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+/** True for the Rust side's "no network" answer (see `github::send`). */
+function isUnreachable(e: unknown): boolean {
+  return e instanceof NetworkError || messageOf(e).startsWith("Could not reach GitHub");
+}
+
+/** Rethrow a backend failure as what the sync core understands. */
+function asSyncError(e: unknown): Error {
+  if (e instanceof GitHubError || e instanceof NetworkError) return e;
+  return isUnreachable(e) ? new NetworkError() : new Error(messageOf(e));
+}
+
+/** The app's `SyncHost`: Rust commands, plus the vault store for changes to notes. */
+function createHost(): SyncHost {
+  return {
+    api: (method, path, body, etag) =>
+      githubApi(method, path, body, etag).catch((e) => {
+        throw asSyncError(e);
+      }),
+    scan: () => syncScan(),
+    hash: (paths) => syncHash(paths),
+    readText: (path) => syncReadText(path),
+    uploadBlob: async (path) => {
+      const result = await syncUploadBlob(path).catch((e) => {
+        throw asSyncError(e);
+      });
+      if (result.kind === "uploaded") return { sha: result.sha };
+      return result.kind === "missing" ? { missing: true } : { error: result.response };
+    },
+    applyLocal: async (change) => {
+      try {
+        return await vaultStore.applySynced(change);
+      } catch (e) {
+        const error = asSyncError(e);
+        if (error instanceof GitHubError || error instanceof NetworkError) throw error;
+        // A file that could not be written (in use, read-only) waits for the next pass
+        console.warn("[sync] could not change a file; it will be tried again:", error.message);
+        return "skipped";
+      }
+    },
+    loadState: async () => {
+      const text = await syncLoadState();
+      if (!text) return null;
+      try {
+        const state = JSON.parse(text) as SyncState;
+        return state && state.version === 1 && typeof state.base === "object" ? state : null;
+      } catch {
+        return null; // Unreadable: the pass starts as a first connect, which is safe
+      }
+    },
+    saveState: (state) => syncSaveState(JSON.stringify(state)),
+    now: () => Date.now(),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  };
+}
+
+class SyncStore {
+  /** The open vault's connection. Never holds the token. */
+  status = $state<SyncStatusInfo>({ ...DISCONNECTED });
+  syncing = $state(false);
+  /** The last finished pass. */
+  lastResult = $state<PassResult | null>(null);
+  lastOkAt = $state<number | null>(null);
+  /** Conflicts from recent passes that the user has not looked at yet. */
+  notice = $state<ConflictInfo[]>([]);
+  /** Set while the first-connect preview waits for the user's go-ahead. */
+  pending = $state<PendingConnect | null>(null);
+  /** True while a token is being checked. */
+  connecting = $state(false);
+  /** Why the last connect attempt failed. */
+  connectError = $state<string | null>(null);
+  /** Bumped every minute so "Synced 2 min ago" keeps counting. */
+  private tick = $state(0);
+
+  /**
+   * True once the user has agreed to the first-connect preview: until then a
+   * token is stored but nothing syncs, and the app says "Not connected".
+   */
+  active: boolean = $derived(this.status.connected && this.pending === null);
+
+  /** The status row's words. */
+  summary: SyncSummary = $derived.by(() => {
+    void this.tick;
+    return describeSync({
+      connected: this.active,
+      repo: this.pending ? null : this.status.repo,
+      problem: this.status.problem,
+      syncing: this.syncing,
+      lastOkAt: this.lastOkAt,
+      lastResult: this.lastResult,
+      now: Date.now(),
+    });
+  });
+
+  /** Conflict copies still in the vault, newest name first. */
+  conflictCopies: ConflictCopy[] = $derived.by(() => {
+    const vault = vaultStore.vault;
+    if (!vault) return [];
+    const out: ConflictCopy[] = [];
+    for (const path of collectFiles(vaultStore.tree)) {
+      const rel = toRelative(vault.path, path);
+      const source = rel === null ? null : conflictSource(rel);
+      if (rel === null || source === null) continue;
+      out.push({
+        path,
+        name: rel.slice(rel.lastIndexOf("/") + 1),
+        sourceName: source.slice(source.lastIndexOf("/") + 1),
+      });
+    }
+    return out.sort((a, b) => b.name.localeCompare(a.name));
+  });
+
+  private host = createHost();
+  private started = false;
+  /** The work of picking up a newly opened vault's connection. */
+  private following: Promise<void> = Promise.resolve();
+  private running: Promise<void> | null = null;
+  private again = false;
+  private editTimer: ReturnType<typeof setTimeout> | undefined;
+  private lastFocusPass = 0;
+  /** Do not start a pass before this time (GitHub asked for a pause). */
+  private notBefore = 0;
+  /** The token was refused: wait for the user instead of asking again and again. */
+  private blocked = false;
+
+  // ------------------------------------------------------------------ set-up
+
+  /**
+   * Begin syncing for this window: follow the vault, sync after edits and,
+   * on desktop, on window focus and on a timer. Call once from the shell
+   * (the phone shell also calls `request` when the app is shown or hidden).
+   */
+  start() {
+    if (this.started) return;
+    this.started = true;
+
+    vaultStore.onVaultReady(() => {
+      this.following = this.followVault().catch((e) =>
+        console.error("[sync] could not load the connection:", messageOf(e)),
+      );
+    });
+    vaultStore.onLocalChange(() => this.scheduleAfterEdit());
+    setInterval(() => this.tick++, 60_000);
+
+    if (!isMobile()) {
+      window.addEventListener("focus", () => {
+        if (Date.now() - this.lastFocusPass < FOCUS_GAP_MS) return;
+        this.lastFocusPass = Date.now();
+        void this.request();
+      });
+      setInterval(() => void this.request(), INTERVAL_MS);
+    }
+  }
+
+  /** A vault is open (start-up, or a switch on desktop): load its connection and sync. */
+  private async followVault() {
+    clearTimeout(this.editTimer);
+    this.lastResult = null;
+    this.notice = [];
+    this.pending = null;
+    this.connectError = null;
+    this.blocked = false;
+    this.notBefore = 0;
+    this.lastOkAt = this.prefs().lastOkAt ?? null;
+
+    await this.refreshStatus();
+    if (this.status.connected && this.prefs().unconfirmed) {
+      // The app closed on the first-connect preview: nothing was agreed to
+      await this.disconnect();
+      return;
+    }
+    void this.request();
+  }
+
+  private async refreshStatus() {
+    try {
+      this.status = await syncStatus();
+    } catch (e) {
+      console.warn("[sync] status unavailable:", messageOf(e));
+      this.status = { ...DISCONNECTED };
+    }
+  }
+
+  private config(): SyncConfig | null {
+    const { repo, branch } = this.status;
+    if (!repo || !branch) return null;
+    return {
+      repo,
+      branch,
+      device: this.deviceName(),
+      windowsPaths: isWindows(),
+      caseInsensitive: hasCaseInsensitiveFiles(),
+    };
+  }
+
+  /** What this device is called in commit messages and conflict copies. */
+  deviceName(): string {
+    return settingsStore.settings.syncDeviceName.trim() || defaultDeviceName();
+  }
+
+  // ------------------------------------------------------------------- prefs
+
+  /** The vault's key in localStorage: its path, or one fixed key on a phone (the path moves there). */
+  private prefsKey(): string | null {
+    const vault = vaultStore.vault;
+    if (!vault) return null;
+    return isMobile() ? "mobile" : vault.path;
+  }
+
+  private allPrefs(): Record<string, Prefs> {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}");
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private prefs(): Prefs {
+    const key = this.prefsKey();
+    return (key && this.allPrefs()[key]) || {};
+  }
+
+  private savePrefs(change: Prefs | null) {
+    const key = this.prefsKey();
+    if (!key) return;
+    const all = this.allPrefs();
+    if (change === null) delete all[key];
+    else all[key] = { ...all[key], ...change };
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(all));
+    } catch {
+      // Storage full or unavailable: only "synced … ago" is lost
+    }
+  }
+
+  // ----------------------------------------------------------------- connect
+
+  /**
+   * Check a token against a repository and show what connecting would do.
+   * Nothing is synced until `confirmConnect`. The token is handed straight
+   * to the backend and is not kept anywhere in JavaScript.
+   */
+  async connect(repo: string, token: string): Promise<boolean> {
+    if (this.connecting) return false;
+    this.connecting = true;
+    this.connectError = null;
+    let stored = false;
+    try {
+      const info = await syncConnect(repo, token);
+      stored = true;
+      this.savePrefs({ unconfirmed: true, lastOkAt: undefined });
+      await this.refreshStatus();
+      const config = this.config();
+      if (!config) throw new Error("The connection could not be read back.");
+      const preview = await previewSync(this.host, config);
+      this.pending = { info, preview, isGitRepo: await this.vaultIsGitRepo() };
+      this.lastOkAt = null;
+      this.lastResult = null;
+      this.blocked = false;
+      this.notBefore = 0;
+      return true;
+    } catch (e) {
+      this.connectError = isUnreachable(e)
+        ? "Could not reach GitHub. Check the connection and try again."
+        : messageOf(e);
+      // Do not leave a half-made connection behind
+      if (stored) await this.disconnect();
+      return false;
+    } finally {
+      this.connecting = false;
+    }
+  }
+
+  /** The user agreed to the preview: start syncing. */
+  async confirmConnect() {
+    if (!this.pending) return;
+    this.pending = null;
+    this.savePrefs({ unconfirmed: false });
+    await this.request();
+  }
+
+  /** The user backed out of the preview: forget the token again. */
+  async cancelConnect() {
+    await this.disconnect();
+  }
+
+  /** Stop syncing this vault and remove its token from this device. Notes stay. */
+  async disconnect() {
+    clearTimeout(this.editTimer);
+    this.pending = null;
+    this.notice = [];
+    this.lastResult = null;
+    this.lastOkAt = null;
+    this.savePrefs(null);
+    try {
+      await syncDisconnect();
+    } catch (e) {
+      console.warn("[sync] disconnect failed:", messageOf(e));
+    }
+    await this.refreshStatus();
+  }
+
+  private async vaultIsGitRepo(): Promise<boolean> {
+    const vault = vaultStore.vault;
+    if (!vault || isMobile()) return false;
+    return readFile(joinPath(vault.path, ".git", "HEAD")).then(
+      () => true,
+      () => false,
+    );
+  }
+
+  // ------------------------------------------------------------------ passes
+
+  private scheduleAfterEdit() {
+    if (!this.status.connected || this.pending) return;
+    clearTimeout(this.editTimer);
+    this.editTimer = setTimeout(() => void this.request(), EDIT_DELAY_MS);
+  }
+
+  /** "Sync now": also tries when a refused token or a rate limit had paused sync. */
+  syncNow(): Promise<void> {
+    this.blocked = false;
+    this.notBefore = 0;
+    return this.request();
+  }
+
+  /**
+   * Ask for a sync pass. One pass runs at a time; asking during a pass makes
+   * exactly one more follow it. Resolves when the vault is in step again
+   * (or the pass gave up).
+   */
+  request(): Promise<void> {
+    if (!this.status.connected || this.pending || this.blocked) return Promise.resolve();
+    if (Date.now() < this.notBefore) return Promise.resolve();
+    if (this.running) {
+      this.again = true;
+      return this.running;
+    }
+    this.running = this.runPasses().finally(() => {
+      this.running = null;
+    });
+    return this.running;
+  }
+
+  private async runPasses() {
+    clearTimeout(this.editTimer);
+    this.syncing = true;
+    try {
+      do {
+        this.again = false;
+        await this.runOnePass();
+      } while (this.again && this.status.connected && !this.blocked && Date.now() >= this.notBefore);
+    } finally {
+      this.syncing = false;
+    }
+  }
+
+  private async runOnePass() {
+    const config = this.config();
+    if (!config) return;
+    const started = Date.now();
+
+    // Everything typed goes to disk first, so the pass compares real files
+    await vaultStore.flushAll();
+    const result = await syncPass(this.host, config);
+    try {
+      await vaultStore.refreshAfterSync(result.written, result.removed);
+    } catch (e) {
+      console.error("[sync] refresh after sync failed:", messageOf(e));
+    }
+
+    this.lastResult = result;
+    if (result.status === "ok" || result.status === "busy" || result.status === "rate-limited") {
+      this.lastOkAt = Date.now();
+      this.savePrefs({ lastOkAt: this.lastOkAt });
+    }
+    if (result.status === "auth") this.blocked = true;
+    if (result.status === "rate-limited") this.notBefore = result.retryAt ?? Date.now() + 60_000;
+
+    if (result.conflicts.length > 0) {
+      const known = new Set(this.notice.map((c) => c.copyPath));
+      this.notice = [...this.notice, ...result.conflicts.filter((c) => !known.has(c.copyPath))];
+    }
+    console.log(passLogLine(result, Date.now() - started));
+  }
+
+  /** The user has seen the conflict notice. */
+  dismissNotice() {
+    this.notice = [];
+  }
+
+  /** Open a conflict copy (from the notice or the list in Settings). */
+  async openConflict(copyPath: string) {
+    const vault = vaultStore.vault;
+    if (!vault) return;
+    const path = copyPath.includes(vault.path) ? copyPath : toAbsolute(vault.path, copyPath);
+    const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+    if (isMobile()) await vaultStore.openOnly(path, name);
+    else await vaultStore.openFile(path, name);
+  }
+
+  /** Test hook: forget everything, as a fresh window would. */
+  resetForTests() {
+    clearTimeout(this.editTimer);
+    this.status = { ...DISCONNECTED };
+    this.syncing = false;
+    this.lastResult = null;
+    this.lastOkAt = null;
+    this.notice = [];
+    this.pending = null;
+    this.connecting = false;
+    this.connectError = null;
+    this.running = null;
+    this.again = false;
+    this.blocked = false;
+    this.notBefore = 0;
+    this.lastFocusPass = 0;
+  }
+
+  /** Resolves once the vault's connection is loaded and no pass is running. */
+  async idle(): Promise<void> {
+    await this.following;
+    while (this.running) await this.running;
+  }
+}
+
+export const syncStore = new SyncStore();

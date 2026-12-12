@@ -22,6 +22,7 @@ import {
   ATTRIBUTES_CONTENT,
   ATTRIBUTES_PATH,
   GitHubError,
+  NetworkError,
   buildCommitMessage,
   commitsFrom,
   createCommit,
@@ -89,9 +90,6 @@ const DEFAULT_RETRY_SECONDS = 60;
  */
 const RACY_WINDOW_MS = 2500;
 
-/** GitHub could not be reached at all. */
-class OfflineError extends Error {}
-
 /** State for a connection that has never synced. */
 export function emptyState(config: Pick<SyncConfig, "repo" | "branch">): SyncState {
   return {
@@ -113,29 +111,6 @@ async function loadState(host: SyncHost, config: SyncConfig): Promise<SyncState>
     return saved;
   }
   return emptyState(config);
-}
-
-/** The same host, with "could not reach GitHub" told apart from every other failure. */
-function withOffline(host: SyncHost): SyncHost {
-  const offline = (e: unknown) => new OfflineError(e instanceof Error ? e.message : String(e));
-  return {
-    api: (method, path, body, etag) =>
-      host.api(method, path, body, etag).catch((e) => {
-        throw offline(e);
-      }),
-    uploadBlob: (path) =>
-      host.uploadBlob(path).catch((e) => {
-        throw offline(e);
-      }),
-    scan: () => host.scan(),
-    hash: (paths) => host.hash(paths),
-    readText: (path) => host.readText(path),
-    applyLocal: (change) => host.applyLocal(change),
-    loadState: () => host.loadState(),
-    saveState: (state) => host.saveState(state),
-    now: () => host.now(),
-    sleep: (ms) => host.sleep(ms),
-  };
 }
 
 /** Run `work` over `items`, a few at a time. Stops handing out work after the first failure. */
@@ -397,8 +372,7 @@ type AttemptOutcome = "done" | "moved";
  * Sync the vault with its repo once. Never throws: problems come back as the
  * result's status, with whatever was done before them still reported.
  */
-export async function syncPass(rawHost: SyncHost, config: SyncConfig): Promise<PassResult> {
-  const host = withOffline(rawHost);
+export async function syncPass(host: SyncHost, config: SyncConfig): Promise<PassResult> {
   const result = blankResult();
   try {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
@@ -408,7 +382,7 @@ export async function syncPass(rawHost: SyncHost, config: SyncConfig): Promise<P
     result.status = "busy";
     result.message = "Other devices kept syncing at the same moment. It will try again.";
   } catch (e) {
-    if (e instanceof OfflineError) {
+    if (e instanceof NetworkError) {
       result.status = "offline";
       result.message = "Could not reach GitHub.";
     } else if (e instanceof GitHubError && e.kind === "rate-limited") {
@@ -850,8 +824,8 @@ async function createTrees(host: SyncHost, baseTree: string | null, changes: Tre
 
 /**
  * What connecting would do, without changing anything on either side: used
- * for the first-connect screen. Throws `GitHubError` (or the host's own
- * error when GitHub cannot be reached).
+ * for the first-connect screen. Throws `GitHubError`, or `NetworkError` when
+ * GitHub cannot be reached.
  */
 export async function previewSync(host: SyncHost, config: SyncConfig): Promise<SyncPreview> {
   const state = emptyState(config);

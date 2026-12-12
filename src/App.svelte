@@ -10,7 +10,9 @@
   import SettingsPanel from "./lib/components/SettingsPanel.svelte";
   import DialogHost from "./lib/components/DialogHost.svelte";
   import ZoomIndicator from "./lib/components/ZoomIndicator.svelte";
+  import SyncNotice from "./lib/components/SyncNotice.svelte";
   import { vaultStore } from "./lib/stores/vault.svelte";
+  import { syncStore } from "./lib/stores/sync.svelte";
   import { themeStore } from "./lib/stores/theme.svelte";
   import { settingsStore } from "./lib/stores/settings.svelte";
   import { initCloseToTray } from "./lib/services/appWindow";
@@ -30,6 +32,9 @@
       untrack(() => {
         themeStore.init();
         settingsStore.init();
+        // Before the vault opens, so sync hears about it. Only this (main)
+        // window syncs: sticky notes and the capture overlay never get here.
+        syncStore.start();
         vaultStore.init();
         initCloseToTray();
         initStickies();
@@ -127,6 +132,21 @@
       >
         Search
       </button>
+      {#if syncStore.status.repo && !syncStore.pending}
+        <button
+          class="rounded px-2 py-0.5 text-xs hover:opacity-80"
+          style="color: {syncStore.summary.tone === 'error'
+            ? 'var(--error, #ef4444)'
+            : syncStore.summary.tone === 'warn'
+              ? 'var(--warning, #d97706)'
+              : 'var(--text-secondary)'}; border: 1px solid var(--border);"
+          onclick={() => (settingsOpen = true)}
+          title={syncStore.summary.detail ?? `Sync with ${syncStore.status.repo}`}
+          data-testid="sync-chip"
+        >
+          {syncStore.summary.label}
+        </button>
+      {/if}
       <span class="text-xs" style="color: var(--text-secondary);">
         {vaultStore.vault?.name ?? "No vault open"}
       </span>
@@ -149,6 +169,22 @@
 <DialogHost />
 <ZoomIndicator />
 
+<!-- A sync kept two versions of a note: say so, wherever the user is -->
+<div class="sync-notice-dock">
+  <SyncNotice onshow={() => (settingsOpen = true)} />
+</div>
+
 {#if graphOpen}
   <GraphView onclose={() => (graphOpen = false)} />
 {/if}
+
+<style>
+  /* Bottom right, over the editor; it has no size when there is no notice */
+  .sync-notice-dock {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 40;
+    width: min(440px, calc(100vw - 32px));
+  }
+</style>

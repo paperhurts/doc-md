@@ -1,0 +1,76 @@
+<script lang="ts">
+  /**
+   * Shown after a sync that had to keep two versions of a note (#21): the
+   * same lines were edited on two devices, so neither version was chosen.
+   * "Show" leads to the list of conflict copies in Settings → Sync.
+   * Used by both shells; it renders nothing when there is nothing to say.
+   */
+  import { syncStore } from "../stores/sync.svelte";
+  import { conflictNoticeText } from "../sync/describe";
+
+  let { onshow }: { onshow: () => void } = $props();
+
+  const text = $derived(conflictNoticeText(syncStore.notice.map((c) => c.path)));
+</script>
+
+{#if text}
+  <div class="sync-notice" role="status">
+    <span class="sync-notice-text">{text}</span>
+    <button
+      type="button"
+      class="sync-notice-btn"
+      onclick={() => {
+        syncStore.dismissNotice();
+        onshow();
+      }}
+    >
+      Show
+    </button>
+    <button
+      type="button"
+      class="sync-notice-btn sync-notice-close"
+      aria-label="Dismiss"
+      onclick={() => syncStore.dismissNotice()}
+    >
+      ×
+    </button>
+  </div>
+{/if}
+
+<style>
+  .sync-notice {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 8px 8px 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg, 10px);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-lg, 0 4px 16px rgb(0 0 0 / 0.25));
+    font-size: 14px;
+    line-height: 1.35;
+  }
+  .sync-notice-text {
+    flex: 1;
+    min-width: 0;
+  }
+  .sync-notice-btn {
+    flex-shrink: 0;
+    min-height: 36px;
+    padding: 0 12px;
+    border: none;
+    border-radius: var(--radius, 6px);
+    background: transparent;
+    color: var(--accent);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .sync-notice-close {
+    padding: 0 10px;
+    color: var(--text-secondary);
+    font-size: 20px;
+    font-weight: 400;
+    line-height: 1;
+  }
+</style>

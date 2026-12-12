@@ -7,6 +7,7 @@
  */
 import { base64ToBytes, bytesToBase64, decodeUtf8, gitBlobSha, utf8 } from "./gitBlob";
 import type { FakeGitHub } from "./fakeGitHub";
+import { NetworkError } from "./github";
 import type {
   ApiResponse,
   ApplyResult,
@@ -78,8 +79,13 @@ export class MemoryVault implements SyncHost {
   // ------------------------------------------------------------------ SyncHost
 
   async api(method: HttpMethod, path: string, body?: unknown, etag?: string | null): Promise<ApiResponse> {
-    if (this.offline) throw new Error("network down");
-    return this.github.handle(method, path, body, etag);
+    if (this.offline) throw new NetworkError();
+    try {
+      return this.github.handle(method, path, body, etag);
+    } catch (e) {
+      // A test's `intercept` threw: the connection dropped mid-request
+      throw new NetworkError(e instanceof Error ? e.message : String(e));
+    }
   }
 
   async scan(): Promise<LocalFile[]> {

@@ -83,6 +83,9 @@ export interface SyncState {
 
 /** Everything the engine needs from outside. */
 export interface SyncHost {
+  // Any method that needs the network throws `NetworkError` (github.ts) when
+  // GitHub cannot be reached; the pass then ends as "offline".
+
   /** Call the GitHub REST API. `path` is relative to the repo: `git/ref/heads/main`. */
   api(method: HttpMethod, path: string, body?: unknown, etag?: string | null): Promise<ApiResponse>;
 
@@ -96,7 +99,7 @@ export interface SyncHost {
    * Upload a file's bytes as a blob. Resolves to the SHA of the bytes that
    * were actually sent (the file may have been saved since the scan), to the
    * GitHub response when the upload was refused, or to `missing` when the
-   * file is no longer there. Throws only when GitHub cannot be reached.
+   * file is no longer there.
    */
   uploadBlob(path: RelPath): Promise<{ sha: Sha } | { error: ApiResponse } | { missing: true }>;
   /** Make one change in the vault, guarded as described on `LocalChange`. */

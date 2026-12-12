@@ -9,6 +9,7 @@
   } from "../services/transcription";
   import { isTauri } from "../services/env";
   import { isMobile } from "../services/platform";
+  import SyncSettings from "./SyncSettings.svelte";
 
   // Zoom, screenshot capture and transcription are desktop-only features
   const desktop = !isMobile();
@@ -280,6 +281,9 @@
             </div>
           </div>
         </section>
+
+        <!-- Sync (#21) -->
+        <SyncSettings onopennote={onclose} />
 
         {#if desktop}
           <!-- Screenshot -->

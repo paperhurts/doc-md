@@ -53,6 +53,19 @@ export function collectNotes(tree: VaultEntry[]): NoteFile[] {
   return out;
 }
 
+/** Every file in a vault tree (notes and everything else), depth-first, as absolute paths. */
+export function collectFiles(tree: VaultEntry[]): string[] {
+  const out: string[] = [];
+  const walk = (entries: VaultEntry[]) => {
+    for (const entry of entries) {
+      if (entry.is_dir) walk(entry.children ?? []);
+      else out.push(entry.path);
+    }
+  };
+  walk(tree);
+  return out;
+}
+
 /** A folder in the vault tree, flattened for a list. */
 export interface FolderInfo {
   path: string;

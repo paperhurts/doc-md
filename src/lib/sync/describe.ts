@@ -1,0 +1,221 @@
+/**
+ * Words for the sync status row (phone and desktop). Pure, so every state is
+ * tested: this is the only place the user learns what sync is doing.
+ */
+import type { PassResult, SyncPreview } from "./types";
+
+/** How the row should look: quiet, working, or asking for attention. */
+export type SyncTone = "off" | "ok" | "busy" | "warn" | "error";
+
+export interface SyncSummary {
+  /** The row's main line, e.g. "Synced 2 min ago". */
+  label: string;
+  tone: SyncTone;
+  /** A second line, when there is more to say. */
+  detail?: string;
+}
+
+export interface SyncSnapshot {
+  connected: boolean;
+  repo: string | null;
+  /** Why an existing connection cannot be used. */
+  problem: string | null;
+  syncing: boolean;
+  /** When the last pass that reached GitHub and finished ended, ms; null if never. */
+  lastOkAt: number | null;
+  /** The last finished pass, whatever its outcome. */
+  lastResult: PassResult | null;
+  now: number;
+}
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "just now", "5 min ago", "3 h ago", "yesterday", "Dec 9". */
+export function ago(then: number, now: number): string {
+  const elapsed = Math.max(0, now - then);
+  if (elapsed < MINUTE) return "just now";
+  if (elapsed < HOUR) return `${Math.floor(elapsed / MINUTE)} min ago`;
+  if (elapsed < DAY) return `${Math.floor(elapsed / HOUR)} h ago`;
+  if (elapsed < 2 * DAY) return "yesterday";
+  const date = new Date(then);
+  return `${MONTHS[date.getMonth()]} ${date.getDate()}`;
+}
+
+/** "14:05" in local time. */
+function clock(time: number): string {
+  const date = new Date(time);
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+function lastSynced(snapshot: SyncSnapshot): string {
+  return snapshot.lastOkAt === null
+    ? "Not synced yet"
+    : `Last synced ${ago(snapshot.lastOkAt, snapshot.now)}`;
+}
+
+/** What the status row says for a given state. */
+export function describeSync(snapshot: SyncSnapshot): SyncSummary {
+  const { lastResult } = snapshot;
+
+  if (!snapshot.connected) {
+    // A connection that lost its token still names its repo
+    if (snapshot.repo && snapshot.problem) {
+      return { label: "Needs attention", tone: "error", detail: snapshot.problem };
+    }
+    return { label: "Not connected", tone: "off" };
+  }
+
+  if (snapshot.syncing) return { label: "Syncing…", tone: "busy" };
+
+  if (lastResult) {
+    switch (lastResult.status) {
+      case "offline":
+        return { label: "Offline", tone: "warn", detail: `${lastSynced(snapshot)}. It will try again.` };
+      case "auth":
+        return {
+          label: "Needs attention",
+          tone: "error",
+          detail: lastResult.message ?? "GitHub refused the token.",
+        };
+      case "rate-limited":
+        return {
+          label: "Waiting for GitHub",
+          tone: "warn",
+          detail: lastResult.retryAt
+            ? `GitHub asked for a pause. It continues after ${clock(lastResult.retryAt)}.`
+            : "GitHub asked for a pause. It will try again.",
+        };
+      case "busy":
+        return { label: "Will try again", tone: "warn", detail: lastResult.message };
+      case "error":
+        return {
+          label: "Sync problem",
+          tone: "error",
+          detail: lastResult.message ?? "Something went wrong. It will try again.",
+        };
+      case "ok":
+        break;
+    }
+  }
+
+  const label = snapshot.lastOkAt === null ? "Connected" : `Synced ${ago(snapshot.lastOkAt, snapshot.now)}`;
+  const waiting = lastResult?.deferred.length ?? 0;
+  const left = lastResult?.excluded.length ?? 0;
+  const notes: string[] = [];
+  if (waiting > 0) notes.push(`${waiting} ${waiting === 1 ? "file is" : "files are"} waiting for the next sync`);
+  if (left > 0) notes.push(`${left} ${left === 1 ? "file" : "files"} cannot be synced on this device`);
+  return { label, tone: "ok", detail: notes.length ? `${notes.join(". ")}.` : undefined };
+}
+
+/** One line for the log about a finished pass. File counts only, never names or text. */
+export function passLogLine(result: PassResult, ms: number): string {
+  const counts =
+    `pushed ${result.pushed}, pulled ${result.pulled}, merged ${result.merged}, ` +
+    `conflicts ${result.conflicts.length}, waiting ${result.deferred.length}, left out ${result.excluded.length}`;
+  const outcome = result.status === "ok" ? "ok" : `${result.status}${result.message ? ` (${result.message})` : ""}`;
+  return `[sync] ${outcome}: ${counts} in ${(ms / 1000).toFixed(1)} s`;
+}
+
+/** "1.2 MB", "340 KB", "12 bytes": sizes for the first-connect screen. */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  const mb = bytes / (1024 * 1024);
+  return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
+}
+
+/** "1 note" / "12 notes". */
+export function count(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** The words of the first-connect screen. */
+export interface PreviewText {
+  /** What each side has. */
+  headline: string;
+  /** What connecting will do, one line per kind of file. */
+  lines: string[];
+  /** The promise that goes with it. */
+  footer: string;
+  /** The label of the button that starts the first sync. */
+  action: string;
+}
+
+/**
+ * Say what connecting would do, before anything is synced. `place` is how
+ * the device is referred to ("phone", "computer").
+ */
+export function describePreview(
+  preview: SyncPreview,
+  repo: string,
+  place: string,
+): PreviewText {
+  const others = preview.localFiles - preview.localNotes;
+  const here =
+    count(preview.localNotes, "note") +
+    (others > 0 ? ` and ${count(others, "other file")}` : "") +
+    (preview.localFiles > 0 ? ` (${formatBytes(preview.localBytes)})` : "");
+
+  if (preview.emptyRepo && preview.localFiles === 0) {
+    return {
+      headline: `This ${place} and ${repo} are both empty.`,
+      lines: [],
+      footer: "Notes you write from now on are synced.",
+      action: "Start syncing",
+    };
+  }
+  if (preview.emptyRepo || preview.remoteFiles === 0) {
+    return {
+      headline: `${repo} is empty. This ${place} has ${here}.`,
+      lines: [`${count(preview.upload, "file")} will be uploaded.`],
+      footer: "Nothing is deleted.",
+      action: "Upload and sync",
+    };
+  }
+  if (preview.localFiles === 0) {
+    return {
+      headline: `This ${place} has no notes yet. ${repo} has ${count(preview.remoteFiles, "file")}.`,
+      lines: [`${count(preview.download, "file")} will be downloaded.`],
+      footer: "Nothing is deleted.",
+      action: "Download and sync",
+    };
+  }
+
+  const lines: string[] = [];
+  if (preview.upload > 0) lines.push(`${count(preview.upload, "file")} only on this ${place}: uploaded.`);
+  if (preview.download > 0) lines.push(`${count(preview.download, "file")} only in the repository: downloaded.`);
+  if (preview.both > 0) {
+    lines.push(
+      `${count(preview.both, "file")} in both with different content: both versions are kept.`,
+    );
+  }
+  if (preview.same > 0) lines.push(`${count(preview.same, "file")} already the same on both.`);
+  return {
+    headline: `This ${place} has ${here}. ${repo} has ${count(preview.remoteFiles, "file")}.`,
+    lines,
+    footer: "Nothing is deleted or overwritten.",
+    action: "Combine and sync",
+  };
+}
+
+/** A note's name as the user knows it: no folder, no `.md`. */
+function noteTitle(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1).replace(/\.(md|markdown)$/, "");
+}
+
+/**
+ * The notice shown after a sync that kept two versions of some notes
+ * (`paths`: the notes, vault-relative). "" when there is nothing to say.
+ */
+export function conflictNoticeText(paths: string[]): string {
+  const unique = [...new Set(paths)];
+  if (unique.length === 0) return "";
+  if (unique.length === 1) {
+    return `“${noteTitle(unique[0])}” was edited on two devices. Both versions were kept.`;
+  }
+  return `${unique.length} notes were edited on two devices. Both versions of each were kept.`;
+}

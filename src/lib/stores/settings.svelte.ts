@@ -38,6 +38,11 @@ export interface AppSettings {
    * the way out for anyone it bites.
    */
   mobileAutocorrect: boolean;
+  /**
+   * What this device is called in sync's commit messages and conflict copies
+   * ("Sync from iPhone", "conflict from Mac"). "" = the platform's name.
+   */
+  syncDeviceName: string;
 }
 
 const DEFAULTS: AppSettings = {
@@ -59,6 +64,7 @@ const DEFAULTS: AppSettings = {
   uiZoom: 1,
   quickNoteFolder: "inbox",
   mobileAutocorrect: true,
+  syncDeviceName: "",
 };
 
 class SettingsStore {
