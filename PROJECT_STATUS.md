@@ -238,7 +238,7 @@ The Mac session resumed; Xcode 27.2 is installed. **doc-md now runs on Sid's iPh
 - **Everyday iPhone builds:** Actions → iOS (TestFlight) → Run workflow on `main`, or a `v*` tag. Each build expires 90 days after upload, so rebuild every ~80 days. This first one expires Mar 9, 2027.
 
 ## Recent Work (2026-12-09, #91 undo across tabs)
-Branch `issue-91-undo-across-tabs`, cut from `main`. **Sid's handoff test passed (2026-12-10)**, in the desktop app on the Mac; the branch is pushed and the PR is open (closes #91 when it merges).
+Branch `issue-91-undo-across-tabs`, merged to `main` as PR #99; #91 closed. Sid's handoff test passed on 2026-12-10, in the desktop app on the Mac.
 
 **The bug** (in v0.3.0 and earlier, desktop): open note A, open note B, press Ctrl+Z in B. B showed A's text and auto-save wrote it to B's file. `EditorPane` reused one CodeMirror view for every tab, so a tab switch was an ordinary change in the undo history.
 
@@ -255,11 +255,11 @@ Branch `issue-91-undo-across-tabs`, cut from `main`. **Sid's handoff test passed
 - 11 new tests (9 in `EditorPane.svelte.test.ts`, 2 in `Editor.svelte.test.ts`). Six of them fail on `main`, all pass on the branch.
 - `npm test` (160 tests, 18 files) and `npm run build`. After `main` (PR #105, the #96 fix) was merged into the branch on 2026-12-10: 177 tests, 19 files, build passes. After `main` (PR #107, the #97 fix) was merged in on 2026-12-11: 193 tests, 20 files, build passes. After PR #108 (#106, palette keys) the same day: 201 tests, 21 files, build passes.
 - By hand in browser mock mode (Chromium): the three repro steps; typing in one tab, switching away and back; Ctrl+D from the editor keeps typing in the daily note; the formatting toolbar on a remounted editor; MD / Split / Preview with unsaved edits; a kanban note's source view. No console errors.
-- The desktop dev app builds and starts from this worktree with the command in `tasks/user.md`.
+- The desktop dev app builds and starts from the fix's worktree on port 5425 (`npx tauri dev --config …` with `devUrl` and `beforeDevCommand` moved to 5425; see the lesson "Port 5420 may be serving another branch").
 
-**Desktop app (WebKit, real file watcher):** not tried by me; Sid ran the handoff steps in `tasks/user.md` and they passed.
+**Desktop app (WebKit, real file watcher):** not tried by me; Sid ran the handoff steps on 2026-12-10 and they passed. The steps are in `tasks/user.md` as of commit `04ca224`.
 
-**Merging with `issue-73-mobile-shell`:** a trial merge auto-merges every code file (`Editor.svelte`, `EditorPane.svelte`) plus README and TECHNICAL_CONTEXT. The conflicts are in docs both branches edit in the same place: `CHANGELOG.md` (both add `## Unreleased` at the top: keep one heading and both sets of entries), `PROJECT_STATUS.md`, `tasks/user.md`, `tasks/todo.md`. That branch's `PROJECT_STATUS.md` still says #91 is unfixed; update it when the two meet.
+**When `issue-73-mobile-shell` meets `main`:** a trial merge of the two branches (2026-12-09) auto-merges every code file (`Editor.svelte`, `EditorPane.svelte`) plus README and TECHNICAL_CONTEXT. The conflicts are in docs both branches edit in the same place: `CHANGELOG.md` (both add `## Unreleased` at the top: keep one heading and both sets of entries), `PROJECT_STATUS.md`, `tasks/user.md`, `tasks/todo.md`. That branch's `PROJECT_STATUS.md` still says #91 is unfixed; update it when the two meet.
 
 **Found on the way and filed:**
 - #96: the daily note used the UTC date, so in the evening Ctrl+D opened tomorrow's note. Fixed since and merged as PR #105 (next section).
@@ -310,7 +310,6 @@ Sid found it while testing #97. On branch `issue-106-palette-keys`, **stacked on
 - A spare checkout made by mistake for this fix (`.claude/worktrees/issue-106-palette-keys`, no commits) was deleted on 2026-12-10 with Sid's OK.
 
 ## Open Issues
-- #91 — **Bug:** Undo after switching tabs replaces the note with the previous tab's text. Fixed on `issue-91-undo-across-tabs`, user-tested 2026-12-10; closes when the PR merges
 - #95 — Keep each tab's undo history, cursor and scroll position when switching tabs (follow-up to #91; do after `issue-73-mobile-shell` merges)
 - #21 — M3: Vault sync via private GitHub repo (GitHub API sync engine; design in docs/MOBILE.md)
 - #43 — Code signing + notarization for release builds (workflow wired; awaiting Azure/Apple credentials, see docs/SIGNING.md)

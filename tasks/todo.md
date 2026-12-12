@@ -1,8 +1,8 @@
 # Session scratchpad
 
-## 2026-12-09 → 12-10: #91 undo after a tab switch overwrites the note. TESTED, PR open
+## 2026-12-09 → 12-11: #91 undo after a tab switch overwrites the note. DONE, merged as PR #99
 
-Branch `issue-91-undo-across-tabs` (from `main`), pushed.
+Branch `issue-91-undo-across-tabs` (from `main`).
 
 - [x] Failing tests first: `EditorPane.svelte.test.ts` (new) and two in `Editor.svelte.test.ts`; six fail on `main`
 - [x] Fix: `{#key file}` around `<Editor>` in `EditorPane.svelte`; focus hand-off and toolbar reset on a remount
@@ -17,8 +17,9 @@ Branch `issue-91-undo-across-tabs` (from `main`), pushed.
 - [x] 2026-12-10: `main` moved (PR #105, #96). Merged it into the branch, kept both sides in CHANGELOG, PROJECT_STATUS, `tasks/user.md`, `tasks/todo.md`; 177 tests and the build pass
 - [x] 2026-12-11: `main` moved again (PR #107, #97). Merged it in; only `tasks/user.md` conflicted (both sections kept); 193 tests and the build pass
 - [x] 2026-12-11: `main` moved a third time (PR #108, #106). Merged it in; only `tasks/lessons.md` conflicted (all three lessons kept); 201 tests and the build pass
-- [ ] CI green, then merge (Sid's call)
-- [ ] When this meets `issue-73-mobile-shell`: code merges cleanly; resolve the doc conflicts (CHANGELOG `## Unreleased`, PROJECT_STATUS, `tasks/user.md`, `tasks/todo.md`)
+- [x] Sid said yes to auto-merge (2026-12-11) → PR #99 merges when CI passes, which closes #91
+
+Still ahead, for whoever merges `issue-73-mobile-shell`: its code merges cleanly with this fix; expect conflicts in the docs both edit (CHANGELOG `## Unreleased`, PROJECT_STATUS, `tasks/user.md`, `tasks/todo.md`).
 
 ## 2026-12-10: #96 daily note uses the local date. DONE, merged as PR #105
 - [x] Failing test first: `src/lib/services/templates.test.ts` (17 tests, all fail on `main`)
