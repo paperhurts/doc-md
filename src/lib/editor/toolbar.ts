@@ -4,7 +4,7 @@
 
 import { ViewPlugin, type ViewUpdate, EditorView } from "@codemirror/view";
 import { keymap } from "@codemirror/view";
-import type { Extension } from "@codemirror/state";
+import { Prec, type Extension } from "@codemirror/state";
 
 const MOD = typeof navigator !== "undefined" && /Mac/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
@@ -214,12 +214,13 @@ export function createSelectionPlugin(
 
 /** Keyboard shortcuts for formatting actions. */
 export function createFormattingKeymap(): Extension {
-  return keymap.of([
+  // Run the app's formatting shortcuts before defaults such as Mod-i (selectParentSyntax).
+  return Prec.high(keymap.of([
     { key: "Mod-b", run: (view) => { applyFormat(view, "bold"); return true; } },
     { key: "Mod-i", run: (view) => { applyFormat(view, "italic"); return true; } },
     { key: "Mod-Shift-s", run: (view) => { applyFormat(view, "strikethrough"); return true; } },
     { key: "Mod-e", run: (view) => { applyFormat(view, "code"); return true; } },
     { key: "Mod-Shift-h", run: (view) => { applyFormat(view, "heading"); return true; } },
     { key: "Mod-Shift-w", run: (view) => { applyFormat(view, "wikilink"); return true; } },
-  ]);
+  ]));
 }
