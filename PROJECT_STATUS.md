@@ -366,9 +366,11 @@ Plan approved by Sid: `~/.claude/plans/cuddly-stirring-hummingbird-of-265dc8bf-d
 
 **Security review.** The automated review of the Rust commits found three real gaps in a row, all fixed with tests before going on: tree and commit bodies were unchecked (dot-paths such as `.github/`, links, submodules); a commit could name any existing tree; an earlier head could be built on. `github_api` now checks where a call goes, what a write contains, and that it follows from the current branch head. Lesson recorded.
 
+**Found in my own re-read, fixed with a failing test first** (each would have deleted files from the repository): a file that exists but cannot be read was taken for deleted; a file pulled more than 20 folders deep, or through a symlinked folder, would not be seen by the next scan and so read as deleted. The rule is now written down in `docs/MOBILE.md`: a pull only writes where the next scan will look.
+
 **Verified:**
-- `npm test`: 575 tests in 42 files (196 new: 154 for the sync core and its wording, 25 for the sync store, 14 for the two screens, 3 for device names). `npm run build`.
-- `cargo test --no-default-features`: 73 tests (47 new). `cargo check --target aarch64-apple-ios`: clean.
+- `npm test`: 578 tests in 42 files (199 new: 157 for the sync core and its wording, 25 for the sync store, 14 for the two screens, 3 for device names). `npm run build`.
+- `cargo test --no-default-features`: 77 tests (51 new). `cargo check --target aarch64-apple-ios`: clean.
 - Two live checks, run by hand (`cargo test --no-default-features live_ -- --ignored`): GitHub refuses a made-up token through the real transport, and the macOS keychain keeps, replaces and forgets a throwaway value.
 - Browser mock mode on port 5425, phone (390×844) and desktop: connect, preview, first sync, conflict notice and list, an edit from "the other device", Sync now, disconnect. 8 screenshots in `.verify/m3-*`.
 - The desktop dev app builds and starts from the worktree as a separate "sync test" copy with a scratch vault.

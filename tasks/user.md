@@ -2,7 +2,7 @@
 
 Branch `issue-21-github-sync`, in the worktree `.claude/worktrees/issue-21-github-sync`. **Nothing is pushed.** Your normal doc-md, your vault and the two dev apps you had running are untouched.
 
-What works without you (all done): 575 frontend tests and 73 Rust tests, the build, the iOS compile check, the phone and desktop screens by hand in the browser (screenshots in `.verify/m3-*`), GitHub refusing a made-up token through the real transport, and the macOS keychain keeping and forgetting a throwaway value.
+What works without you (all done): 578 frontend tests and 77 Rust tests, the build, the iOS compile check, the phone and desktop screens by hand in the browser (screenshots in `.verify/m3-*`), GitHub refusing a made-up token through the real transport, and the macOS keychain keeping and forgetting a throwaway value.
 
 What only you can do: paste a real token. I never see it; it goes from the app's own field to the keychain.
 

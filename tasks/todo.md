@@ -12,7 +12,10 @@ Sid's calls: desktop and phone both automatic; conflicts = notice + list in Sett
 - [x] 2. Rust host (`src-tauri/src/sync/`): keychain (`keyring-core` + per-platform stores), `github_api` allow-list, scan / hash / guarded atomic writes / blob up- and download, connection + state files. 60 cargo tests (`--no-default-features`, 34 new); `cargo check --target aarch64-apple-ios` clean
 - [x] 3. Wiring + UI: `stores/sync.svelte.ts` (triggers, connect flow), `vaultStore.applySynced` / `refreshAfterSync` / change + ready hooks, `services/syncBackend.ts` + `mockSync.ts`, phone `MobileSync.svelte` + menu row + notice, desktop `SyncSettings.svelte` + header chip + notice. 575 vitest. Checked by hand in the browser on port 5425, phone (390×844) and desktop: connect, preview, first sync, conflict notice and list, a scripted edit from "the Mac", Sync now, disconnect; 8 screenshots in `.verify/m3-*`
 - [x] Commit security review, three findings, all fixed in Rust with tests: tree/commit/ref bodies are checked (no dot-paths, links or submodules); writes must follow from the current branch head as GitHub reported it in this run (`github::Session`)
-- [ ] 4. Real round trip against `paperhurts/dm-notes` from the Mac desktop dev build (Sid pastes the token in the app)
+- [x] Own re-read: unreadable file taken for deleted; pulls deeper than the scan or through a symlinked folder. Fixed, tests first (763aea3, 1a21f50)
+- [x] Docs: MOBILE (Sync engine as built), README (Sync between devices), TECHNICAL_CONTEXT, COLLABORATION, PLAN, CHANGELOG, PROJECT_STATUS, lessons, `tasks/user.md`
+- [x] Live checks: GitHub refuses a made-up token through the real transport; the macOS keychain keeps and forgets a value. The "doc-md (sync test)" app runs from the worktree with the scratch vault `.verify/sync-test-vault`
+- [ ] 4. Real round trip against `paperhurts/dm-notes` from the Mac desktop dev build. **Waiting for Sid** to paste the token in the app (`tasks/user.md`, part 1); then my checks from the shell (list in the shared hand-over note)
 - [ ] 5. iPhone, by Sid, from `tasks/user.md`
 - [ ] Review of the diff (token path, silent failures), docs, handoff
 
