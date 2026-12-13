@@ -139,7 +139,7 @@ The design, the rules and the reasons are in `docs/MOBILE.md` → "Sync engine".
 ### Google Keep import (#74)
 What is mapped to what, and what a run guarantees: `docs/MOBILE.md` → "Google Keep import from Takeout". Where things are:
 
-- **`src/lib/services/keepImport.ts`** (pure): one Takeout note → markdown. `parseKeepNote` (lenient, never repeats note text in an error), `keepStem` (file name), `keepToMarkdown`.
+- **`src/lib/services/keepImport.ts`** (pure): one Takeout note → markdown. `parseKeepNote` (lenient, never repeats note text in an error), `isEmptyKeepNote` (nothing in it: the scan skips and counts these), `keepStem` (file name), `keepToMarkdown`.
 - **`src/lib/services/keepImportRun.ts`** (pure; files behind `KeepImportHost`): `scanExport` (reads, writes nothing) and `runImport` (copy attachments, write notes, report). Create-only writes answer `written` / `same` / `taken`; `taken` moves on to the next numbered name.
 - **`src/lib/services/keepImportText.ts`**: the preview's sentences and the report's rows and clipboard text.
 - **`src-tauri/src/keep_import.rs`**: `keep_import_pick` opens the system folder dialog and remembers the folder (`KeepImportState`); `keep_import_read` returns one `.json`; `keep_import_copy` and `keep_import_write` create one file in the vault through `place()`; `keep_import_close` forgets the folder. `place()` uses `sync::files::inside` (path check) and `sync::files::write_new` (create-only, with a modified time).

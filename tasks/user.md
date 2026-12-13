@@ -4,7 +4,7 @@ Branch `issue-74-keep-import`, in the worktree `.claude/worktrees/exciting-rosal
 
 **What it is:** a command on the computer, **Import from Google Keep…** (command palette, Ctrl/⌘ + K). You choose the unzipped `Takeout/Keep` folder, it shows what it found, and after **Import** it writes one note per Keep note into `keep/`, pictures into `attachments/keep/`, and gives a report. Each note keeps the date it was last edited in Keep, so the phone's grid shows them in the order you know. It never replaces a file, and running it twice imports nothing twice.
 
-**What works without you (all done):** the frontend and Rust tests (counts in `PROJECT_STATUS.md`), the build, the iOS compile check, and the whole flow by hand in the browser with an invented export of 30 files: the preview, the report, the notes on the desktop and on the phone screen, checkboxes that tick in both, the phone grid in Keep's order. Screenshots: `.verify/m4-*.jpg`.
+**What works without you (all done):** the frontend and Rust tests (counts in `PROJECT_STATUS.md`), the build, the iOS compile check, and the whole flow by hand in the browser with an invented export of 31 notes: the preview, the report, the notes on the desktop and on the phone screen, checkboxes that tick in both, the phone grid in Keep's order. Screenshots: `.verify/m4-*.jpg`.
 
 **What only you can do:** click through the system's folder dialog in the real app (my tools cannot drive a development build's window), and bring your own export.
 
@@ -37,8 +37,8 @@ cd .claude/worktrees/exciting-rosalind-015603 && printf %s "$PWD/src/lib/service
 
 3. In the test app press **⌘K**, type `keep`, press **Return** ("Import from Google Keep…").
 4. The Mac's folder dialog opens. Press **⌘⇧G**, paste (**⌘V**), press **Return**, then **Open**. (If macOS asks whether doc-md may access a folder: Allow.)
-5. **Expected, before anything is written:** "In **keep-takeout/Keep**: 27 notes to import into keep/. 4 attachments to copy into attachments/keep/. 1 more is named by a note but not in the export. 1 note in Keep's trash will be skipped. 2 files are not readable as a note and will be listed."
-6. Press **Import 27 notes**. **Expected report:** Notes imported 27 · Pictures 3 · Other attachments 1 · Skipped (in Keep's trash) 1 · Not imported 2 (`Broken.json`, `Not a note.json`) · Imported with something missing: `Lost picture.json`.
+5. **Expected, before anything is written:** "In **keep-takeout/Keep**: 27 notes to import into keep/. 4 attachments to copy into attachments/keep/. 1 more is named by a note but not in the export. 1 note in Keep's trash will be skipped. 1 empty note (no title, no text) will be skipped. 2 files are not readable as a note and will be listed."
+6. Press **Import 27 notes**. **Expected report:** Notes imported 27 · Pictures 3 · Other attachments 1 · Skipped (in Keep's trash) 1 · Skipped (empty) 1 · Not imported 2 (`Broken.json`, `Not a note.json`) · Imported with something missing: `Lost picture.json`.
 7. Press **Done**. A `keep` folder is in the file tree. Open `keep/Groceries.md`, switch to **Preview** (top right of the editor) and tick a box.
 8. Run the import once more (steps 3 to 6). **Expected:** Notes imported **0**, Already in the vault **27**, Pictures 0.
 9. **Tell me "sample done"** (and anything that looked off). I then check from here that the files carry Keep's dates and that every note matches the export.
@@ -51,8 +51,8 @@ Nothing reaches your real vault or your phone in this part. The scratch vault is
 
 1. Tell me **"start the import test app"**. I point it at the empty scratch vault and start it (the window is titled **doc-md (import test)**; it does not sync).
 2. **⌘K** → `keep` → **Return**. In the folder dialog press **⌘⇧G**, type `~/keep-takeout/export/Takeout`, press **Return**, then **Open**. (If macOS asks whether doc-md may access the folder: Allow.)
-3. **Expected preview:** the note and attachment counts I gave you in chat, nothing in Keep's trash, nothing unreadable. Press **Import**.
-4. **Expected report:** the same counts; "Not imported" is 0 and nothing is listed as missing.
+3. **Expected preview:** the note and attachment counts I gave you in chat, nothing in Keep's trash, nothing unreadable, and a line for the empty notes that will be skipped (your decision of 2026-12-13: a note with no title, no text and nothing attached would only be a blank card). Press **Import**.
+4. **Expected report:** the same counts, with a row "Skipped (empty)"; "Not imported" is 0 and nothing is listed as missing.
 5. Tell me **"import done"**. I then compare the scratch vault with the rehearsal file by file (they must be identical, dates included) and run the check script (`verify`).
 6. Open one of your checklists, switch to **Preview** (top right of the editor) and tick a box: it stays ticked, and the note's file says `[x]`.
 7. **Spot-check ten notes of your choice** against Keep: a long one, a checklist, one with labels, one with a picture, a pinned one, an archived one, an untitled one, one with an odd title, your oldest and your newest.
