@@ -8,6 +8,7 @@
   - Each note keeps the date it was last edited in Keep, so the newest-first grid on the phone is in the order you know.
   - The app shows what it found before writing anything, and reports afterwards: imported, pictures, skipped, and any file it could not import, by name.
   - Nothing in the vault is replaced (a taken name gets a number), and running the import again does not import anything twice.
+  - Notes with nothing in them (no title, no text, nothing attached) are skipped and counted, so they do not arrive as blank cards.
   - Not carried over: note colours, who a note was shared with, reminders, and bold / italics / headings inside a note (#125). Steps: README → "Import from Google Keep".
 - **Sync between devices** (#21) — connect a vault to a private GitHub repository that you own (Settings → Sync) and it stays in step on every device: when the app starts, about 20 seconds after you stop editing, whenever the phone app is opened or put away, and on a computer on window focus and about every 5 minutes, also while its window is hidden. "Sync now" does it at once.
   - Connecting shows what it will do first (files to upload, to download, in both) and never deletes or overwrites: a note that exists on both sides with different text is kept twice.

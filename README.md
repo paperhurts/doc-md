@@ -168,8 +168,8 @@ A one-time job on a computer (Windows, macOS or Linux). If the vault syncs, the 
 1. Go to [takeout.google.com](https://takeout.google.com). Press **Deselect all**, tick **Keep** only, and create the export. Google sends a link when it is ready.
 2. Download the `.zip` and unzip it. Inside is `Takeout/Keep/`: one `.json` file per note, with pictures and recordings beside them. Unzip it **outside** your notes folder: a vault that syncs uploads every file in it, and the export holds more than the import brings over (the notes in Keep's trash, and the e-mail addresses of people a note was shared with).
 3. In doc-md, open the command palette (Ctrl/⌘ + K) and run **Import from Google Keep…**. Choose the `Keep` folder (choosing `Takeout` works too).
-4. doc-md shows what it found: how many notes, how many attachments, how many are in Keep's trash. Nothing is written until you press **Import**.
-5. When it is done you get a report: notes imported, pictures, skipped from the trash, and any file that could not be imported, by name. **Copy report** puts it on the clipboard.
+4. doc-md shows what it found: how many notes, how many attachments, how many are in Keep's trash or empty. Nothing is written until you press **Import**.
+5. When it is done you get a report: notes imported, pictures, notes skipped (in the trash, or empty), and any file that could not be imported, by name. **Copy report** puts it on the clipboard.
 
 **What comes over**
 
@@ -185,6 +185,7 @@ A one-time job on a computer (Windows, macOS or Linux). If the vault syncs, the 
 | Link previews | A **Links** list at the end of the note |
 | Created and last edited | `created:` and `updated:` in the frontmatter, and the file's own date is set to the last edit, so notes sort the way they did in Keep, on every device |
 | Notes in Keep's trash | Skipped, and counted in the report |
+| Empty notes (no title, no text, no checklist item with text, nothing attached, no link) | Skipped, and counted in the report: each would be a blank card. A note with only a title is imported |
 
 Every imported note also gets `source: google-keep`. Not brought over: note colours, who a note was shared with, reminders (Takeout does not export them), and bold, italics and headings inside a note (the text comes over plain; [#125](https://github.com/paperhurts/doc-md/issues/125)).
 

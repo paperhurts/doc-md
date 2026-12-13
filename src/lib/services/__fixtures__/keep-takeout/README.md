@@ -8,7 +8,7 @@ It is used three ways:
 - browser mock mode serves it as the folder "picked" by **Import from Google Keep…** (`src/lib/services/mockKeep.ts`);
 - by hand: pick this `Keep/` folder in the desktop app to try an import without a real export.
 
-Importing it gives 27 notes, 3 pictures and 1 other file, 1 note skipped from Keep's trash, 2 files that are not readable notes, and 1 picture that is missing from the export (`keepImportRun.test.ts` asserts these numbers).
+Importing it gives 27 notes, 3 pictures and 1 other file, 1 note skipped from Keep's trash, 1 skipped because it is empty, 2 files that are not readable notes, and 1 picture that is missing from the export (`keepImportRun.test.ts` asserts these numbers).
 
 | File | What it covers |
 |---|---|
@@ -21,7 +21,8 @@ Importing it gives 27 notes, 3 pictures and 1 other file, 1 note skipped from Ke
 | `Scanned ticket` | the JSON says `.jpeg`, the file on disk is `.jpg` (a known Takeout quirk); no text |
 | `Lost picture` | its attachment is not in the export |
 | `2021-03-04T17_22_10…`, `…17_22_45…` | two untitled notes created in the same minute |
-| `2020-11-02T08_00_00…` | untitled and empty |
+| `2020-11-02T08_00_00…` | untitled and empty: skipped, and counted |
+| `Remember the milk` | a title and nothing else: imported |
 | `Ideas`, `Ideas(1)` | two notes with the same title |
 | `Summer party` | emoji, accents and Japanese in the title |
 | `Q3_ plan_ideas_`, `CON`, `Ends with dots`, `Long title` | titles that are not legal file names |
