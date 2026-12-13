@@ -37,7 +37,7 @@ cd .claude/worktrees/exciting-rosalind-015603 && printf %s "$PWD/src/lib/service
 4. The Mac's folder dialog opens. Press **⌘⇧G**, paste (**⌘V**), press **Return**, then **Open**. (If macOS asks whether doc-md may access a folder: Allow.)
 5. **Expected, before anything is written:** "In **keep-takeout/Keep**: 27 notes to import into keep/. 4 attachments to copy into attachments/keep/. 1 more is named by a note but not in the export. 1 note in Keep's trash will be skipped. 2 files are not readable as a note and will be listed."
 6. Press **Import 27 notes**. **Expected report:** Notes imported 27 · Pictures 3 · Other attachments 1 · Skipped (in Keep's trash) 1 · Not imported 2 (`Broken.json`, `Not a note.json`) · Imported with something missing: `Lost picture.json`.
-7. Press **Done**. A `keep` folder is in the file tree. Open `keep/Groceries.md`, switch to **Preview** (top right of the editor) and tick a box. Then switch to **Split**: the right-hand pane shows four checkboxes with their text and nothing else (no `[ ]` beside a box, no heading made of "tags: …"). That is the check for #126 and #127.
+7. Press **Done**. A `keep` folder is in the file tree. Open `keep/Groceries.md`, switch to **Preview** (top right of the editor) and tick a box. Then switch to **Split**: the right-hand pane shows four checkboxes with their text and nothing else (no `[ ]` beside a box, no heading made of "tags: …"). Open `keep/Dinner plans.md` in Split as well: three lines on the right, as on the left, not one run-on line. That is the check for #126, #127 and #124.
 8. Run the import once more (steps 3 to 6). **Expected:** Notes imported **0**, Already in the vault **27**, Pictures 0.
 9. **Tell me "sample done"** (and anything that looked off). I then check from here that the files carry Keep's dates and that every note matches the export.
 
@@ -68,15 +68,17 @@ Imported notes are in `keep/` and their attachments in `attachments/keep/`, and 
 - **Untitled Keep notes** are named by the date and time they were created (`2021-03-04 1722`). The phone shows such a note without a title, as Keep did; in the desktop's file list you see the date.
 - **Labels are case-sensitive in doc-md.** A Keep label "Shopping" and an existing doc-md label "shopping" show as two chips.
 - **Not carried over:** colours, who a note was shared with, reminders, and bold / italics / headings inside a note (the text comes over plain; #125).
-- **One thing that looks wrong in Split view and is not the import** (it is on `main`, with every note): the right-hand pane joins lines that have no blank line between them (#124), which line-by-line Keep notes show most. Preview mode and the phone show the lines as typed. The other two Split-view bugs I found (#126, #127) are fixed; see the next section.
+- **Split view:** the three things that looked wrong there with every note (a `[ ]` beside each checkbox, frontmatter as a big heading, lines run together) are fixed on this branch; see the next section.
 
-# Split view: `[ ]` beside checkboxes, frontmatter as a heading (#126, #127): fixed, waiting for your look
+# Split view: `[ ]` beside checkboxes, frontmatter as a heading, lines run together (#126, #127, #124): fixed, waiting for your look
 
 You asked for the bugs found on the way to be fixed while Takeout prepares the export. Branch `issue-126-preview-fixes`, stacked on the import branch in the same worktree. Not pushed.
 
 **What was wrong** (on `main`, with every note, only in the right-hand pane of Split view): a task line showed as "☐ [ ] Milk", and a note with frontmatter (pinned, labelled or imported) opened with a rule and a line like "pinned: true tags: [shopping]" in heading size.
 
 **Now:** a task line is a checkbox and its text; the frontmatter block is left out of that pane. The source pane and Preview mode are as before. Before and after: `.verify/preview-126-127-before.jpg` and `-after.jpg`.
+
+**And, on your yes (#124):** a line break in a note is a line break in that pane. Before, lines with no blank line between them were joined into one paragraph. One thing to know: lines you wrapped by hand inside a paragraph stay separate lines there now.
 
 **To look at it**, either:
 - do Part 1 of the import test above: step 7 covers it; or
@@ -86,11 +88,9 @@ You asked for the bugs found on the way to be fixed while Takeout prepares the e
 cd .claude/worktrees/exciting-rosalind-015603 && npx vite --port 5426 --strictPort
 ```
 
-  Open http://localhost:5426, click **inbox** → **Groceries.md**, press **Split**. Expected on the right: eight checkboxes (the first two ticked) with their text; no `[x]`, no heading. Then **Welcome.md**: heading, bold, three tasks, a quote and a link, as always.
+  Open http://localhost:5426, click **inbox** → **Groceries.md**, press **Split**. Expected on the right: eight checkboxes (the first two ticked) with their text; no `[x]`, no heading. Then **Welcome.md**: heading, bold, three tasks, a quote and a link, as always. Then the note named `2026-12-08 0915.md`: two lines on the right, not one.
 
-**Two things I need your word on:**
-- **An unused checkout to remove.** Before I learned that this session may only write in its own worktree, I made `.claude/worktrees/issue-126-split-preview` (branch `issue-126-split-preview`, at `main`, no changes, with its own `node_modules`). Nothing is in it. Say "remove it" and I delete that folder and that empty branch.
-- **#124, line breaks in the right-hand pane.** One setting makes every line break show as typed there. It changes how all your notes look in that pane (lines you wrapped by hand inside a paragraph would stay separate lines), so it is your call. I would turn it on: notes typed on the phone and Keep notes are written line by line.
+**Done on your yes (2026-12-12):** the unused checkout `.claude/worktrees/issue-126-split-preview` and its empty branch are removed.
 
 **Merging:** this sits on top of the import branch, so it goes in after the import, or I move its one code commit onto `main` if you want it merged first.
 

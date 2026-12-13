@@ -21,6 +21,7 @@
 - **Open notes come back after a restart** (#84) — the desktop app reopens the tabs you had open, with the same one active; the phone reopens the note you were in when iOS reloads the app.
 
 ### Fixes
+- **Split view: lines stay lines** (#124). The rendered pane used to join lines that had no blank line between them into one paragraph, so a note typed line by line read as one run-on sentence. Each line break now shows as typed. A change to know about: lines you wrapped by hand inside one paragraph also stay separate lines now.
 - **Split view: a checklist no longer shows `[ ]` next to each checkbox** (#126). The rendered pane drew the box and then the marker as text, "☐ [ ] Milk". The marker is gone; an empty task shows as a box as well.
 - **Split view: frontmatter is no longer shown as a big heading** (#127). A note with `pinned`, `tags` or other frontmatter (every pinned, labelled or imported note) opened in Split with a rule and a line like "pinned: true tags: [shopping]" in heading size. The rendered pane now leaves the block out; the source pane and Preview mode show it as before.
 - **A note title that Windows reserves with an extension is now made safe** (found while building #74). `aux.notes`, `con.2024` and the like name a device on Windows whatever follows the dot, so a note with such a title could not be created or synced there. The file is now named `aux_.notes`; `CON` alone was already handled.
