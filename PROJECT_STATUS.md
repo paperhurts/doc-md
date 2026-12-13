@@ -461,7 +461,7 @@ Plan approved by Sid: `~/.claude/plans/tranquil-puzzling-frost-of-6c5363ca-f5f0-
 
 **Verified:**
 - `npm test`: 721 tests in 50 files (105 new: 45 converter, 30 run, 7 wording, 17 flow and dialog, 5 mock backend, 1 folder spelling). `npm run build`.
-- `cargo test --no-default-features`: 105 tests (21 new: 17 in `keep_import.rs`, 4 for `write_new`). `cargo check --target aarch64-apple-ios`: clean.
+- `cargo test --no-default-features`: 106 tests (22 new: 18 in `keep_import.rs`, 4 for `write_new`). `cargo check --target aarch64-apple-ios`: clean.
 - **Times survive sync** (`keepImportRun.test.ts`): an import into one in-memory vault, a sync to the fake GitHub, a sync down to a second vault; every note there has Keep's edit time and the phone's card order is Keep's.
 - **Browser mock mode, port 5426, by hand:** the command from the palette, the preview (27 notes, 4 attachments + 1 missing, 1 in the trash, 2 unreadable), the report (27 / 3 pictures / 1 other / 1 skipped / 2 not imported), the notes in the tree; an imported checklist ticked in Preview mode and on the phone screen (`?mobile=1`), each saved to the file; the phone grid with the imported notes in order of their Keep dates, pinned under Pinned, labels as chips, a picture card, an untitled card, "Edited Feb 11, 2024" under an old note. No console errors. Screenshots: `.verify/m4-*.jpg`.
 - **The desktop test app** ("doc-md (import test)", identifier `com.docmd.app.keeptest`, scratch vault `.verify/keep-test-vault`, port 5427) builds and starts from the worktree.
@@ -473,6 +473,7 @@ Plan approved by Sid: `~/.claude/plans/tranquil-puzzling-frost-of-6c5363ca-f5f0-
   - `Keep` / `Takeout` inside the chosen folder were followed even when they were links. Not any more.
   - Hidden `.json` files, links and unreadable names never reached the report. Hidden notes are listed now; links and unreadable names are counted and shown as "left out".
   - The automated review of that fix then caught what it opened: with hidden files allowed, a home folder picked by mistake would have made `.npmrc` and the like copyable. Now only hidden *notes* are offered, a hidden file is never copied, and a folder with no notes in it is not remembered at all.
+  - The review of *that* fix caught the next layer: a check on what a name looks like can be walked around, because one file answers to several names (on Windows `.npmrc` is also `NPMRC~1`; `x.jpg:stream`; other capitals). The backend now remembers the listing it took when the folder was chosen and serves only those exact names.
   - Two Keep notes alike in every way were merged into one. Both are kept now.
   - A failed refresh of the file list after a good run cost the report. The report now shows, with a note.
   - "Nothing is imported twice" overpromised for notes edited or moved since: reworded.
@@ -481,7 +482,7 @@ Plan approved by Sid: `~/.claude/plans/tranquil-puzzling-frost-of-6c5363ca-f5f0-
 **Not verified yet (needs Sid):**
 - **The real folder dialog and the Rust commands end to end.** My tools cannot drive a development build's window. `tasks/user.md` Part 1, two minutes, with the invented export.
 - **The format of a real export from today.** The fixtures follow the documented format. Part 2: the survey over Sid's export, and the two or three notes she chooses for me to read.
-- **Her full export** (#74's third box) and **the first sync to the phone** (Part 3).
+- **Her full export** (#74's third box) and **the first sync to the phone** (Part 3). Nothing on the Mac is connected to `paperhurts/dm-notes` at the moment: the sync test's set-up was removed on Sid's word on 2026-12-12, so Part 3 starts with Sid choosing a folder for her notes on the Mac and connecting it.
 - Windows and Linux: the code is the same; untried.
 
 **Risks to watch in the real run:** each attachment is one upload and GitHub allows about 500 an hour, so a large picture collection syncs over hours (sync already carries on by itself); the first sync's commit message holds one time entry per file, which has no documented limit.

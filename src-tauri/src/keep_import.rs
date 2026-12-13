@@ -10,8 +10,9 @@
 //!
 //! - **Where it reads:** only the folder a person chose in the operating
 //!   system's own dialog, which this side opens. The page cannot name a
-//!   folder. Inside it, only plain files directly in it, by name: no
-//!   sub-paths, no links, and of the hidden files only notes (`.x.json`). A
+//!   folder. Inside it, only the files that were listed at that moment, by
+//!   exactly the name they were listed under: plain files directly in the
+//!   folder, no links, and of the hidden files only notes (`.x.json`). A
 //!   folder with no notes in it is not remembered at all. The folder is
 //!   forgotten when the import ends and whenever the page reloads.
 //! - **What it hands back:** the text of `.json` files (the notes). Any other
@@ -31,10 +32,11 @@ use crate::commands::vault::VaultState;
 use crate::sync::files::{self, NewFileError};
 use crate::sync::{blocking, bound_vault};
 use serde::Serialize;
+use std::collections::HashSet;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// A note's JSON larger than this is not a note.
 const MAX_NOTE_BYTES: u64 = 20 * 1024 * 1024;
@@ -43,15 +45,35 @@ const MAX_ATTACHMENT_BYTES: u64 = 200 * 1024 * 1024;
 
 const NO_FOLDER: &str = "No export folder is chosen. Start the import again.";
 
+/// The export folder of an import, and exactly which files it offered when
+/// it was chosen.
+///
+/// Later requests are answered only for those names, compared as text. That
+/// is stricter than checking what a requested name looks like, and it has to
+/// be: one file answers to several names. On Windows `.npmrc` can also be
+/// opened as `NPMRC~1`, `photo.jpg:stream` opens a stream inside a file, and
+/// where capitals do not count every file has many spellings. None of those
+/// are in the listing, so none of them are served.
+struct Chosen {
+    folder: PathBuf,
+    names: HashSet<String>,
+}
+
+impl Chosen {
+    fn new(folder: PathBuf, listing: &Listing) -> Self {
+        Self { folder, names: listing.files.iter().map(|f| f.name.clone()).collect() }
+    }
+}
+
 /// The export folder of the import in progress. Set by the folder dialog,
 /// cleared when the import is over.
 #[derive(Default)]
 pub struct KeepImportState {
-    source: Mutex<Option<PathBuf>>,
+    source: Mutex<Option<Arc<Chosen>>>,
 }
 
 impl KeepImportState {
-    fn folder(&self) -> Result<PathBuf, String> {
+    fn chosen(&self) -> Result<Arc<Chosen>, String> {
         self.source
             .lock()
             .map_err(|_| "The import's state is unusable.".to_string())?
@@ -59,9 +81,9 @@ impl KeepImportState {
             .ok_or_else(|| NO_FOLDER.to_string())
     }
 
-    fn set(&self, folder: Option<PathBuf>) {
+    fn set(&self, chosen: Option<Chosen>) {
         if let Ok(mut source) = self.source.lock() {
-            *source = folder;
+            *source = chosen.map(Arc::new);
         }
     }
 
@@ -211,16 +233,21 @@ fn short_name(folder: &Path) -> String {
     names[names.len().saturating_sub(2)..].join("/")
 }
 
-/// The path of one file of the export, by name. Refuses anything that is not
-/// the plain name of a plain file directly in `dir`.
-fn source_file(dir: &Path, name: &str, max_bytes: u64) -> Result<PathBuf, String> {
+/// The path of one file of the export, by name. The name has to be one that
+/// was listed when the folder was chosen (see `Chosen`), and still be a
+/// plain file directly in the folder.
+fn source_file(chosen: &Chosen, name: &str, max_bytes: u64) -> Result<PathBuf, String> {
     let bad = || format!("Not a file of the export: {}", name);
+    if !chosen.names.contains(name) {
+        return Err(bad());
+    }
+    // Belt and braces: a listed name is already a plain file name
     let mut components = Path::new(name).components();
     let plain = matches!((components.next(), components.next()), (Some(Component::Normal(_)), None));
     if !plain || name.contains('/') || name.contains('\\') || name.contains('\0') {
         return Err(bad());
     }
-    let path = dir.join(name);
+    let path = chosen.folder.join(name);
     let meta = fs::symlink_metadata(&path).map_err(|_| bad())?;
     if !meta.is_file() {
         return Err(bad());
@@ -233,19 +260,19 @@ fn source_file(dir: &Path, name: &str, max_bytes: u64) -> Result<PathBuf, String
 
 /// One attachment of the export, by name. Attachments are never hidden
 /// files, so a name that starts with a dot is refused (see `is_offered`).
-fn attachment_file(dir: &Path, name: &str) -> Result<PathBuf, String> {
+fn attachment_file(chosen: &Chosen, name: &str) -> Result<PathBuf, String> {
     if name.starts_with('.') {
         return Err(format!("Not a file of the export: {}", name));
     }
-    source_file(dir, name, MAX_ATTACHMENT_BYTES)
+    source_file(chosen, name, MAX_ATTACHMENT_BYTES)
 }
 
 /// The text of one note file of the export.
-fn read_note(dir: &Path, name: &str) -> Result<String, String> {
+fn read_note(chosen: &Chosen, name: &str) -> Result<String, String> {
     if !is_json(name) || is_apple_double(name) {
         return Err(format!("Not a note of the export: {}", name));
     }
-    let path = source_file(dir, name, MAX_NOTE_BYTES)?;
+    let path = source_file(chosen, name, MAX_NOTE_BYTES)?;
     let bytes = fs::read(&path).map_err(|e| format!("Read error: {}", e))?;
     String::from_utf8(bytes).map_err(|_| format!("Not text: {}", name))
 }
@@ -329,10 +356,9 @@ pub async fn keep_import_pick(
         // choose again.
         return Ok(Some(KeepSource { folder: short_name(&folder), files: Vec::new(), left_out: 0 }));
     }
-    let source =
-        KeepSource { folder: short_name(&folder), files: listing.files, left_out: listing.left_out };
-    state.set(Some(folder));
-    Ok(Some(source))
+    // What is remembered is this listing: nothing that is not in it is served later
+    state.set(Some(Chosen::new(folder.clone(), &listing)));
+    Ok(Some(KeepSource { folder: short_name(&folder), files: listing.files, left_out: listing.left_out }))
 }
 
 /// The text of one `.json` file in the chosen folder.
@@ -343,8 +369,8 @@ pub async fn keep_import_read(
     name: String,
 ) -> Result<String, String> {
     main_window_only(&window)?;
-    let folder = state.folder()?;
-    blocking(move || read_note(&folder, &name)).await
+    let chosen = state.chosen()?;
+    blocking(move || read_note(&chosen, &name)).await
 }
 
 /// Copy one file of the chosen folder to the vault-relative path `dest`,
@@ -360,10 +386,10 @@ pub async fn keep_import_copy(
     modified: Option<u64>,
 ) -> Result<Placed, String> {
     main_window_only(&window)?;
-    let folder = state.folder()?;
+    let chosen = state.chosen()?;
     let vault = bound_vault(&vault_state, &vault).await?;
     blocking(move || {
-        let source = attachment_file(&folder, &name)?;
+        let source = attachment_file(&chosen, &name)?;
         let bytes = fs::read(&source).map_err(|e| format!("Read error: {}", e))?;
         place(&vault.root, &dest, &bytes, modified)
     })
@@ -420,6 +446,11 @@ mod tests {
         files.iter().map(|f| f.name.as_str()).collect()
     }
 
+    /// The folder as an import would hold it: with the listing taken now.
+    fn chosen(dir: &Path) -> Chosen {
+        Chosen::new(dir.to_path_buf(), &list_source(dir).unwrap())
+    }
+
     #[test]
     fn lists_the_plain_files_of_the_export_with_their_sizes() {
         let dir = temp_dir("list");
@@ -463,8 +494,8 @@ mod tests {
         let found = list_source(&dir).unwrap();
         assert!(found.files.is_empty());
         assert_eq!(found.left_out, 2);
-        assert!(read_note(&dir, "link.json").is_err());
-        assert!(source_file(&dir, "link.json", MAX_ATTACHMENT_BYTES).is_err());
+        assert!(read_note(&chosen(&dir), "link.json").is_err());
+        assert!(source_file(&chosen(&dir), "link.json", MAX_ATTACHMENT_BYTES).is_err());
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&elsewhere);
     }
@@ -532,9 +563,9 @@ mod tests {
         let outside = dir.parent().unwrap().join(format!("docmd-keep-outside-{}.json", std::process::id()));
         fs::write(&outside, "{\"outside\": true}").unwrap();
 
-        assert_eq!(read_note(&dir, "Note.json").unwrap(), "{\"title\": \"Note\"}");
-        assert_eq!(read_note(&dir, "Shouty.JSON").unwrap(), "{}");
-        assert_eq!(read_note(&dir, ".hidden.json").unwrap(), "{\"title\": \".hidden\"}");
+        assert_eq!(read_note(&chosen(&dir), "Note.json").unwrap(), "{\"title\": \"Note\"}");
+        assert_eq!(read_note(&chosen(&dir), "Shouty.JSON").unwrap(), "{}");
+        assert_eq!(read_note(&chosen(&dir), ".hidden.json").unwrap(), "{\"title\": \".hidden\"}");
         fs::write(dir.join("._Note.json"), "{}").unwrap();
 
         let outside_name = outside.file_name().unwrap().to_string_lossy().to_string();
@@ -554,7 +585,7 @@ mod tests {
             &outside.to_string_lossy(),
             "nul\0.json",
         ] {
-            assert!(read_note(&dir, name).is_err(), "{:?} should be refused", name);
+            assert!(read_note(&chosen(&dir), name).is_err(), "{:?} should be refused", name);
         }
         let _ = fs::remove_file(&outside);
         let _ = fs::remove_dir_all(&dir);
@@ -571,11 +602,40 @@ mod tests {
         fs::write(dir.join(".note.json"), "{}").unwrap();
         fs::write(dir.join("photo.jpg"), [1u8]).unwrap();
 
-        assert!(attachment_file(&dir, ".npmrc").is_err());
-        assert!(attachment_file(&dir, ".note.json").is_err());
-        assert!(attachment_file(&dir, "photo.jpg").is_ok());
+        assert!(attachment_file(&chosen(&dir), ".npmrc").is_err());
+        assert!(attachment_file(&chosen(&dir), ".note.json").is_err());
+        assert!(attachment_file(&chosen(&dir), "photo.jpg").is_ok());
         // And a hidden file can only be read as a note when it is one by name
-        assert!(read_note(&dir, ".npmrc").is_err());
+        assert!(read_note(&chosen(&dir), ".npmrc").is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_names_from_the_listing_are_accepted() {
+        // The check is not "does this name look harmless" but "was this exact
+        // name offered when the folder was chosen". A file can be reached
+        // under names that look nothing like its own: on Windows `.npmrc` also
+        // answers to a short name such as `NPMRC~1`, `x.jpg:stream` opens a
+        // stream inside x.jpg, and where capitals do not count every file has
+        // many spellings.
+        let dir = temp_dir("listed-only");
+        fs::write(dir.join("Note.json"), "{}").unwrap();
+        fs::write(dir.join("photo.jpg"), [1u8]).unwrap();
+        fs::write(dir.join(".npmrc"), "secret=1").unwrap();
+        let held = chosen(&dir);
+        // Arrives after the folder was chosen
+        fs::write(dir.join("Later.json"), "{}").unwrap();
+        fs::write(dir.join("later.jpg"), [2u8]).unwrap();
+
+        assert!(read_note(&held, "Note.json").is_ok());
+        assert!(attachment_file(&held, "photo.jpg").is_ok());
+
+        for name in ["Later.json", "note.json", "NOTE.JSON", "NOTE~1.JSO", "Note.json::$DATA"] {
+            assert!(read_note(&held, name).is_err(), "{:?} should be refused", name);
+        }
+        for name in ["later.jpg", "PHOTO.JPG", "Photo.jpg", "NPMRC~1", "photo.jpg:stream", ".npmrc", "Note.json "] {
+            assert!(attachment_file(&held, name).is_err(), "{:?} should be refused", name);
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -595,8 +655,8 @@ mod tests {
     fn refuses_a_file_over_the_size_limit() {
         let dir = temp_dir("size");
         fs::write(dir.join("big.bin"), [0u8; 64]).unwrap();
-        assert!(source_file(&dir, "big.bin", 64).is_ok());
-        assert!(source_file(&dir, "big.bin", 63).is_err());
+        assert!(source_file(&chosen(&dir), "big.bin", 64).is_ok());
+        assert!(source_file(&chosen(&dir), "big.bin", 63).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -721,10 +781,13 @@ mod tests {
     #[test]
     fn the_chosen_folder_is_forgotten_when_the_import_closes() {
         let state = KeepImportState::default();
-        assert_eq!(state.folder(), Err(NO_FOLDER.to_string()));
-        state.set(Some(PathBuf::from("/somewhere/Takeout/Keep")));
-        assert_eq!(state.folder(), Ok(PathBuf::from("/somewhere/Takeout/Keep")));
+        assert_eq!(state.chosen().err(), Some(NO_FOLDER.to_string()));
+        let listing = Listing { files: vec![SourceFile { name: "Note.json".to_string(), size: 2 }], left_out: 0 };
+        state.set(Some(Chosen::new(PathBuf::from("/somewhere/Takeout/Keep"), &listing)));
+        let held = state.chosen().unwrap();
+        assert_eq!(held.folder, PathBuf::from("/somewhere/Takeout/Keep"));
+        assert!(held.names.contains("Note.json"));
         state.forget();
-        assert_eq!(state.folder(), Err(NO_FOLDER.to_string()));
+        assert_eq!(state.chosen().err(), Some(NO_FOLDER.to_string()));
     }
 }
