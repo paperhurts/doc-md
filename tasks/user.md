@@ -71,6 +71,18 @@ The TestFlight build after the merge has none of these ties.
 
 ---
 
+# Ctrl+I / Cmd+I italic (#100): fixed by an outside PR, merged as PR #109
+
+Someone you don't know (paarthjawalkar) sent a fix for #100 from a fork. I reviewed it for correctness and safety, resolved its one-line conflict with `main`, and merged it on your say-so (2026-12-12).
+
+To see it, in the desktop app (after `git pull` on `main`, then `npm run tauri dev`):
+
+1. Open any note and select a word.
+2. Press **Cmd+I** (Ctrl+I on Windows). Expected: the word is wrapped in underscores, `_word_`, and shows as italic in the preview.
+3. Press it again. Expected: the underscores are gone.
+
+What I checked: the PR's own test fails without the fix and passes with it, all 616 frontend tests pass, the build is clean, and steps 1 to 3 work in the browser's demo mode on the Mac (Cmd+B still works too). Not tried: the native app and Windows; add it to your Windows pass (#88) if you like.
+
 # M2, the Keep-style phone UI (#73, #84): done, your iPhone test passed 2026-12-11
 
 Pushed as a PR from `issue-73-mobile-shell`. The test steps you ran are in this file's history at commit `70c18a8`.

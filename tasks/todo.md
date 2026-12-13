@@ -1,5 +1,13 @@
 # Session scratchpad
 
+## 2026-12-12: outside PR #109 for #100 (Ctrl/Cmd+I italic). DONE, merged as PR #109
+
+- [x] Reviewed the diff (2 files, no workflow, dependency or config changes; two commits, one file each)
+- [x] Its test fails on `main` without the fix, passes with it; 616 vitest, build clean
+- [x] Browser mock mode: Cmd+I wraps and unwraps, Cmd+B unchanged, no console errors
+- [x] Merged `main` into the PR branch (import-line conflict in `toolbar.ts`), docs updated, pushed to the contributor's branch
+- [x] Sid's go-ahead to push and merge: 2026-12-12
+
 ## 2026-12-11 → 12-12: M3 vault sync through a private GitHub repo (#21). DONE, merged as PR #119
 
 Plan (approved by Sid 2026-12-11): `~/.claude/plans/cuddly-stirring-hummingbird-of-265dc8bf-d15c-4b1f-b24a-5817c63a2396.md`.

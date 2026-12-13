@@ -1,12 +1,14 @@
 # Project Status
 
-**Last updated**: 2026-12-12 (M3 sync built; the round trip against the real notes repository passed on the Mac; the iPhone test is next)
+**Last updated**: 2026-12-12 (M3 sync merged as PR #119 after passing on the Mac and the iPhone; Ctrl/Cmd+I italic fixed by PR #109, the first outside contribution)
 **Release**: v0.3.0 **PUBLISHED** 2026-08-12 (7 artifacts, all platforms, unsigned — #43 on hold). Took 3 tag attempts; release CI hardened: ubuntu-24.04 runner (libspa needs newer pipewire than 22.04; Linux artifacts need glibc ≥ 2.39), macOS 10.15 deployment target (whisper std::filesystem), Apple signing env gated on non-empty credentials (empty GitHub secret = empty env var = tauri-cli tries to sign). Windows attempt-1 failure was only a transient WiX download.
 
 ## Current State
 - **Ports (#80, 2026-09-27):** HMR websocket moved off Tauri's default 1421 to **5422**; `vite preview` pinned to **4420** (strictPort). With dev on 5420, doc-md stays in its 5420 block of the machine port registry (`%APPDATA%\server-start\config.toml`).
 
 **Now: Phase 13 (mobile, #71). M3 sync (#21) is DONE (2026-12-12), merged with PR #119.** It passed on real devices: the Mac, Sid's iPhone, and the two together (both directions, a same-line conflict, a note written on the phone and put away at once, the Mac with its window hidden). Still to check: the put-away fix on a TestFlight build (one minute, `tasks/user.md`) and Windows (#88). Next in the plan: M4, the Google Keep import (#74). See "Recent Work (2026-12-11 → 12, M3 sync)".
+
+**Also 2026-12-12: #100 (Ctrl/Cmd+I did not italicise) is fixed, merged as PR #109.** It is the first pull request from outside (paarthjawalkar, from a fork): `createFormattingKeymap()` in `src/lib/editor/toolbar.ts` is wrapped in `Prec.high`, so the app's formatting keys run before CodeMirror's `defaultKeymap` (`Mod-i` = select parent syntax), with `formattingShortcut.test.ts` (2 tests). Reviewed before merging: the diff is those two files only; the test fails on `main` without the fix and passes with it; `npm test` 616 tests in 45 files, `npm run build` clean; in browser mock mode on macOS, Cmd+I wrapped and unwrapped a selected word and Cmd+B still worked. Not tried in the native app or on Windows. `main` had moved since the PR was opened, so `main` was merged into the PR branch (one import line conflicted) before it went in.
 
 **Before that: M2 (#73) and #84 are DONE (2026-12-11).** The Keep-style phone shell passed in browser mock mode, in the iOS 27.2 simulator, and in Sid's test on her iPhone (dev build from the Mac, 2026-12-11). It ships with the PR from `issue-73-mobile-shell`, which also carries `main` as of 2026-12-11 (#91, #96, #97, #106 fixes). **To get it on the phone without the Mac:** after the PR merges, GitHub → Actions → iOS (TestFlight) → Run workflow on `main`. Next: **M3 sync (#21)**. Phone autocorrect is on by default: the Return-in-checklist problem seen in the simulator (#98) does not happen with the on-screen keyboard on Sid's iPhone. **#88** (Windows re-test after Tauri 2.13) is still open and now also covers this branch's desktop changes. See "Recent Work (2026-12-09, M2 phone shell)".
 
@@ -450,7 +452,6 @@ After all of it, every synced file is byte-identical on both sides.
 - #58 — Make per-sticky themes restart-proof
 - #88 — Re-test the Windows desktop app after the Tauri 2.13 upgrade (now also covers the M2 branch's desktop changes: auto-save queue, rename/create guards, tabs reopening)
 - #71 — Epic: Mobile app (iOS first) to replace Google Keep. Sub-issues: #72 M1 foundation (done 2026-12-10), #73 M2 shell (built 2026-12-09), #21 M3 sync, #74 M4 Keep import, #75 M5 photos, #76 M6 share extension, #77 widget, #78 reminders, #79 Android
-- #100 — Ctrl/Cmd+I does not italicise (CodeMirror's "select parent syntax" takes the key)
 - #101 — App shortcuts also run CodeMirror's own binding for the same key (Ctrl/Cmd+D, Ctrl/Cmd+Shift+G)
 - #102 — Shortcut hints: ⌘ on macOS everywhere, and two hints that are wrong
 - #103 — Zoom badge flashes "100%" on any settings change
