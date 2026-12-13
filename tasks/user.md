@@ -10,7 +10,7 @@ Branch `issue-74-keep-import`, in the worktree `.claude/worktrees/exciting-rosal
 
 ## What I need from you first
 
-1. **Your export.** [takeout.google.com](https://takeout.google.com) → **Deselect all** → tick **Keep** → Next step → Create export. When Google's e-mail arrives, download the `.zip` and unzip it. Tell me where the `Takeout` folder is (for example "it's in Downloads").
+1. **Your export.** [takeout.google.com](https://takeout.google.com) → **Deselect all** → tick **Keep** → Next step → Create export. When Google's e-mail arrives, download the `.zip` and unzip it on the Mac, **outside this repository and outside your notes folder** (for example a new folder `keep-takeout` in your home folder), so no git command and no sync can pick it up. Tell me where the `Takeout` folder is.
 2. **Two or three notes you do not mind me reading:** one plain text note, one checklist with labels, one with a picture. Tell me their file names inside `Takeout/Keep/`. I read only those, to compare today's real format with my invented test notes.
 
 I will not open your other notes. Over the whole folder I only run `node scripts/keep-check.mjs survey <folder>`, which prints counts: how many files of each type, which JSON field names occur, how many notes are pinned, archived, untitled or in the trash, how many attachments are missing. No titles, no text, no labels.

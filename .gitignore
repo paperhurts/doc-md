@@ -69,3 +69,6 @@ tasks/.user-*/
 /attachments/
 /daily/
 /keep/
+
+# A private folder (or file) for things that must never be committed
+/.sidignore
