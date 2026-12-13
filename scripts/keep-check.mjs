@@ -9,7 +9,7 @@
 //
 //   node scripts/keep-check.mjs verify <Takeout/Keep folder> <vault folder>
 //       After an import: for every note of the export that is not in Keep's
-//       trash, is there an imported note in <vault>/keep/ with the same
+//       trash and not empty, is there an imported note in <vault>/keep/ with the same
 //       times, the same text, the same checklist and the same labels, and
 //       does its file carry Keep's edit time? Written apart from the
 //       importer on purpose (it shares no code with it), so it can catch the
@@ -51,6 +51,14 @@ const usecToMs = (v) => {
   return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n / 1000) : 0;
 };
 const stemOf = (name) => name.replace(/\.[A-Za-z0-9]{1,5}$/, "");
+const blank = (v) => typeof v !== "string" || v.trim() === "";
+/** Nothing in it at all: the import skips these and counts them. Written here on its own, not taken from the importer. */
+const isEmpty = (d) =>
+  blank(d.title) &&
+  blank(d.textContent) &&
+  !(Array.isArray(d.listContent) && d.listContent.some((i) => !blank(i?.text))) &&
+  !(Array.isArray(d.attachments) && d.attachments.some((a) => !blank(a?.filePath))) &&
+  !(Array.isArray(d.annotations) && d.annotations.some((a) => !blank(a?.url)));
 
 function readExport(dir) {
   const names = readdirSync(dir).filter((n) => !n.startsWith(".") && statSync(join(dir, n)).isFile());
@@ -104,6 +112,7 @@ function survey() {
       }
     }
     if (data.isTrashed === true) { bump(flags, "in Keep's trash (skipped by the import)"); continue; }
+    if (isEmpty(data)) { bump(flags, "empty: no title, text, checklist, attachment or link (skipped by the import)"); continue; }
     bump(flags, "to import");
     if (data.isPinned === true) bump(flags, "pinned");
     if (data.isArchived === true) bump(flags, "archived");
@@ -117,7 +126,7 @@ function survey() {
     const items = Array.isArray(data.listContent) ? data.listContent : [];
     if (items.length) bump(flags, "checklists");
     if (hasText && items.length) bump(flags, "with both text and a checklist");
-    if (!hasText && !items.length && !(data.attachments ?? []).length) bump(flags, "empty (no text, list or attachment)");
+    if (!hasText && !items.length && !(data.attachments ?? []).length) bump(flags, "with no text, list or attachment (a title or a link only)");
     if (items.some((i) => typeof i?.text === "string" && /[\r\n]/.test(i.text))) bump(flags, "with a line break inside a list item");
     const html = [data.textContentHtml, ...items.map((i) => i?.textHtml)].filter((h) => typeof h === "string").join(" ");
     if (/font-weight:\s*(700|bold)|font-style:\s*italic|text-decoration:\s*underline|<h[1-6]|<b>|<i>|<u>/i.test(html)) {
@@ -189,11 +198,12 @@ function verify() {
 
   const problems = new Map();
   const fail = (what, name) => problems.set(what, [...(problems.get(what) ?? []), name]);
-  let expected = 0, found = 0, trashed = 0;
+  let expected = 0, found = 0, trashed = 0, empty = 0;
   const used = new Set();
 
   for (const { name, data } of notes) {
     if (data.isTrashed === true) { trashed++; continue; }
+    if (isEmpty(data)) { empty++; continue; }
     expected++;
     const created = usecToMs(data.createdTimestampUsec) || usecToMs(data.userEditedTimestampUsec);
     const edited = usecToMs(data.userEditedTimestampUsec) || usecToMs(data.createdTimestampUsec);
@@ -224,7 +234,7 @@ function verify() {
     if (pictures < wanted) fail("fewer pictures than Keep had (missing from the export?)", name);
   }
 
-  console.log(`Export: ${notes.length} note files (${unreadable} more not readable), ${trashed} in Keep's trash.`);
+  console.log(`Export: ${notes.length} note files (${unreadable} more not readable), ${trashed} in Keep's trash, ${empty} empty (skipped by the import).`);
   console.log(`Vault:  ${imported.length} imported notes in keep/.`);
   console.log(`Notes that should be in the vault: ${expected}   found with the same times, text and checklist: ${found}`);
   if (imported.length !== used.size) console.log(`Imported notes matched to no export note: ${imported.length - used.size} (notes edited since the import, or from another export)`);

@@ -16,13 +16,20 @@
  *   there", so a run that was stopped or failed half-way is finished by
  *   running it again.
  * - **Every file is accounted for:** read = imported + already there +
- *   trashed + failed + not reached.
+ *   trashed + empty + failed + not reached.
  * - **Each note keeps its Keep edit time** as the file's modified time. The
  *   phone sorts by it, and sync carries it between devices.
  * - **No note text in the report.** Problems name the file and say what went
  *   wrong in fixed words.
  */
-import { isImageAttachment, keepStem, keepToMarkdown, parseKeepNote, type KeepNote } from "./keepImport";
+import {
+  isEmptyKeepNote,
+  isImageAttachment,
+  keepStem,
+  keepToMarkdown,
+  parseKeepNote,
+  type KeepNote,
+} from "./keepImport";
 import { sanitizeTitle } from "./noteNames";
 
 /** A file directly inside the export folder. */
@@ -76,6 +83,8 @@ export interface KeepScan {
   notes: ScannedNote[];
   /** Notes in Keep's trash, which are not imported. */
   trashed: number;
+  /** Notes with nothing in them (`isEmptyKeepNote`), which are not imported either. */
+  empty: number;
   /** Files that are not readable notes. */
   failures: ImportProblem[];
   /** Attachments the notes refer to… */
@@ -95,6 +104,8 @@ export interface KeepReport {
   /** Notes that were in the vault already, unchanged, from an earlier run. */
   alreadyThere: number;
   trashed: number;
+  /** Notes with nothing in them, which were skipped. */
+  empty: number;
   /** Pictures copied by this run. */
   images: number;
   /** Audio recordings and other attachments copied by this run. */
@@ -185,6 +196,7 @@ export async function scanExport(
   const notes: ScannedNote[] = [];
   const failures: ImportProblem[] = [];
   let trashed = 0;
+  let empty = 0;
 
   for (const [index, { name }] of jsonFiles.entries()) {
     let json: string | null = null;
@@ -195,8 +207,10 @@ export async function scanExport(
     }
     if (json !== null) {
       const parsed = parseKeepNote(json);
-      if (parsed.kind === "note") notes.push({ file: name, note: parsed.note });
-      else if (parsed.kind === "trashed") trashed++;
+      if (parsed.kind === "note") {
+        if (isEmptyKeepNote(parsed.note)) empty++;
+        else notes.push({ file: name, note: parsed.note });
+      } else if (parsed.kind === "trashed") trashed++;
       else failures.push({ file: name, problem: parsed.reason });
     }
     onProgress?.(index + 1, jsonFiles.length);
@@ -210,6 +224,7 @@ export async function scanExport(
     read: jsonFiles.length,
     notes,
     trashed,
+    empty,
     failures,
     attachments: wanted.length,
     missingAttachments: wanted.filter((a) => locate(a.filePath) === undefined).length,
@@ -263,6 +278,7 @@ export async function runImport(
     imported: 0,
     alreadyThere: 0,
     trashed: scan.trashed,
+    empty: scan.empty,
     images: 0,
     otherFiles: 0,
     failures: [...scan.failures],

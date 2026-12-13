@@ -6,6 +6,7 @@ const scan = (over: Partial<KeepScan> = {}): KeepScan => ({
   read: 30,
   notes: new Array(27).fill({ file: "x.json", note: {} }),
   trashed: 1,
+  empty: 0,
   failures: [
     { file: "Broken.json", problem: "not valid JSON" },
     { file: "Not a note.json", problem: "not a Keep note" },
@@ -22,6 +23,7 @@ const report = (over: Partial<KeepReport> = {}): KeepReport => ({
   imported: 27,
   alreadyThere: 0,
   trashed: 1,
+  empty: 0,
   images: 3,
   otherFiles: 1,
   failures: [{ file: "Broken.json", problem: "not valid JSON" }],
@@ -56,6 +58,22 @@ describe("describeScan", () => {
       "2 entries of the folder are links or have names that cannot be read, and were left out.",
     );
     expect(reportRows(report({ leftOut: 2 }))).toContainEqual({ label: "Left out (links, unreadable names)", value: 2 });
+  });
+
+  it("says how many notes have nothing in them and will be skipped", () => {
+    expect(describeScan(scan({ empty: 17 }), "keep", "attachments/keep")).toContain(
+      "17 empty notes (no title, no text) will be skipped.",
+    );
+    expect(describeScan(scan({ empty: 1 }), "keep", "attachments/keep")).toContain(
+      "1 empty note (no title, no text) will be skipped.",
+    );
+    expect(describeScan(scan(), "keep", "attachments/keep").join(" ")).not.toContain("empty");
+  });
+
+  it("reports the empty notes it skipped, and only when there were some", () => {
+    expect(reportRows(report({ empty: 17 }))).toContainEqual({ label: "Skipped (empty)", value: 17 });
+    expect(reportRows(report()).map((row) => row.label)).not.toContain("Skipped (empty)");
+    expect(formatReport(report({ empty: 17 }))).toContain("Skipped (empty): 17");
   });
 
   it("leaves out what does not apply", () => {

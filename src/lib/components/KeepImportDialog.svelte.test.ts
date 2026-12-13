@@ -98,6 +98,7 @@ describe("Import from Google Keep", () => {
     expect(text()).toContain("27 notes to import into keep/.");
     expect(text()).toContain("4 attachments to copy into attachments/keep/.");
     expect(text()).toContain("1 note in Keep's trash will be skipped.");
+    expect(text()).toContain("1 empty note (no title, no text) will be skipped.");
     expect(text()).toContain("Nothing in your vault is replaced");
     expect(button("Import")?.textContent?.trim()).toBe("Import 27 notes");
     expect(mockBackend.allFiles().some((f) => f.path.includes("keep"))).toBe(false);
@@ -125,6 +126,7 @@ describe("Import from Google Keep", () => {
       Pictures: "3",
       "Other attachments": "1",
       "Skipped (in Keep's trash)": "1",
+      "Skipped (empty)": "1",
       "Not imported": "2",
     });
     expect(text()).toContain("Broken.json: not valid JSON");

@@ -107,7 +107,7 @@ async function importAll(host: TestHost, options: Parameters<typeof runImport>[2
 }
 
 const accountedFor = (r: KeepReport) =>
-  r.imported + r.alreadyThere + r.trashed + r.failures.length + r.remaining;
+  r.imported + r.alreadyThere + r.trashed + r.empty + r.failures.length + r.remaining;
 
 beforeEach(() => {
   // Untitled notes are named in local time
@@ -123,9 +123,10 @@ describe("scanExport", () => {
     const host = new TestHost();
     const scan = await scanExport(host);
 
-    expect(scan.read).toBe(30);
+    expect(scan.read).toBe(31);
     expect(scan.notes).toHaveLength(27);
     expect(scan.trashed).toBe(1);
+    expect(scan.empty).toBe(1);
     expect(scan.failures).toEqual([
       { file: "Broken.json", problem: "not valid JSON" },
       { file: "Not a note.json", problem: "not a Keep note" },
@@ -139,7 +140,7 @@ describe("scanExport", () => {
     const host = new TestHost();
     await scanExport(host);
     expect(host.reads.some((name) => !name.endsWith(".json"))).toBe(false);
-    expect(host.reads).toHaveLength(30);
+    expect(host.reads).toHaveLength(31);
   });
 
   it("puts the notes oldest first", async () => {
@@ -184,8 +185,8 @@ describe("scanExport", () => {
   it("says how far it is", async () => {
     const seen: [number, number][] = [];
     await scanExport(new TestHost(), (done, total) => seen.push([done, total]));
-    expect(seen[0]).toEqual([1, 30]);
-    expect(seen[seen.length - 1]).toEqual([30, 30]);
+    expect(seen[0]).toEqual([1, 31]);
+    expect(seen[seen.length - 1]).toEqual([31, 31]);
   });
 });
 
@@ -195,10 +196,11 @@ describe("runImport", () => {
     const report = await importAll(host);
 
     expect(report).toEqual({
-      read: 30,
+      read: 31,
       imported: 27,
       alreadyThere: 0,
       trashed: 1,
+      empty: 1,
       images: 3,
       otherFiles: 1,
       failures: [
@@ -213,6 +215,26 @@ describe("runImport", () => {
       remaining: 0,
     });
     expect(accountedFor(report)).toBe(report.read);
+  });
+
+  it("skips a note with nothing in it, and imports one that has only a title", async () => {
+    const host = new TestHost();
+    const report = await importAll(host);
+    const paths = host.vault.paths();
+
+    // The fixture "2020-11-02T08_00_00…": no title, no text, no list, no attachment, no link
+    expect(report.empty).toBe(1);
+    expect(paths.some((p) => p.startsWith("keep/2020-11-02"))).toBe(false);
+    expect(report.failures.map((f) => f.file)).not.toContain("2020-11-02T08_00_00.000-05_00.json");
+    // A title is something: that note arrives, with an empty body
+    expect(paths).toContain("keep/Remember the milk.md");
+    expect(host.body("keep/Remember the milk.md")).toBe("");
+  });
+
+  it("counts an empty note in Keep's trash as trashed, not as empty", async () => {
+    const host = new TestHost(new Map([["Gone.json", '{"title": "", "textContent": "", "isTrashed": true}']]));
+    const scan = await scanExport(host);
+    expect(scan).toMatchObject({ read: 1, trashed: 1, empty: 0, notes: [] });
   });
 
   it("writes notes to keep/ and attachments to attachments/keep/, and nothing anywhere else", async () => {
@@ -317,7 +339,7 @@ describe("runImport", () => {
 
     const again = await importAll(host);
 
-    expect(again).toMatchObject({ imported: 0, alreadyThere: 27, images: 0, otherFiles: 0, trashed: 1 });
+    expect(again).toMatchObject({ imported: 0, alreadyThere: 27, images: 0, otherFiles: 0, trashed: 1, empty: 1 });
     expect(accountedFor(again)).toBe(again.read);
     expect(host.snapshot()).toEqual(before);
   });

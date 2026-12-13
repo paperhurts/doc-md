@@ -5,7 +5,7 @@
  * layout Takeout writes. Nothing from a real export belongs in this repo.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { keepStem, keepToMarkdown, parseKeepNote, type KeepNote } from "./keepImport";
+import { isEmptyKeepNote, keepStem, keepToMarkdown, parseKeepNote, type KeepNote } from "./keepImport";
 import { getField, getTags, isArchived, isPinned, splitFrontmatter } from "./frontmatter";
 import { isTimestampName } from "./noteNames";
 import { buildCard } from "./noteCards";
@@ -474,5 +474,47 @@ describe("an imported checklist in the app", () => {
     const photo = buildCard("/vault/keep/Trip photo.md", md("Trip photo"), 0);
     expect(photo.image).toBe("attachments/keep/1890a1b2c3d.aa11bb22cc33.jpg");
     expect(photo.pinned).toBe(false);
+  });
+});
+
+describe("isEmptyKeepNote", () => {
+  const parsed = (fields: Record<string, unknown>): KeepNote => {
+    const result = parseKeepNote(JSON.stringify({ title: "", textContent: "", ...fields }));
+    if (result.kind !== "note") throw new Error("not a note");
+    return result.note;
+  };
+
+  it("is true for a note with no title, text, checklist, attachment or link", () => {
+    expect(isEmptyKeepNote(parsed({}))).toBe(true);
+    expect(isEmptyKeepNote(parsed({ title: "  ", textContent: " \n\t" }))).toBe(true);
+    expect(isEmptyKeepNote(parsed({ listContent: [] }))).toBe(true);
+  });
+
+  it("is true for a checklist whose items are all blank", () => {
+    expect(isEmptyKeepNote(parsed({ listContent: [{ text: "", isChecked: false }, { text: "  ", isChecked: true }] }))).toBe(true);
+  });
+
+  it("is not changed by labels, a pin, the archive or a colour: those say nothing by themselves", () => {
+    expect(
+      isEmptyKeepNote(parsed({ labels: [{ name: "Work" }], isPinned: true, isArchived: true, color: "RED" })),
+    ).toBe(true);
+  });
+
+  it("is false as soon as there is anything to read or look at", () => {
+    expect(isEmptyKeepNote(parsed({ title: "Remember the milk" }))).toBe(false);
+    expect(isEmptyKeepNote(parsed({ textContent: "x" }))).toBe(false);
+    expect(isEmptyKeepNote(parsed({ listContent: [{ text: "", isChecked: false }, { text: "Milk", isChecked: false }] }))).toBe(false);
+    expect(isEmptyKeepNote(parsed({ attachments: [{ filePath: "a.jpg", mimetype: "image/jpeg" }] }))).toBe(false);
+    expect(isEmptyKeepNote(parsed({ annotations: [{ url: "https://example.com", title: "" }] }))).toBe(false);
+  });
+
+  it("holds for the fixtures: only the untitled, empty one", () => {
+    const empty = Object.entries(RAW)
+      .filter(([, json]) => {
+        const result = parseKeepNote(json);
+        return result.kind === "note" && isEmptyKeepNote(result.note);
+      })
+      .map(([path]) => path.slice(path.lastIndexOf("/") + 1));
+    expect(empty).toEqual(["2020-11-02T08_00_00.000-05_00.json"]);
   });
 });

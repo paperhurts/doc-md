@@ -21,7 +21,7 @@ describe("mockKeep", () => {
     const source = await mockKeep.pick();
     expect(source?.folder).toBe("Takeout/Keep");
     expect(source?.files.map((f) => f.name).sort()).toEqual([...ON_DISK].sort());
-    expect(ON_DISK).toHaveLength(36);
+    expect(ON_DISK).toHaveLength(37);
   });
 
   it("reads notes only, and only while a folder is chosen", async () => {
@@ -72,6 +72,6 @@ describe("mockKeep", () => {
     mockKeep.setNextPick(null);
     expect(await mockKeep.pick()).toBeNull();
     // The dialog after that is the sample again
-    expect((await mockKeep.pick())?.files.length).toBe(36);
+    expect((await mockKeep.pick())?.files.length).toBe(37);
   });
 });
