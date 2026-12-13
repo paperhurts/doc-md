@@ -1,5 +1,77 @@
 # Session scratchpad
 
+## 2026-12-11 → 12-12: M3 vault sync through a private GitHub repo (#21). DONE, merged as PR #119
+
+Plan (approved by Sid 2026-12-11): `~/.claude/plans/cuddly-stirring-hummingbird-of-265dc8bf-d15c-4b1f-b24a-5817c63a2396.md`.
+Branch `issue-21-github-sync` in the worktree `.claude/worktrees/issue-21-github-sync`.
+
+Sid's calls: desktop and phone both automatic; conflicts = notice + list in Settings → Sync; first connect combines after a preview; edit times travel with each sync commit.
+
+- [x] 0. Plan approved; `paperhurts/dm-notes` created (private, empty); worktree; `node-diff3` 4.0.0 added; decisions on #21; follow-ups filed (#111 rename detection, #112 pull-to-refresh, #113 resolve screen, #114 device-flow sign-in, #115 sticky windows vs pulls); notes on #88 and #79
+- [x] 1. Sync core + fake GitHub, pure TS (`src/lib/sync/`): 130 tests (every table row, merge, conflict copy, edit-vs-delete, 422 retry, first connect ×4, ignore rules, crash-resume, rate limit, edit times). 509 vitest, build green
+- [x] 2. Rust host (`src-tauri/src/sync/`): keychain (`keyring-core` + per-platform stores), `github_api` allow-list, scan / hash / guarded atomic writes / blob up- and download, connection + state files. 60 cargo tests (`--no-default-features`, 34 new); `cargo check --target aarch64-apple-ios` clean
+- [x] 3. Wiring + UI: `stores/sync.svelte.ts` (triggers, connect flow), `vaultStore.applySynced` / `refreshAfterSync` / change + ready hooks, `services/syncBackend.ts` + `mockSync.ts`, phone `MobileSync.svelte` + menu row + notice, desktop `SyncSettings.svelte` + header chip + notice. 575 vitest. Checked by hand in the browser on port 5425, phone (390×844) and desktop: connect, preview, first sync, conflict notice and list, a scripted edit from "the Mac", Sync now, disconnect; 8 screenshots in `.verify/m3-*`
+- [x] Commit security review, three findings, all fixed in Rust with tests: tree/commit/ref bodies are checked (no dot-paths, links or submodules); writes must follow from the current branch head as GitHub reported it in this run (`github::Session`)
+- [x] Own re-read: unreadable file taken for deleted; pulls deeper than the scan or through a symlinked folder. Fixed, tests first (db80aa7, 0eac008)
+- [x] Docs: MOBILE (Sync engine as built), README (Sync between devices), TECHNICAL_CONTEXT, COLLABORATION, PLAN, CHANGELOG, PROJECT_STATUS, lessons, `tasks/user.md`
+- [x] Live checks: GitHub refuses a made-up token through the real transport; the macOS keychain keeps and forgets a value. The "doc-md (sync test)" app runs from the worktree with the scratch vault `.verify/sync-test-vault`
+- [x] Two independent reviews (data loss, security): all findings fixed with tests (6ac315c). Critical: a 404 on the branch read as an empty repository would have deleted local notes. Filed #116, #117; #115 fixed
+- [x] 4. Real round trip against `paperhurts/dm-notes` from the Mac desktop dev build: PASSED 2026-12-12 13:00–13:11 (Sid connected; first connect to the empty repo, exact bytes, edits both ways, merge, conflict copy, deletes, binaries; table in PROJECT_STATUS.md)
+- [x] Test files removed again (Sid's OK, 13:18): 8 files deleted from the scratch vault, sync removed them from `dm-notes` (only `.gitattributes` left). iOS Rust library pre-built in the worktree
+- [x] 5. iPhone, by Sid (2026-12-12): first connect 13:34; phone → Mac, Mac → phone and a same-line conflict in airplane mode 16:47–16:54, each confirmed from the repository, the Mac's files and the phone's sync state
+- [x] Found on the phone: a note written and put away at once stayed on the phone (iOS freezes the hidden page mid-pass). Fixed, tests first: `src-tauri/src/background.rs` (background task + `callAsyncJavaScript`), `services/background.ts`, `syncStore.beforeSuspend()`. On the device at 17:38:59 → in the repository at 17:39:02 → on the Mac at 17:39:58
+- [x] Sid's go-ahead to push and open the PR once the last two items are done (17:43: "sure")
+- [x] Mac with its window hidden: measured first (behind another app: every timer on time; hidden: none of three), then fixed with a clock in Rust (`sync/heartbeat.rs` → `syncStore.heartbeat()`), tests first; hidden runs at 17:48 → 17:53 and 18:08 → 18:13 on schedule
+- [x] Final runs: `npm test` 614, `npm run build`, `cargo test --no-default-features` 84, iOS check clean
+- [x] The Mac account name taken out of the handoff's paths, in the files and in the then-unpushed commits (the repository is public)
+- [x] Pushed; PR #119 ("Closes #21", "Closes #115"); note on #79 (Android needs its own way to finish a sync after the app is hidden)
+- [ ] After the merge, Sid: the one-minute put-away check on the TestFlight build (`tasks/user.md`); Windows on #88
+
+## 2026-12-09 → 12-11: M2 mobile shell (#73) + reopen open notes (#84). DONE, pushed as a PR
+
+Plan (approved by Sid 2026-12-09): `~/.claude/plans/jolly-churning-bentley-of-af44620e-d5c3-4565-90c2-30b83263278c.md`.
+Branch `issue-73-mobile-shell`, one PR. Not pushed until Sid passes the handoff test.
+
+Sid's calls: download the iOS 27.2 simulator runtime; frontmatter hidden in the phone editor; photo buttons wait for M5 (#75).
+
+- [x] 0. Branch, baseline green (149 vitest), simulator runtime downloaded (iOS 27.2, 8.3 GB)
+- [x] 1. Pure services + tests: frontmatter, paths, noteNames, noteCards, session (commit 1bba611)
+- [x] 2. Store hardening + #84: save queue, rename/delete ordering, no silent overwrites (TS + Rust), linkIndex.removeFile, session restore (fa0ed34)
+- [x] 3. Modified times (Rust + mock) + `syncWithTree` + `refreshFromDisk` (fa0ed34)
+- [x] 4–7. Shell built: routing, note screen, keyboard toolbar, viewport tracking, home grid, drawer, sheets, settings, debug log, lifecycle; M1 stopgaps removed from App.svelte (a8ad289, d11ba1f)
+- [x] 4. Keyboard go/no-go on the simulator (iPhone 18 Pro Max, iOS 27.2): PASSED late on 2026-12-09. Keyboard opens from "Take a note…", toolbar flush on the keyboard, no page pan, ☐ button, Return continues a checklist, checkbox taps with keyboard open and closed. Fixed there: toolbar home-indicator padding, keyboard threshold. Autocorrect turned off by default: with it on, Return wrote two line breaks (#98)
+- [x] Verify: 327 vitest, build, 26 cargo (`--no-default-features`), iOS cargo check, 10 screenshots at 390×844 in `.verify/` (Midnight + Hot Dog Stand), desktop unchanged + tabs survive a reload + rename guard (browser)
+- [x] Docs: MOBILE ("As built"), README ("On the phone"), PLAN, PROJECT_STATUS, CHANGELOG (Unreleased), TECHNICAL_CONTEXT, RELEASING
+- [x] Issues: #73 amended + progress, #84, #75, #21, #74 notes; filed #91 (desktop undo bug, found in review), #92, #93, #94
+- [x] Handoff written: tasks/user.md
+- [x] Sid: iPhone test passed, 2026-12-11 (after `main` was merged into the branch, commit `70c18a8`)
+- [x] Pushed `issue-73-mobile-shell` and opened the PR (closes #73 and #84)
+- [ ] #91: Sid started a separate session for it (own worktree and branch); check its result before telling Sid it is done
+- [x] #98: Sid's phone handles Return correctly with autocorrect on (2026-12-11), so it is on by default; #98 stays open for hardware keyboards only
+
+**Simulator how-to for next time** is in RELEASING.md → Mac toolchain notes → Simulator (slow first boot on this 8 GB Mac, reading the app's debug log and saved notes from the Mac).
+
+## 2026-12-09 → 12-11: #91 undo after a tab switch overwrites the note. DONE, merged as PR #99
+
+Branch `issue-91-undo-across-tabs` (from `main`).
+
+- [x] Failing tests first: `EditorPane.svelte.test.ts` (new) and two in `Editor.svelte.test.ts`; six fail on `main`
+- [x] Fix: `{#key file}` around `<Editor>` in `EditorPane.svelte`; focus hand-off and toolbar reset on a remount
+- [x] Fix: external-sync dispatch in `Editor.svelte` is `addToHistory(false)`
+- [x] `npm test` (160 pass), `npm run build`
+- [x] By hand in browser mock mode (port 5425; 5420 belonged to the M2 session's server)
+- [x] Desktop dev app builds and starts from the worktree on port 5425 (command in `tasks/user.md`)
+- [x] Docs: CHANGELOG (Unreleased), README, TECHNICAL_CONTEXT, PROJECT_STATUS, lessons, `tasks/user.md`
+- [x] Filed: #95 (per-tab undo history, cursor, scroll), #96 (daily note uses the UTC date), #97 (Mac Ctrl+D deletes a character)
+- [x] Sid: handoff test (`tasks/user.md`) passed 2026-12-10
+- [x] Pushed, PR opened (closes #91)
+- [x] 2026-12-10: `main` moved (PR #105, #96). Merged it into the branch, kept both sides in CHANGELOG, PROJECT_STATUS, `tasks/user.md`, `tasks/todo.md`; 177 tests and the build pass
+- [x] 2026-12-11: `main` moved again (PR #107, #97). Merged it in; only `tasks/user.md` conflicted (both sections kept); 193 tests and the build pass
+- [x] 2026-12-11: `main` moved a third time (PR #108, #106). Merged it in; only `tasks/lessons.md` conflicted (all three lessons kept); 201 tests and the build pass
+- [x] Sid said yes to auto-merge (2026-12-11) → PR #99 merges when CI passes, which closes #91
+
+Still ahead, for whoever merges `issue-73-mobile-shell`: its code merges cleanly with this fix; expect conflicts in the docs both edit (CHANGELOG `## Unreleased`, PROJECT_STATUS, `tasks/user.md`, `tasks/todo.md`).
+
 ## 2026-12-10: #96 daily note uses the local date. DONE, merged as PR #105
 - [x] Failing test first: `src/lib/services/templates.test.ts` (17 tests, all fail on `main`)
 - [x] Fix: `formatLocalDate` in `templates.ts`, used by `getDailyNotePath` and `getTemplateVars`
@@ -47,3 +119,33 @@ Plan: ~/.claude/plans/vast-yawning-clover.md (three phases, two PRs).
 
 **Phase B:** `tauri ios init` (after signing identity exists), commit gen/apple, `tauri ios dev` on iPhone, device fixes → PR 2
 **Phase C:** Apple setup + secrets → ios.yml → TestFlight → #72 acceptance
+
+## 2026-12-10: #97 macOS Ctrl+D / Ctrl+K change the note. DONE, MERGED 2026-12-11 (PR #107)
+Branch `issue-97-mac-ctrl-d`, worktree `.claude/worktrees/nervous-khorana-5783cf`. The plan was the eight steps in the task that started this session.
+- [x] Branch from `main`
+- [x] Window shortcuts checked against CodeMirror's Mac-only bindings: Ctrl+D, Ctrl+K, Ctrl+Shift+F and Ctrl+Shift+E collide; Ctrl+S, Ctrl+comma, Ctrl+Shift+G and the zoom keys do not
+- [x] Failing test first (`Editor.mac-keys.test.ts`: 6 of 9 failed on `main`)
+- [x] Fix: `macAppShortcutGuard` in `src/lib/editor/setup.ts`
+- [x] Settings list and README say what works on each platform
+- [x] `npm test` (165), `npm run build`, browser check in mock mode
+- [x] CHANGELOG, PROJECT_STATUS, TECHNICAL_CONTEXT, handoff in `tasks/user.md`
+- [x] Follow-ups filed: #100, #101, #102, #103, #104
+- [x] Sid: handoff test passed in the real app (2026-12-10)
+- [x] Rebased onto PR #105 (182 tests, build green), pushed, PR open
+- [x] Merged as PR #107 on 2026-12-11 (Sid's OK); #97 closed
+
+## 2026-12-10: #106 palette keys (two rows per press, no scrolling). DONE, MERGED 2026-12-11 (PR #108)
+Branch `issue-106-palette-keys`, stacked on `issue-97-mac-ctrl-d` in the same worktree (Sid's test server was running from it, so no branch switch that changes files).
+- [x] Issue filed (#106)
+- [x] Failing test first (`CommandPalette.keys.test.ts`: 4 of 4 failed)
+- [x] Fix: one `handleKeydown` binding in `CommandPalette.svelte`
+- [x] `npm test` (169), `npm run build`, browser check with real key presses
+- [x] CHANGELOG, PROJECT_STATUS, handoff in `tasks/user.md`
+- [x] Sid: row-by-row confirmed; second report: the list does not scroll with the arrows
+- [x] Failing tests first, then `revealSelected()` + reset to the top on a new filter or list (8 tests in the file, 173 in all)
+- [x] Browser check: all 17 rows down and up, each highlighted row inside the list's box; filter after scrolling
+- [x] Lesson written (walk a list to its end)
+- [x] Sid: scroll check passed in the real app (2026-12-10)
+- [x] Unused `.claude/worktrees/issue-106-palette-keys` deleted with Sid's OK
+- [x] Rebased onto the pushed #97 branch (190 tests, build green), pushed, PR open
+- [x] Merged as PR #108 on 2026-12-11, after PR #107 (Sid's OK); #106 closed

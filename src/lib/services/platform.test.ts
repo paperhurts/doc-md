@@ -1,5 +1,13 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { detectPlatform, isMobile, isIOS, isAndroid, type PlatformHints } from "./platform";
+import {
+  detectPlatform,
+  isMobile,
+  isIOS,
+  isAndroid,
+  isApple,
+  isApplePlatform,
+  type PlatformHints,
+} from "./platform";
 
 const UA = {
   iPhone:
@@ -64,5 +72,49 @@ describe("isMobile / isIOS / isAndroid (live globals)", () => {
     window.history.replaceState(null, "", "/?mobile=1");
     expect(isMobile()).toBe(true);
     expect(isIOS()).toBe(true);
+  });
+});
+
+describe("isApplePlatform (which shortcut key to show: ⌘ or Ctrl)", () => {
+  it("is true for the navigator.platform values of Macs, iPhones and iPads", () => {
+    expect(isApplePlatform("MacIntel")).toBe(true);
+    expect(isApplePlatform("iPhone")).toBe(true);
+    expect(isApplePlatform("iPad")).toBe(true);
+  });
+
+  it("is false for Windows, Linux and an unknown platform", () => {
+    expect(isApplePlatform("Win32")).toBe(false);
+    expect(isApplePlatform("Linux x86_64")).toBe(false);
+    expect(isApplePlatform("")).toBe(false);
+  });
+
+  it("isApple() reads the live navigator (jsdom is not an Apple device)", () => {
+    expect(isApple()).toBe(false);
+  });
+});
+
+import { deviceNameFor } from "./platform";
+
+describe("deviceNameFor", () => {
+  const name = (userAgent: string, maxTouchPoints = 0, search = "") =>
+    deviceNameFor({ userAgent, maxTouchPoints, search });
+
+  it("names phones and tablets", () => {
+    expect(name("Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15")).toBe("iPhone");
+    expect(name("Mozilla/5.0 (iPad; CPU OS 27_0 like Mac OS X) AppleWebKit/605.1.15")).toBe("iPad");
+    // An iPad in desktop-content mode says Macintosh, with a touch screen
+    expect(name("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", 5)).toBe("iPad");
+    expect(name("Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36")).toBe("Android");
+  });
+
+  it("names computers", () => {
+    expect(name("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15")).toBe("Mac");
+    expect(name("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")).toBe("Windows");
+    expect(name("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36")).toBe("Linux");
+    expect(name("something else")).toBe("Computer");
+  });
+
+  it("the browser's phone preview on a Mac counts as a phone", () => {
+    expect(name("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", 0, "?mobile=1")).toBe("iPad");
   });
 });

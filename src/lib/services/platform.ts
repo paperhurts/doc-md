@@ -46,3 +46,59 @@ export function isAndroid(): boolean {
 export function isMobile(): boolean {
   return currentPlatform() !== "desktop";
 }
+
+/**
+ * A name for a device, for sync's commit messages ("Sync from iPhone") and
+ * conflict copies ("conflict from Mac"). The user can change it in Settings.
+ */
+export function deviceNameFor(hints: PlatformHints): string {
+  const platform = detectPlatform(hints);
+  if (platform === "android") return "Android";
+  if (platform === "ios") {
+    // An iPad says so, or pretends to be a Mac with a touch screen
+    return /iPad|Macintosh/.test(hints.userAgent) ? "iPad" : "iPhone";
+  }
+  if (/Windows/.test(hints.userAgent)) return "Windows";
+  if (/Macintosh|Mac OS X/.test(hints.userAgent)) return "Mac";
+  if (/Linux|X11/.test(hints.userAgent)) return "Linux";
+  return "Computer";
+}
+
+function currentHints(): PlatformHints {
+  return {
+    userAgent: typeof navigator === "undefined" ? "" : navigator.userAgent,
+    maxTouchPoints: typeof navigator === "undefined" ? 0 : (navigator.maxTouchPoints ?? 0),
+    search: typeof location === "undefined" ? "" : location.search,
+  };
+}
+
+export function defaultDeviceName(): string {
+  return deviceNameFor(currentHints());
+}
+
+/** True on Windows, where file names cannot hold `: ? * < > | "` or end in a dot. */
+export function isWindows(): boolean {
+  return !isMobile() && /Windows/.test(currentHints().userAgent);
+}
+
+/**
+ * True where `Note.md` and `note.md` are the same file: Windows and (by
+ * default) macOS. iOS, Android and Linux tell them apart.
+ */
+export function hasCaseInsensitiveFiles(): boolean {
+  return !isMobile() && /Windows|Macintosh|Mac OS X/.test(currentHints().userAgent);
+}
+
+/**
+ * True for the `navigator.platform` of an Apple device ("MacIntel", "iPhone",
+ * "iPad"). Those are the devices where ⌘ is the shortcut key, and where
+ * CodeMirror loads its Mac keymap.
+ */
+export function isApplePlatform(platform: string): boolean {
+  return /Mac|iPhone|iPad|iPod/.test(platform);
+}
+
+/** True on macOS, iOS and iPadOS. For shortcut labels: ⌘ here, Ctrl elsewhere. */
+export function isApple(): boolean {
+  return typeof navigator !== "undefined" && isApplePlatform(navigator.platform);
+}

@@ -1,0 +1,181 @@
+// @vitest-environment jsdom
+// Settings → Sync on the phone (#21), against the mock backend: the connect
+// form, the first-connect preview, the connected screen, and disconnect.
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { mount, unmount, flushSync, tick } from "svelte";
+import MobileSync from "./MobileSync.svelte";
+import { syncStore } from "../stores/sync.svelte";
+import { vaultStore } from "../stores/vault.svelte";
+import { settingsStore } from "../stores/settings.svelte";
+import { dialogStore } from "../stores/dialogs.svelte";
+import { resetMock } from "../services/mock";
+import { mockSync } from "../services/mockSync";
+
+const TOKEN = "github_pat_TESTONLY_not_a_real_token_1234567890";
+
+let screen: Record<string, unknown>;
+let target: HTMLElement;
+let closed = 0;
+let opened = 0;
+
+async function settle(rounds = 8) {
+  for (let i = 0; i < rounds; i++) {
+    await tick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flushSync();
+  }
+  await syncStore.idle();
+  flushSync();
+}
+
+const q = <T extends Element = HTMLElement>(selector: string) => target.querySelector<T>(selector);
+const text = () => (target.textContent ?? "").replace(/\s+/g, " ");
+const button = (label: string) =>
+  [...target.querySelectorAll("button")].find((b) => (b.textContent ?? "").trim().startsWith(label));
+const click = (el: Element | null | undefined) => {
+  if (!el) throw new Error("element not found");
+  el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+};
+function type(selector: string, value: string) {
+  const input = q<HTMLInputElement>(selector);
+  if (!input) throw new Error(`${selector} not found`);
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  flushSync();
+}
+async function submit() {
+  q("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await settle();
+}
+
+syncStore.start();
+
+beforeEach(async () => {
+  localStorage.clear();
+  resetMock();
+  settingsStore.reset();
+  syncStore.resetForTests();
+  vaultStore.vault = null;
+  vaultStore.tree = [];
+  vaultStore.openFiles = [];
+  vaultStore.activeFilePath = null;
+  await vaultStore.init();
+  await syncStore.idle();
+  window.history.replaceState(null, "", "/?mobile=1");
+
+  closed = 0;
+  opened = 0;
+  target = document.createElement("div");
+  document.body.appendChild(target);
+  screen = mount(MobileSync, {
+    target,
+    props: { onclose: () => closed++, onopennote: () => opened++ },
+  });
+  await settle();
+});
+
+afterEach(async () => {
+  await syncStore.idle();
+  await unmount(screen);
+  target.remove();
+  window.history.replaceState(null, "", "/");
+});
+
+describe("not connected", () => {
+  it("asks for a repository and a token, and cannot connect without both", () => {
+    expect(q("#sync-repo")).not.toBeNull();
+    expect(q<HTMLInputElement>("#sync-token")?.type).toBe("password");
+    expect(button("Connect")?.disabled).toBe(true);
+
+    type("#sync-repo", "sid/notes");
+    expect(button("Connect")?.disabled).toBe(true);
+    type("#sync-token", TOKEN);
+    expect(button("Connect")?.disabled).toBe(false);
+  });
+
+  it("explains a refused token", async () => {
+    type("#sync-repo", "sid/notes");
+    type("#sync-token", "rejected-token-0000");
+    await submit();
+    expect(q('[role="alert"]')?.textContent).toContain("GitHub did not accept that token.");
+    expect(q("#sync-repo")).not.toBeNull();
+  });
+
+  it("Back closes the screen", () => {
+    click(q('[aria-label="Back to settings"]'));
+    expect(closed).toBe(1);
+  });
+});
+
+describe("connecting", () => {
+  beforeEach(async () => {
+    type("#sync-repo", "sid/notes");
+    type("#sync-token", TOKEN);
+    await submit();
+  });
+
+  it("shows what will happen before anything is synced, and holds no token", () => {
+    const preview = q('[data-testid="sync-preview"]');
+    expect(preview).not.toBeNull();
+    expect(text()).toContain("Connect to sid/notes");
+    expect(text()).toContain("only in the repository: downloaded");
+    expect(text()).toContain("both versions are kept");
+    expect(text()).toContain("Nothing is deleted or overwritten.");
+    expect(button("Combine and sync")).toBeDefined();
+    // The token is nowhere in the page any more
+    expect(target.innerHTML).not.toContain(TOKEN);
+    expect([...target.querySelectorAll("input")].some((i) => i.value.includes("TESTONLY"))).toBe(false);
+    // Nothing was written to the repository
+    expect(mockSync.github.requests.every((r) => r.method === "GET")).toBe(true);
+  });
+
+  it("Cancel goes back to the form, disconnected", async () => {
+    click(button("Cancel"));
+    await settle();
+    expect(q("#sync-repo")).not.toBeNull();
+    expect(q<HTMLInputElement>("#sync-token")?.value).toBe("");
+    expect(syncStore.status.connected).toBe(false);
+  });
+
+  it("after the go-ahead shows status, Sync now and the conflict copy", async () => {
+    click(button("Combine and sync"));
+    await settle();
+
+    expect(q('[data-testid="sync-status"]')?.textContent).toBe("Synced just now");
+    expect(text()).toContain("sid/notes");
+    expect(button("Sync now")).toBeDefined();
+    expect(text()).toContain("Edited on two devices");
+    const copy = button("Groceries (conflict from");
+    expect(copy).toBeDefined();
+
+    click(copy);
+    await settle();
+    expect(opened).toBe(1);
+    expect(vaultStore.activeFile?.name).toMatch(/^Groceries \(conflict from .*\)\.md$/);
+  });
+
+  it("Disconnect asks first, then goes back to the form", async () => {
+    click(button("Combine and sync"));
+    await settle();
+
+    click(button("Disconnect"));
+    await settle();
+    expect(dialogStore.current?.kind).toBe("confirm");
+    expect(dialogStore.current?.title).toContain("Your notes stay here");
+    dialogStore.submit();
+    await settle();
+
+    expect(q("#sync-repo")).not.toBeNull();
+    expect(syncStore.status.connected).toBe(false);
+  });
+
+  it("the device name is used for the next sync", async () => {
+    click(button("Combine and sync"));
+    await settle();
+    const name = q<HTMLInputElement>('[aria-label="Name of this phone"]')!;
+    name.value = "Sid's iPhone";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(settingsStore.settings.syncDeviceName).toBe("Sid's iPhone");
+    expect(syncStore.deviceName()).toBe("Sid's iPhone");
+  });
+});

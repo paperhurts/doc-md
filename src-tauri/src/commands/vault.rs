@@ -11,7 +11,7 @@ use tokio::sync::Mutex;
 /// canonicalization, so any `.`/`..` in it is refused rather than resolved —
 /// on Windows a lexical `..` after a nonexistent component would otherwise
 /// escape the vault before the containment check.
-fn canonicalize_or_parent(path: &str) -> Result<PathBuf, String> {
+pub(crate) fn canonicalize_or_parent(path: &str) -> Result<PathBuf, String> {
     if let Ok(canon) = fs::canonicalize(path) {
         return Ok(canon);
     }

@@ -25,6 +25,12 @@ export interface LivePreviewOptions {
    * renders. Without this, a freshly opened note shows its H1 as raw "# ..."
    * because the cursor defaults to line 1. Default true. */
   focused?: boolean;
+  /** Keep bullets and checkboxes rendered on the cursor's line too. On a
+   * phone the line you are typing on is the checklist item you most want to
+   * tick, and it should not flip to raw `- [ ]` under your finger. Other
+   * marks on the line (bold, headings, links) are still revealed. Default
+   * false: desktop shows the raw markers so they can be edited. */
+  listWidgetsOnActiveLine?: boolean;
 }
 
 class BulletWidget extends WidgetType {
@@ -134,6 +140,8 @@ export function computeLivePreviewDecorations(
   const hidden = Decoration.replace({});
 
   const lineIsActive = (pos: number) => active.has(state.doc.lineAt(pos).number);
+  /** For list and task markers: never "active" when widgets are kept. */
+  const listLineIsActive = (pos: number) => !options.listWidgetsOnActiveLine && lineIsActive(pos);
 
   // Leading frontmatter ("---\nkey: value\n---") is data, not markdown — the
   // parser would render it as a setext heading plus horizontal rules. Style
@@ -234,7 +242,7 @@ export function computeLivePreviewDecorations(
           break;
         }
         case "TaskMarker": {
-          if (lineIsActive(node.from)) break;
+          if (listLineIsActive(node.from)) break;
           const text = state.doc.sliceString(node.from, node.to);
           const checked = /x/i.test(text);
           let end = node.to;
@@ -247,7 +255,7 @@ export function computeLivePreviewDecorations(
           break;
         }
         case "ListMark": {
-          if (lineIsActive(node.from)) break;
+          if (listLineIsActive(node.from)) break;
           const mark = state.doc.sliceString(node.from, node.to);
           // Bullets become •; ordered-list numbers stay visible
           if (mark === "-" || mark === "*" || mark === "+") {

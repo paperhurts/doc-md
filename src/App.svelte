@@ -10,26 +10,20 @@
   import SettingsPanel from "./lib/components/SettingsPanel.svelte";
   import DialogHost from "./lib/components/DialogHost.svelte";
   import ZoomIndicator from "./lib/components/ZoomIndicator.svelte";
+  import SyncNotice from "./lib/components/SyncNotice.svelte";
   import { vaultStore } from "./lib/stores/vault.svelte";
+  import { syncStore } from "./lib/stores/sync.svelte";
   import { themeStore } from "./lib/stores/theme.svelte";
   import { settingsStore } from "./lib/stores/settings.svelte";
   import { initCloseToTray } from "./lib/services/appWindow";
   import { initStickies } from "./lib/services/stickyWindows";
   import { initScreenshots } from "./lib/services/screenshot";
   import { applyUiZoom, clampZoom, zoomKeyAction, ZOOM_STEP } from "./lib/services/zoom";
-  import { isMobile } from "./lib/services/platform";
-
-  // iOS/Android (or ?mobile=1): no tray, stickies, screenshot capture or UI
-  // zoom — those are desktop windowing features (docs/MOBILE.md).
-  const mobile = isMobile();
 
   let searchOpen = $state(false);
   let graphOpen = $state(false);
   let paletteOpen = $state(false);
   let settingsOpen = $state(false);
-  // M1 stopgap until the mobile shell (#73): the file tree is a toggle on
-  // phones, because the fixed-width sidebars leave no room for the editor.
-  let filesOpen = $state(false);
   let initialized = false;
 
   $effect(() => {
@@ -38,12 +32,13 @@
       untrack(() => {
         themeStore.init();
         settingsStore.init();
+        // Before the vault opens, so sync hears about it. Only this (main)
+        // window syncs: sticky notes and the capture overlay never get here.
+        syncStore.start();
         vaultStore.init();
-        if (!mobile) {
-          initCloseToTray();
-          initStickies();
-          initScreenshots();
-        }
+        initCloseToTray();
+        initStickies();
+        initScreenshots();
       });
     }
   });
@@ -51,12 +46,7 @@
   // Zoom applies only in this (main-window) code path — the sticky and
   // capture windows must stay at 100% (the overlay's crop math depends on it).
   $effect(() => {
-    if (!mobile) applyUiZoom(settingsStore.settings.uiZoom);
-  });
-
-  // Close the mobile file tree once a note opens
-  $effect(() => {
-    if (mobile && vaultStore.activeFilePath) untrack(() => (filesOpen = false));
+    applyUiZoom(settingsStore.settings.uiZoom);
   });
 
   function zoomBy(delta: number) {
@@ -68,7 +58,6 @@
   // Manual listener: window wheel handlers are passive by default, and we must
   // preventDefault so the page doesn't scroll while zooming.
   $effect(() => {
-    if (mobile) return;
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey || e.altKey) return;
       if ((e.target as Element | null)?.closest?.("[data-zoom-exempt]")) return; // graph zooms itself
@@ -80,7 +69,7 @@
   });
 
   function handleKeydown(e: KeyboardEvent) {
-    const zoomAction = mobile ? null : zoomKeyAction(e);
+    const zoomAction = zoomKeyAction(e);
     if (zoomAction) {
       e.preventDefault();
       if (zoomAction === "in") zoomBy(ZOOM_STEP);
@@ -119,16 +108,6 @@
   >
     <span class="text-sm font-semibold" style="color: var(--accent);">doc-md</span>
     <div class="flex items-center gap-3">
-      {#if mobile}
-        <button
-          class="rounded px-2 py-0.5 text-xs hover:opacity-80"
-          style="color: var(--text-secondary); border: 1px solid var(--border);"
-          onclick={() => (filesOpen = !filesOpen)}
-          aria-pressed={filesOpen}
-        >
-          Files
-        </button>
-      {/if}
       <button
         class="rounded px-2 py-0.5 text-xs hover:opacity-80"
         style="color: var(--text-secondary); border: 1px solid var(--border);"
@@ -153,26 +132,34 @@
       >
         Search
       </button>
-      <!-- Mobile has one fixed vault; its name only crowds the phone header -->
-      {#if !mobile}
-        <span class="text-xs" style="color: var(--text-secondary);">
-          {vaultStore.vault?.name ?? "No vault open"}
-        </span>
+      {#if syncStore.status.repo && !syncStore.pending}
+        <button
+          class="rounded px-2 py-0.5 text-xs hover:opacity-80"
+          style="color: {syncStore.summary.tone === 'error'
+            ? 'var(--error, #ef4444)'
+            : syncStore.summary.tone === 'warn'
+              ? 'var(--warning, #d97706)'
+              : 'var(--text-secondary)'}; border: 1px solid var(--border);"
+          onclick={() => (settingsOpen = true)}
+          title={syncStore.summary.detail ?? `Sync with ${syncStore.status.repo}`}
+          data-testid="sync-chip"
+        >
+          {syncStore.summary.label}
+        </button>
       {/if}
+      <span class="text-xs" style="color: var(--text-secondary);">
+        {vaultStore.vault?.name ?? "No vault open"}
+      </span>
     </div>
   </header>
 
   <div class="flex flex-1 overflow-hidden">
-    {#if !mobile || filesOpen}
-      <FileExplorer />
-    {/if}
+    <FileExplorer />
     <div class="flex flex-1 flex-col overflow-hidden">
       <TabBar />
       <EditorPane />
     </div>
-    {#if !mobile}
-      <BacklinksPanel />
-    {/if}
+    <BacklinksPanel />
   </div>
 </main>
 
@@ -180,10 +167,24 @@
 <CommandPalette open={paletteOpen} onclose={() => (paletteOpen = false)} onsearch={() => { paletteOpen = false; searchOpen = true; }} ongraph={() => { paletteOpen = false; graphOpen = true; }} onsettings={() => { paletteOpen = false; settingsOpen = true; }} />
 <SettingsPanel open={settingsOpen} onclose={() => (settingsOpen = false)} />
 <DialogHost />
-{#if !mobile}
-  <ZoomIndicator />
-{/if}
+<ZoomIndicator />
+
+<!-- A sync kept two versions of a note: say so, wherever the user is -->
+<div class="sync-notice-dock">
+  <SyncNotice onshow={() => (settingsOpen = true)} />
+</div>
 
 {#if graphOpen}
   <GraphView onclose={() => (graphOpen = false)} />
 {/if}
+
+<style>
+  /* Bottom right, over the editor; it has no size when there is no notice */
+  .sync-notice-dock {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 40;
+    width: min(440px, calc(100vw - 32px));
+  }
+</style>

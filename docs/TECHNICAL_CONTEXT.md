@@ -46,9 +46,16 @@ The Python sidecar was eliminated in PR #18 because:
 One codebase; desktop-only features are gated on both sides.
 - **Rust**: `cfg(desktop)` covers the tray (`lib.rs`), the `notify` vault watcher (`watcher.rs`), screenshot capture (`screenshot.rs`) and transcription (`transcription/`, also behind the `transcription` feature). Their crates sit in the desktop-target dependency block of `Cargo.toml`. On iOS/Android the same commands exist as stubs (watcher: no-ops; capture/transcription: return an error), so `generate_handler!` stays unconditional. CI's `ios-check` job runs `cargo check --target aarch64-apple-ios` on every PR.
 - **Phone vault**: always the app's Documents folder itself, named "doc-md" (`VaultState::new`, `commands/vault.rs`), **recomputed every launch**, never read from `vault-config.json`. iOS moves the app container (new UUID in the absolute path) when the app updates, so a stored path would break. The path is canonicalized to match `list_files` output (`/var` → `/private/var`). `Info.ios.plist` makes the folder visible in Files → On My iPhone → doc-md.
-- **Frontend**: `src/lib/services/platform.ts` (`isIOS` / `isAndroid` / `isMobile`) detects the platform from the user agent, synchronously so the shell can be chosen before mount. `?mobile=1` forces the mobile path in a plain browser (mock mode). On mobile, `App.svelte` skips close-to-tray, stickies, screenshot and zoom init; `CommandPalette` hides commands marked `desktopOnly`; `SettingsPanel` hides the Display/Screenshot/Transcription sections; `FileExplorer` has no folder picker.
+- **Frontend**: `src/lib/services/platform.ts` (`isIOS` / `isAndroid` / `isMobile`) detects the platform from the user agent, synchronously so the shell can be chosen before mount. `?mobile=1` forces the mobile path in a plain browser (mock mode). `src/main.ts` then mounts **`MobileApp.svelte`** (the phone shell, screens in `src/lib/mobile/`) instead of `App.svelte`; both use the same stores and services. `App.svelte` has no mobile branches. The `isMobile()` checks that M1 added to `CommandPalette` (`desktopOnly` commands), `SettingsPanel` and `FileExplorer` are still there but the phone shell does not mount those components.
+- **Phone shell specifics** (design and rationale: `docs/MOBILE.md` → "As built"):
+  - **One note at a time** (`vaultStore.openOnly`). `MobileNote` is keyed on the open-file object, so each note gets a fresh editor and undo history, and a rename does not remount it.
+  - **Body-only editing.** `services/frontmatter.ts` splits the note once when it opens; the editor gets the body, and `composeNote(block, body)` puts them back on every change. Pin, archive and labels are frontmatter edits through `vaultStore.editNote`.
+  - **Drafts.** `vaultStore.createDraft` adds an open file with `draft: true` synchronously (iOS needs the editor focused inside the tap); `persist()` writes it on the first save that has text.
+  - **Keyboard.** `services/viewport.ts` mirrors `window.visualViewport` into `--vv-height` / `--kb-inset` and `html.kb-open`; `.m-shell` is sized to the visible area. `tauri.conf.json` sets `disableInputAccessoryView` (iOS only).
+  - **No watcher.** `visibilitychange` → hidden calls `syncStore.beforeSuspend()` (`vaultStore.flushAll()`, then a sync pass if connected); → visible calls `vaultStore.refreshFromDisk()`, which re-reads only notes whose `modified` time moved (`linkIndex.syncWithTree`).
+  - **Debug log.** `services/debugLog.ts`, installed from `main.ts` on mobile only; viewed in the phone's Settings.
+  - **Old Safari.** The iOS minimum is 15.0: no regex lookbehind (a syntax error before Safari 16.4 would stop the whole bundle), no `Array.prototype.at`, no `dvh` units in new code.
 - **Generated-file churn**: tauri-build rewrites `src-tauri/gen/schemas/acl-manifests.json` for whichever target built last. An iOS build drops the desktop-only `global-shortcut` plugin from it. Don't commit that variant: `git checkout -- src-tauri/gen/schemas/acl-manifests.json`, or run a desktop `cargo check` before committing.
-- **M1 layout stopgap** (until the mobile shell, #73): on mobile the backlinks panel is hidden and the file tree is a "Files" toggle that closes when a note opens.
 
 ### Data flow
 ```
@@ -63,7 +70,13 @@ User action → Svelte component → VaultStore → Tauri IPC (file I/O only) �
 - **tauri.ts** — Tauri IPC wrappers (file read/write/list/delete, vault commands)
 - **parser.ts** — Extract wikilinks, tags, frontmatter from markdown content
 - **indexer.ts** — `LinkIndex` class: backlinks, forward links, tags, graph data, content cache
-- **search.ts** — `SearchIndex` class: MiniSearch wrapper with snippet highlighting
+- **search.ts** — `SearchIndex` class: MiniSearch wrapper with snippet highlighting; `searchPaths` for filtering a list
+- **frontmatter.ts** — strict, lossless frontmatter split; set/remove keys; `pinned` / `archived` / `tags`
+- **noteCards.ts** — plain-text card previews for the phone's home grid, masonry column split
+- **noteNames.ts** — title → legal file name, timestamp names for untitled notes, collision-free names
+- **paths.ts**, **vaultTree.ts** — path helpers that keep the vault's separator; walks over the file tree
+- **session.ts** — open notes remembered in localStorage (vault-relative), restored at start-up
+- **syncBackend.ts**, **mockSync.ts** — the sync commands of the Rust backend, and the same surface in memory (a fake GitHub seeded as "the Mac") for the browser and for tests
 - **screenshot.ts** — Screenshot capture wrappers, save + routing (insert at cursor vs daily note)
 - **transcription.ts** — Transcription note type (template, `isTranscriptionContent`, `formatTranscriptLine`), engine command wrappers, and a full mock engine (canned script on an interval)
 
@@ -96,11 +109,53 @@ User action → Svelte component → VaultStore → Tauri IPC (file I/O only) �
 ### State management
 Single `VaultStore` class (`src/lib/stores/vault.svelte.ts`) using Svelte 5 runes (`$state`, `$derived`). Holds: vault config, file tree, open files, active file, backlinks, note names, error state.
 
+- **Writes go through one queue.** `scheduleSave` (debounced auto-save), `flush`, `flushAll`, rename and delete all run in order on `writeQueue`. Components never keep their own save timers for vault notes: a timer that captured a path would save to the wrong place after a rename, or bring back a deleted note.
+- **Nothing is overwritten by accident.** `createNote` and `renameToTitle` pick a free name (`uniqueFileName`, then a check on disk); Rust `rename_file` refuses an existing target. `saveFile` skips the write when the text has not changed.
+- **`tree` entries carry `modified`** (ms, from `list_files`). `vaultStore.notes` is every markdown file with that time, with our own writes overlaid so it is right before the next listing.
+- **`indexVersion`** is bumped whenever `linkIndex` changes. `linkIndex` is plain Maps, so anything that renders from it reads `indexVersion` to stay reactive.
+- **Open notes are restored at start-up** (`services/session.ts`, #84): `init()` and `openVault()` reopen what was open, after the tree loads and before the index builds.
+
+### Vault sync (#21)
+The design, the rules and the reasons are in `docs/MOBILE.md` → "Sync engine". Where things are:
+
+- **`src/lib/sync/`** (pure TypeScript, no Tauri or Svelte imports):
+  - `types.ts` — `SyncHost` (everything a pass needs from outside), `SyncState`, `PassResult`
+  - `plan.ts` — which paths take part, the base / local / remote table (`plan()`), conflict-copy names
+  - `merge3.ts` — line-level three-way merge (`node-diff3`) with a line-by-line pass for neighbouring edits
+  - `engine.ts` — `syncPass()` (never throws; returns a status) and `previewSync()` (first-connect preview, writes nothing)
+  - `github.ts` — the REST calls, error classification, `NetworkError`, the commit message that carries edit times
+  - `gitBlob.ts` — SHA-1 and git blob SHAs in TypeScript, base64, strict UTF-8
+  - `describe.ts` — every word of the status row, the preview and the conflict notice
+  - `fakeGitHub.ts` — an in-memory repository answering the same calls (real blob SHAs, ETag/304, 409 when empty, 422 on a non-fast-forward); `testHost.ts` — an in-memory vault for tests
+- **`src-tauri/src/sync/`**: `mod.rs` (commands, connect, per-vault connection and state files), `credentials.rs` (keychain per platform behind `TokenStore`), `github.rs` (`check_api_call`, `Session`, `send`), `files.rs` (`scan`, `git_blob_sha`, `resolve` / `inside`, `matches_expected`, `write_atomic`)
+- **`src/lib/stores/sync.svelte.ts`**: the app's `SyncHost` (`createHost`), triggers, the connect flow (`connect` → `pending` → `confirmConnect`), status (`summary`), the conflict notice and list. Started by each shell with `syncStore.start()`; sticky and capture windows never start it.
+- **`src-tauri/src/sync/heartbeat.rs`** (desktop): one `sync-heartbeat` event a minute to the main window; `syncStore.heartbeat()` starts whatever pass has come due (an edit older than 20 s, or 5 minutes since the last pass). It exists because a hidden window's page timers stop; the measurement is in `docs/MOBILE.md` → "A clock that does not live in the page". The page's own one-minute timer calls the same method.
+- **`src-tauri/src/background.rs` + `src/lib/services/background.ts`** (iOS): when the app is put away, the native side takes a background task and calls the page's hook `window.__docmdEnterBackground` with `callAsyncJavaScript`, which keeps the page running until the hook's promise settles; the sync store registers `beforeSuspend()` (save, then a pass) as that hook. The hook's name lives in both files; a Rust test reads the TypeScript file to keep them in step. Why it is built this way: `docs/MOBILE.md` → "Finishing after the app is put away".
+- **Sticky notes** save through `services/stickySync.ts` (`reconcileStickySave`), so a sticky never writes old text over a pulled change.
+- **`vaultStore`** gained `applySynced` (a guarded change from a pass), `refreshAfterSync`, `onLocalChange` and `onVaultReady`.
+- **Testing sync without GitHub:** engine scenarios go in `src/lib/sync/engine.test.ts` with two `MemoryVault`s on one `FakeGitHub` (two devices, one repository); `github.intercept` plays outages, rate limits and "another device pushed just now". App-level behaviour (typing during a pass, triggers, the connect flow) goes in `src/lib/stores/sync.test.ts` against `mockSync`. In a browser, `window.__mockGitHub.commitFiles({ "Ideas.md": "…" }, "Sync from Mac")` plays the other device.
+- **One live check** exists for the real transport: `cargo test --no-default-features live_ -- --ignored` asks api.github.com with a made-up token and expects the refusal.
+
 ### Security
 - All file commands validate paths are within the vault boundary (path traversal protection)
-- CSP enabled in `tauri.conf.json`
+- CSP enabled in `tauri.conf.json`; `connect-src ipc:` means the webview itself cannot reach the network
 - HTML escaped before rendering in markdown preview and search snippets (XSS protection)
 - Shell plugin removed (no process spawning capability)
+- **The sync token** (review record for #21; details in `docs/MOBILE.md` → "Token and transport"):
+  - It is stored in the OS keychain by `sync_connect` and read only inside Rust. No command returns it; it is in no file, log, error string or `localStorage` (tests in `src-tauri/src/sync/mod.rs` and `src/lib/stores/sync.test.ts` check this). It passes through the webview once, in a password field that is emptied before the request is made.
+  - It is sent only to `https://api.github.com` (no redirects), only for the connected repository. Repository and branch are part of the same keychain entry as the token: JavaScript can read them but not change them, and no file holds them (the webview can write files in any folder it makes the vault, #117).
+  - Connecting needs a person: after its checks, `sync_connect` asks through an operating-system dialog. A script cannot connect the vault to a repository of its own.
+  - `github_api` accepts only the calls a sync pass makes, checks what a write contains (regular files at vault paths: no dot-paths such as `.github/`, no links, no submodules, no force), and requires writes to follow from the current branch head as GitHub reported it in this run (`github::Session`). A script running in the webview therefore gains nothing from the token that the vault's own file commands do not already give it.
+  - `sync_connect` refuses a public repository and a token that cannot write.
+  - Sync commands answer only the `main` window (a guard against accidents, not a wall: windows share one capability set, #116), and only for the vault the pass started on (`bound_vault`).
+  - Paths from the repository are untrusted: the core drops unsafe ones (`pathProblem`), Rust resolves and contains every path again and refuses one that goes through a link or is spelled differently on disk (`files::inside`), and sync never writes a dot-file.
+
+### Editor, tabs and undo (#91)
+- **One editor per open file.** `EditorPane` wraps `<Editor>` in `{#key file}`, keyed on the open-file object from `vaultStore.activeFile`. Switching tabs destroys the CodeMirror view and creates a new one, so a tab's undo history only holds edits made since that tab was last shown. A rename changes the same object in place, so it does not remount the editor.
+- **Don't reuse one CodeMirror view for several files.** Pushing another file's text through the `content` prop is an ordinary document change: it lands in the undo history, and Undo then puts the previous file's text into the current file, which auto-save writes to disk. That was #91.
+- **External content is not undoable.** A watcher refresh or a transcript append reaches the view through the sync effect in `Editor.svelte`, dispatched with `Transaction.addToHistory.of(false)`. CodeMirror rebases the user's own earlier edits over it, so those stay undoable.
+- **What a remount would otherwise drop**, `EditorPane` carries over in an `$effect.pre`: keyboard focus goes to the new editor if the old one had it (Ctrl+D, Ctrl+click on a wikilink), and the floating toolbar's selection is cleared. The format / insert / scroll handlers (`onformatready`, `editorBridge`) are re-registered by every new editor.
+- Not kept across a tab switch: cursor position, scroll position and undo history. Keeping them means storing an `EditorState` per open file (see the follow-up issue linked from #91).
 
 ## File conventions
 - Rust commands in `src-tauri/src/commands/` with `#[tauri::command]`
@@ -108,3 +163,9 @@ Single `VaultStore` class (`src/lib/stores/vault.svelte.ts`) using Svelte 5 rune
 - Types in `src/lib/types/index.ts`
 - State management in `src/lib/stores/`
 - CodeMirror extensions in `src/lib/editor/`
+
+## Keyboard shortcuts
+- **App shortcuts** (palette, daily note, search, graph, settings, zoom, view mode) are `window` keydown listeners in `src/App.svelte` and `src/lib/components/EditorPane.svelte`. They accept Ctrl or Cmd. **Formatting shortcuts** are a CodeMirror keymap (`createFormattingKeymap()` in `src/lib/editor/toolbar.ts`) bound with `Mod`, so they are Ctrl on Windows/Linux and Cmd only on macOS.
+- **The editor sees a key before `window` does**, and it runs its own binding for that key first. On macOS CodeMirror's `defaultKeymap` adds the Emacs-style Ctrl keys (`emacsStyleKeymap` in `@codemirror/commands`: Ctrl-d delete, Ctrl-k delete to end of line, and so on). `macAppShortcutGuard` in `src/lib/editor/setup.ts` claims the ones that are also app shortcuts so they do nothing in the editor (#97). **When adding a `window` shortcut that takes Ctrl, check it against `emacsStyleKeymap`, Shift variants included, and add it to the guard if it is there.** The same double handling with `Mod` keys on every platform is #101.
+- **Shortcut labels:** `isApple()` in `src/lib/services/platform.ts` picks ⌘ or Ctrl; `shortcutList()` in `src/lib/stores/settings.svelte.ts` builds the Settings list.
+- **Testing Mac key handling under jsdom:** CodeMirror decides "mac" once, from `navigator.platform`, when its module loads. `src/lib/components/Editor.mac-keys.test.ts` sets the platform in `vi.hoisted` (which runs before the file's imports) and starts with a control test that proves the Mac keymap is active.

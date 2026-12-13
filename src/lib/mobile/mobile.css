@@ -1,0 +1,145 @@
+/*
+ * Shared styles for the phone shell (MobileApp.svelte and src/lib/mobile/).
+ * Everything is scoped under .m-shell or html.mobile, so the desktop UI never
+ * sees it. Colours and fonts come from the theme variables in app.css.
+ */
+
+/* The page itself must never scroll or bounce: each screen scrolls inside. */
+html.mobile,
+html.mobile body {
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+}
+
+html.mobile {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/*
+ * The shell fills the VISIBLE viewport (services/viewport.ts), so its bottom
+ * edge is the top of the on-screen keyboard when one is up.
+ */
+.m-shell {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--vv-height, 100%);
+  overflow: hidden;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 15px;
+}
+
+/* A full-size layer inside the shell: home, a note, settings. */
+.m-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/*
+ * iOS draws the clock and battery over the page (viewport-fit=cover) in a
+ * colour chosen by the SYSTEM's light/dark mode, not by our theme. When the
+ * two disagree (a dark theme on a light-mode phone), this strip gives the
+ * status bar a background its text can be read on.
+ */
+.m-statusbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: env(safe-area-inset-top);
+  z-index: 60;
+  pointer-events: none;
+}
+.m-statusbar.m-statusbar-contrast {
+  /* Canvas follows the system's light/dark mode only if we opt in to both */
+  color-scheme: light dark;
+  background: Canvas;
+}
+
+/* Top bar. A <header> on purpose: themes restyle bare header elements. */
+.m-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  min-height: 52px;
+  padding: env(safe-area-inset-top) calc(6px + env(safe-area-inset-right)) 0
+    calc(6px + env(safe-area-inset-left));
+  box-sizing: content-box;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border);
+}
+
+/* 44px square: the smallest comfortable touch target. */
+.m-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+}
+.m-icon-btn:active {
+  background: var(--accent-subtle);
+}
+.m-icon-btn:disabled {
+  opacity: 0.35;
+}
+.m-icon-btn.m-on {
+  color: var(--accent);
+}
+
+/* Rows in a bottom sheet or the drawer. */
+.sheet-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 20px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  text-align: left;
+}
+button.sheet-row:active {
+  background: var(--accent-subtle);
+}
+.sheet-row-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheet-row-danger {
+  color: var(--error, #ef4444);
+}
+
+/* The shared dialog (DialogHost) is sized for a mouse: give it thumbs. */
+html.mobile [role="dialog"][aria-modal="true"] > .flex > button {
+  min-height: 40px;
+  padding: 0 18px;
+  font-size: 15px;
+}
+html.mobile [role="dialog"].max-w-sm {
+  margin: 0 16px;
+}
+html.mobile [role="dialog"][aria-modal="true"] > p {
+  font-size: 16px;
+}
+html.mobile [role="dialog"][aria-modal="true"] > input {
+  font-size: 16px;
+}

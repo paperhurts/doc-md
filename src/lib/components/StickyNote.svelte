@@ -8,6 +8,10 @@
   import { removeSticky } from "../services/stickyWindows";
   import { themeStore } from "../stores/theme.svelte";
   import { settingsStore } from "../stores/settings.svelte";
+  import { listenEvent } from "../services/events";
+  import { basename, dirname, joinPath, pathKey } from "../services/paths";
+  import { reconcileStickySave } from "../services/stickySync";
+  import { conflictCopyPath } from "../sync/plan";
 
   let { path }: { path: string } = $props();
 
@@ -17,6 +21,8 @@
   let vaultPath = $state("");
   let saveTimeout: ReturnType<typeof setTimeout> | undefined;
   let initialized = false;
+  /** The text this sticky last read from, or wrote to, the file. */
+  let lastSeen = "";
 
   const label = labelForPath(path);
 
@@ -29,12 +35,14 @@
       stickyStore.init();
       void load();
       void trackGeometry();
+      void followFile();
     });
   });
 
   async function load() {
     try {
       content = await readFile(path);
+      lastSeen = content;
     } catch (e) {
       error = `Could not open note: ${e}`;
     }
@@ -45,12 +53,51 @@
     }
   }
 
+  /**
+   * The file changes under an open sticky whenever the main window saves the
+   * same note or sync pulls a newer version (#115). Show the new text, unless
+   * something typed here is still waiting to be saved: that goes through
+   * `save`, which brings the two together.
+   */
+  async function followFile() {
+    await listenEvent<{ kind: string; paths: string[] }>("fs-change", (payload) => {
+      if (payload.paths.some((changed) => pathKey(changed) === pathKey(path))) void refresh();
+    });
+  }
+
+  async function refresh() {
+    if (saveTimeout !== undefined) return;
+    const disk = await readFile(path).catch(() => null);
+    if (disk === null || disk === lastSeen || saveTimeout !== undefined) return;
+    content = disk;
+    lastSeen = disk;
+  }
+
   function handleChange(newContent: string) {
     content = newContent;
     clearTimeout(saveTimeout);
     saveTimeout = setTimeout(() => {
-      writeFile(path, newContent).catch((e) => console.error("[sticky] save failed:", e));
+      saveTimeout = undefined;
+      save(newContent).catch((e) => console.error("[sticky] save failed:", e));
     }, settingsStore.settings.autoSaveDelay);
+  }
+
+  /**
+   * Write what was typed, without putting old text back over a change that
+   * arrived meanwhile: other lines are merged in, and if the same lines were
+   * changed, the other version is kept beside the note as a copy.
+   */
+  async function save(typed: string) {
+    const disk = await readFile(path).catch(() => null);
+    const result = reconcileStickySave(lastSeen, typed, disk);
+    if (result.kind === "both") {
+      const copy = conflictCopyPath(basename(path), "another window", new Date(), []);
+      await writeFile(joinPath(dirname(path), copy), result.other);
+    }
+    await writeFile(path, result.text);
+    lastSeen = result.text;
+    // Show the merged text, unless more was typed while this was being written
+    if (result.kind === "merged" && content === typed) content = result.text;
   }
 
   async function trackGeometry() {

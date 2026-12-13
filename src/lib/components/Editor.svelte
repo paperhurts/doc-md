@@ -1,16 +1,19 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { EditorView } from "@codemirror/view";
-  import { EditorState, Compartment } from "@codemirror/state";
+  import { EditorState, Compartment, type Extension } from "@codemirror/state";
   import { createEditorExtensions } from "../editor/setup";
   import { livePreviewExtensions } from "../editor/livepreview";
-  import { applyFormat, type SelectionInfo, type FormatAction } from "../editor/toolbar";
+  import { runEditorCommand, type SelectionInfo, type EditorCommand } from "../editor/toolbar";
   import { minimalChange, isPureAppend } from "../editor/diff";
   import { transcriptFollow } from "../stores/transcriptFollow.svelte";
+  import { Transaction } from "@codemirror/state";
 
   let {
     content = "",
     livePreview = false,
+    listWidgetsOnActiveLine = false,
+    extraExtensions = [],
     resolveImage,
     onchange,
     onsave,
@@ -19,23 +22,32 @@
     onformatready,
     oninsertready,
     onscrollready,
+    onfocusready,
     onpasteimage,
   }: {
     content: string;
     livePreview?: boolean;
+    /** Live preview keeps bullets/checkboxes rendered on the cursor's line (phone). */
+    listWidgetsOnActiveLine?: boolean;
+    /** Extra CodeMirror extensions. Read once, when the editor is created. */
+    extraExtensions?: Extension[];
     /** Resolve a markdown image src for live-preview rendering (null = leave raw). */
     resolveImage?: (src: string) => string | null;
     onchange?: (content: string) => void;
     onsave?: () => void;
     onnavigate?: (noteName: string) => void;
     onselectionchange?: (info: SelectionInfo) => void;
-    onformatready?: (handler: (action: FormatAction) => void) => void;
+    onformatready?: (handler: (command: EditorCommand) => void) => void;
     /** Insert text at the cursor; returns false when no live view exists. */
     oninsertready?: (handler: (text: string) => boolean) => void;
     /** Scroll to the end of the document; returns false when no live view exists. */
     onscrollready?: (handler: () => boolean) => void;
+    /** Focus the editor, optionally with the cursor at the end of the note. */
+    onfocusready?: (handler: (atEnd?: boolean) => void) => void;
     onpasteimage?: (blob: File) => Promise<string | null>;
   } = $props();
+
+  const livePreviewConfig = () => livePreviewExtensions({ resolveImage, listWidgetsOnActiveLine });
 
   const modeCompartment = new Compartment();
 
@@ -81,7 +93,8 @@
     return untrack(() => {
       const extensions = [
         ...createEditorExtensions(handleUpdate, onnavigate, onselectionchange, onpasteimage),
-        modeCompartment.of(livePreview ? livePreviewExtensions({ resolveImage }) : []),
+        modeCompartment.of(livePreview ? livePreviewConfig() : []),
+        ...extraExtensions,
       ];
 
       const state = EditorState.create({
@@ -95,8 +108,16 @@
       });
 
       // Expose format handler so parent can dispatch commands without accessing view
-      onformatready?.((action: FormatAction) => {
-        if (view) applyFormat(view, action);
+      onformatready?.((command: EditorCommand) => {
+        if (view) runEditorCommand(view, command);
+      });
+
+      // Expose focus. The phone calls this inside the tap that opened the
+      // note: iOS only raises the keyboard for a focus made within a gesture.
+      onfocusready?.((atEnd = false) => {
+        if (!view) return;
+        if (atEnd) view.dispatch({ selection: { anchor: view.state.doc.length } });
+        view.focus();
       });
 
       // Expose insert-at-cursor for external content (e.g. screenshots)
@@ -146,13 +167,14 @@
     const enabled = livePreview;
     if (view) {
       view.dispatch({
-        effects: modeCompartment.reconfigure(enabled ? livePreviewExtensions({ resolveImage }) : []),
+        effects: modeCompartment.reconfigure(enabled ? untrack(livePreviewConfig) : []),
       });
     }
   });
 
-  // Update editor content when the prop changes externally (switching files,
-  // transcript appends, FS-watcher refreshes). Dispatch only the changed span
+  // Update editor content when the prop changes externally (transcript
+  // appends, FS-watcher refreshes; a different FILE gets a different editor,
+  // see EditorPane's {#key file}). Dispatch only the changed span
   // so CM maps the cursor through it and the scroll position survives —
   // full-document replacement yanked the user to the top of the file.
   $effect(() => {
@@ -168,7 +190,12 @@
           untrack(() => transcriptFollow.shouldFollow) && isPureAppend(change, oldDoc.length);
         syncingExternal = true;
         try {
-          view.dispatch({ changes: change });
+          // Not an edit the user made, so it stays out of the undo history:
+          // Undo must never bring back text the note no longer has (the
+          // parent would store it and auto-save it over the file, #91). The
+          // user's own earlier edits stay undoable; CodeMirror rebases them
+          // over this change.
+          view.dispatch({ changes: change, annotations: Transaction.addToHistory.of(false) });
         } finally {
           syncingExternal = false;
         }

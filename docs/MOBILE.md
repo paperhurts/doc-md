@@ -1,7 +1,7 @@
 # Mobile App Design (Phase 13)
 
 Goal: a doc-md app on Sid's iPhone good enough to **retire Google Keep**. Android follows.
-Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPhone from TestFlight. Next: M2 shell (#73) and M3 sync (#21).
+Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPhone from TestFlight. M2, the Keep-style shell (#73), is done (2026-12-11): it passed in the simulator and on Sid's iPhone (see "As built" below). M3 sync (#21) is built (2026-12-12) and waiting for its test against the real notes repository and on the iPhone (see "Sync engine").
 
 ## Decisions
 
@@ -36,8 +36,8 @@ Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPh
                    └──────────► private notes repo ◄──────────┘
 ```
 
-- **One frontend, two shells.** `src/main.ts` already routes by query param (sticky, capture). It gains a branch: iOS/Android (or `?mobile=1` in a plain browser) mounts `MobileApp.svelte`. All stores and services stay shared. Desktop-only init (`initCloseToTray`, `initStickies`, `initScreenshots`, zoom) is skipped on mobile.
-- **Rust gating.** Tray, global shortcut, screenshot, transcription, and the `notify` watcher are `cfg(desktop)`. On mobile nothing else writes to the app sandbox except sync, so the file tree refreshes on app foreground and after each sync instead of from a watcher. (M1 makes the watcher commands no-ops; the foreground/after-sync refresh arrives with M2/M3, see #73.)
+- **One frontend, two shells.** `src/main.ts` routes by query param (sticky, capture) and by platform: iOS/Android (or `?mobile=1` in a plain browser) mounts `MobileApp.svelte`, everything else `App.svelte`. All stores and services are shared. Desktop-only init (`initCloseToTray`, `initStickies`, `initScreenshots`, zoom) lives in `App.svelte`, so the phone never runs it.
+- **Rust gating.** Tray, global shortcut, screenshot, transcription, and the `notify` watcher are `cfg(desktop)`. On mobile the watcher commands are no-ops, so the phone catches up with the disk when the app returns to the foreground (`vaultStore.refreshFromDisk()`, wired to `visibilitychange` in `MobileApp.svelte`), and after each sync pass (`vaultStore.refreshAfterSync`). The Files app can change notes while doc-md is in the background, so this is not only for sync.
 - **Vault on the phone** is the app's Documents folder itself, with no folder picker. (It was `Documents/doc-md` until 2026-12-09, which Files showed as doc-md › doc-md; Sid chose to flatten it.) With `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace` set, the notes show up in the Files app (On My iPhone › doc-md) as plain markdown files.
 - **Bundle identifier.** iOS uses `com.paperhurts.docmd` via `src-tauri/tauri.ios.conf.json`, which Tauri merges over `tauri.conf.json` as a JSON Merge Patch. Desktop keeps `com.docmd.app`, because changing it would move the desktop app's config and localStorage (vault path, themes, stickies). Apple App IDs are also permanent and global, and `com.docmd.*` isn't a namespace we own. **Decide this before the first TestFlight upload; it can't change afterwards.**
 - **iOS config surfaces** (Tauri 2): `bundle > iOS` (`developmentTeam`, `minimumSystemVersion` default 15.0, `bundleVersion`). `src-tauri/Info.ios.plist` is merged into the generated Info.plist automatically. Entitlements (App Group) have no config key, so they are edited in `gen/apple/doc-md_iOS/doc-md_iOS.entitlements`. That's the main reason `gen/apple` is committed.
@@ -46,35 +46,174 @@ Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPh
 
 Files stay the only source of truth (docs/COLLABORATION.md). Sync is just moving files, and it must never lose an edit.
 
-**Split:** the *logic* is pure TypeScript (unit-testable with a fake GitHub). The *transport and credential* live in Rust. The token is stored in the OS keychain (Keychain on iOS/macOS, Credential Manager on Windows, via the `keyring` crate). One Rust command, `github_api(method, path, body)`, adds the auth header and only allows paths under `/repos/{configured owner}/{configured repo}/`. **The token never enters JavaScript**, so a malicious note that somehow ran script in the preview still couldn't read it.
+**Status (2026-12-12):** built on `issue-21-github-sync`. Proven against a fake GitHub (unit tests), in browser mock mode on phone and desktop sizes, and against the real `paperhurts/dm-notes` from the Mac desktop app (first connect to the empty repository, edits both ways, merge, conflict copy, deletes, binaries, exact bytes: table in PROJECT_STATUS.md). The iPhone test is the step still open.
 
-**Auth (v1):** a fine-grained personal access token with access to *only* the notes repo and permission *Contents: read & write*. Sid pastes it in once per device. GitHub's OAuth device flow could replace this later.
+### The three layers
 
-**State:** `<app data>/sync-state.json`, stored per vault and outside the vault so it never syncs itself. It records `{repo, branch, lastCommitSha, base: {path → blobSha}}`.
+| Layer | Where | What it does |
+|---|---|---|
+| Sync core | `src/lib/sync/` (pure TypeScript: no Tauri, no Svelte) | Decides everything: which files take part, pull / push / merge / keep both, retries, what to remember |
+| Host | `src-tauri/src/sync/` (Rust) | The token (OS keychain), HTTPS to GitHub, file bytes (scan, hash, upload, download, guarded atomic writes) |
+| Glue | `src/lib/stores/sync.svelte.ts`, `vaultStore.applySynced` | When a pass runs, the status the UI shows, and the hand-off that stops a pull from racing a save |
 
-**Algorithm (one sync pass):**
-1. `GET /git/ref/heads/main` with ETag (a 304 is free against the rate limit). If the head is unchanged and no local file changed, stop.
-2. `GET /git/trees/{sha}?recursive=1` gives `remote: {path → blobSha}`.
-3. Scan the vault and compute each file's **git blob SHA** locally (SHA-1 of `"blob <len>\0" + bytes`, via WebCrypto), cached by mtime+size. This lets local and remote be compared **without downloading anything**.
-4. For every path in base ∪ local ∪ remote:
+The core talks to the outside only through the `SyncHost` interface (`src/lib/sync/types.ts`). In the app that is Rust plus the vault store; in tests and in browser mock mode it is an in-memory vault and `FakeGitHub` (`src/lib/sync/fakeGitHub.ts`), a repository in memory with real git blob SHAs.
 
-| local vs base | remote vs base | action |
+### One sync pass (`src/lib/sync/engine.ts`)
+
+1. Save everything typed (`vaultStore.flushAll()`).
+2. Read the branch: `GET git/ref/heads/<branch>` with the last ETag. An unchanged head answers 304, which does not count against GitHub's rate limit. A head that moved is checked once (`GET compare/<last synced>...<head>`): does it build on the commit this device last synced with? See "A repository that is not what it was" under the rules.
+3. Scan the vault (Rust `sync_scan`: path, size, modified time; symlinks left out) and work out each file's **git blob SHA** (SHA-1 of `"blob <len>\0" + bytes`, Rust `sync_hash`). A file whose size and time have not changed since the last scan keeps its cached SHA, unless it was saved within 2.5 s of that scan (see "Rules").
+4. If the head did not move, the vault equals the last-synced state and nothing was left over: done. An idle pass is that one free request.
+5. List the repository: `GET git/trees/<head>?recursive=1` gives `path → blob SHA` with no downloads.
+6. For every path, compare three things: what both sides had at the last sync (the **base**), the vault now, the repository now (`plan()` in `plan.ts`):
+
+| vault vs base | repository vs base | action |
 |---|---|---|
 | same | same | nothing |
-| changed/new/deleted | same | push |
-| same | changed/new/deleted | pull (write or delete locally) |
-| both changed to the same SHA | — | nothing |
-| both changed differently | — | **conflict** |
+| changed / new / deleted | same | push |
+| same | changed / new / deleted | pull (write or delete here) |
+| both changed to the same content | | nothing; the base catches up |
+| both changed differently, a note | | line-level three-way merge; if it merges, write and push the result; if not, keep both |
+| both changed differently, any other file, or no base | | keep both |
+| deleted on one side, changed on the other | | the edit wins: the file comes back |
 
-5. **Conflicts never lose data.** For `.md` files, try a line-level 3-way merge (diff3). If it merges cleanly, keep the merged result. Otherwise keep the local file in place and write the remote version beside it as `name (conflict iPhone 2026-09-27 1432).md`. An edit beats a delete, so the edited file comes back. For binaries, keep both.
-6. Pull: write/delete locally. **Open editor buffers are flushed first**, so a pull never overwrites unsaved typing.
-7. Push: create blobs, create a tree on top of the remote tree (`base_tree`), create a commit whose parent is the remote head (message `Sync from iPhone`), then fast-forward the ref. If someone else pushed in between (422), restart from step 1, with a bounded number of retries.
-8. Save the resulting tree as the new `base`.
+7. Apply what comes from the repository (pulls, merges, conflict copies) through `vaultStore.applySynced`, then refresh the tree, index and open notes.
+8. Push everything else as **one commit**: notes travel as text inside `POST git/trees` (`content`), other files are uploaded as blobs by Rust; the tree is built on the head's tree (`base_tree`), so whatever else the repository holds stays untouched. The new tree is listed once to check GitHub stored every note byte for byte (a note that was altered is re-sent as a blob). Then `POST git/commits` on the head and `PATCH git/refs/heads/<branch>` without force.
+9. If another device pushed in between (422), start over, three attempts at most; then leave it for the next trigger.
+10. Remember: the base (every path where both sides now agree), the head commit and its ETag, and the hash cache. Rust writes it atomically to `<app data>/sync/<vault id>.state.json`.
 
-**When it runs:** on app foreground, about 20 s after the last save (debounced), on pull-to-refresh or **Sync now**, and on desktop also on window focus and every few minutes.
-**Ignored:** dot-files and dot-dirs (`.git`, `.doc-md`, `.obsidian`), `node_modules`, `target` (same rules as the file tree), and files over 50 MB.
-**First connect:** an empty repo gets the vault pushed. An empty vault pulls everything. If both have content, the union is merged and conflicts become conflict copies, so nothing is overwritten.
-**Notes repo:** `paperhurts/dm-notes` (private), not the doc-md code repo, which is public. Don't also commit to the synced folder by hand with local git. Cloning the repo elsewhere to browse history is fine.
+A first push of 1,000 notes is a handful of requests, not 1,000: GitHub's secondary limits allow about 900 points a minute and a write costs 5.
+
+### Rules that keep edits safe
+
+- **A local file is only replaced or deleted while it is still the version the pass saw.** Every change names the blob SHA expected at that path; Rust re-hashes the file right before the atomic write (`files::matches_expected`) and answers "skipped" otherwise.
+- **A note with unsaved text is never touched.** `applySynced` runs on the vault store's write queue, so no save can land in the middle; it skips a note that is dirty or has a save pending.
+- **An open note gets the pulled text before the file is written.** Anything typed from that moment sits on top of the pulled text and is saved after it. (The other order loses the pulled change: the editor would save its older text over it.)
+- **The base only records agreement.** A path enters the base when both sides hold the same bytes, never because a step was "supposed to" have worked. Anything else is looked at again on the next pass, so a pass may stop anywhere (no network, a rate limit, iOS killing the app) and the next one reads the state correctly. A conflict copy with the same content is not written twice.
+- **Deletes need a base.** Without one (first connect, lost state) a file on one side only is new, never a delete. Connecting always starts with an empty base.
+- **A repository that is not what it was is never read as "it was all deleted".** The base means "both sides had this" only while the repository still holds the history the base came from. So: a branch that answers "not found" or "empty" after an earlier sync (repository deleted, renamed, emptied, token access lost) stops the pass with "Needs attention" and changes nothing. A head that does not build on the last synced commit (a force push, the branch moved back, the repository recreated) drops the base, and the pass runs as a first connect. A listing that comes back without a tree is an error, not an empty repository. The first version of the engine read a 404 as an empty repository and would have deleted every unchanged local file; the review caught it before any real sync.
+- **A pass belongs to one vault.** `sync_status` names the open vault, and every other sync command has to name it back. If another vault was opened meanwhile (desktop), Rust refuses, and the store lets the old pass end before it loads the new vault's connection.
+- **Pull writes are atomic** (temporary file beside the target, then rename), so a pass cut short never leaves half a note for the next one to "merge".
+- **A freshly saved file is hashed again.** A file saved in the same clock tick as a scan can be saved once more without its size or time changing; a cached SHA would then hide that edit for good. Files modified within 2.5 s of a scan are not cached (git's "racy" rule).
+- **The branch only moves forward.** No force push, here or in Rust.
+
+### Token and transport (`src-tauri/src/sync/`)
+
+- **Auth (v1):** a fine-grained personal access token with access to *only* the notes repository and the permission *Contents: Read and write*, pasted once per device. GitHub's device flow could replace this later (#114).
+- **Where the token is:** the OS keychain, through `keyring-core` with one store per platform (`credentials.rs`): macOS Keychain, the iOS data-protection keychain (readable after first unlock, this device only), Windows Credential Manager, Linux Secret Service. The all-in-one `keyring` crate has no iOS support, which is why the stores are wired up one by one. Android has none yet (#79).
+- **What JavaScript can do with it:** nothing. `sync_connect(repo, token)` is the one way in; no command returns the token. It passes through the webview once, in the password field, and the field is emptied before the request is made. The CSP (`connect-src ipc:`) already keeps the webview off the network.
+- **Before anything is stored**, `sync_connect` asks GitHub about the repository with the token: it must exist, be **private** (a public one is refused), and accept a write (an empty blob, which changes nothing visible; an empty repository cannot answer that test and is given the benefit of the doubt). A token that is not fine-grained gets a warning.
+- **Then it asks the person**, in a dialog of the operating system's ("Connect this vault to paperhurts/dm-notes?"), not of the page. Where the notes are about to be sent is the one decision a script running in the webview must not be able to make: without this, such a script could connect the vault to a repository of its own with a token of its own, and sync would then upload the notes there.
+- **Repository and branch are stored with the token, in the same keychain entry.** They were first kept in a file beside the sync state, but the webview can make any folder "the vault" (#117) and then write files in it, so a file could have been rewritten to send the token to another repository. JavaScript can read the repository and branch (`sync_status`); only `sync_connect` can set them.
+- **`github_api(method, path, body, etag)`** is how the core talks to GitHub. Three checks, all in `github.rs`:
+  1. *Where:* the host is always `api.github.com`, TLS only, redirects off. `path` is relative to the connected repository, so another repository cannot even be named.
+  2. *What:* only the shapes a pass uses (`check_api_call`): read the branch, list a tree, read a blob, read history from a commit, create a tree, create a commit, move the branch, and the one set-up commit. A tree may only hold regular files (mode 100644) at paths a vault can produce: no dot-files or dot-folders such as `.github/`, no links, no submodules; `.gitattributes` only with its one fixed line. A commit is a message, a tree and one parent. Moving the branch takes a commit SHA and never `force`.
+  3. *In what order:* writes must follow from the repository's state as GitHub reported it in this run (`Session`): list only the current head or a tree made on it, base a tree only on the head's tree or one made on it, commit only such a tree on the current head, move the branch only to such a commit. When GitHub reports a different head, everything built on the old one is forgotten. An ETag from JavaScript is forwarded only if this run knows the head it stands for.
+- **Every sync command refuses any window but `main`.** Sticky notes and the capture overlay have no business syncing. This keeps accidents out; it is not a wall between windows, which all run the same app code and today share one set of permissions (#116).
+- **File commands** resolve vault-relative paths themselves (`files::resolve` refuses `..`, absolute paths, backslashes, drive letters). `files::inside` then refuses a path that goes through a link, leaves the vault, or is spelled differently on disk than in the request (on Windows `VSCODE~1` is `.vscode`; where capitals do not tell names apart, `Node_Modules` is `node_modules`).
+- **State outside the vault:** `<app data>/sync/<vault id>.state.json`; the connection is in the keychain. The vault id is the constant `mobile` on a phone (the vault's absolute path changes at every app update) and a hash of the vault path on desktop, so each desktop vault has its own connection and token. If the state is lost, the next pass behaves like a first connect: safe, at worst a deleted note comes back.
+- **HTTP:** `ureq` 2 with rustls and bundled roots, on a blocking thread; API version pinned to `2022-11-28`.
+
+The points in 2 and 3 above came out of the security review of the first Rust commit, and the dialog, the keychain entry and the spelling check out of a second, independent one (both recorded in `tasks/lessons.md`).
+
+### "Last edited" survives a pull
+
+Git keeps no per-file times, and a pull rewrites files, so every pulled note would look edited just now and the phone's home grid (sorted by `VaultEntry.modified`) would lose its order.
+
+- Each sync commit's message is `Sync from <device>` plus one line, `doc-md-times: {"<path>": [<modified ms>, "<first 10 characters of the blob SHA>"]}`, for the files it pushes.
+- A pulling device reads commit messages from the head backwards (`GET commits`, 100 a page, at most 10 pages) until it has a time for every version it is about to write, or reaches the commit it already synced. A time counts only for the exact version it names, so an edit made on github.com never inherits an older time; it gets the head commit's date instead.
+- The pulled file's modified time is set through the atomic write. A merged note gets the later of the two sides' times. `compareCards` and `vaultStore.notes` are unchanged: the file's own time stays the one source for sort order.
+- The Keep import (#74) then only has to set file times from Keep's timestamps; sync carries them.
+
+### Conflicts
+
+- This device's text stays in the note. The other version is written beside it as `Name (conflict from <device> YYYY-MM-DD HHmm).md` (`conflictCopyPath`; the device is the one whose sync commit pushed that version, "another device" when unknown). Both are pushed, so every device ends up with both.
+- Notes merge line by line first (`merge3.ts`, on `node-diff3`). Two refinements for notes: lines keep their own line endings (CRLF and a missing final newline survive), and a block that both devices changed without adding or removing lines is settled line by line, so ticking two neighbouring checklist items on two devices merges.
+- **Sticky notes** (desktop) are their own windows with their own copy of a note. A sticky now follows the file while nothing typed is waiting, and its save looks at the disk first (`services/stickySync.ts`): other lines are merged in, and if the same lines changed, the sticky's text is written and the other version is kept as a conflict copy. Before this, a sticky left open would put its old text back over a pulled change the next time anything was typed in it (#115).
+- After such a sync the app shows a notice ("“Groceries” was edited on two devices. Both versions were kept.") and Settings → Sync lists every conflict copy still in the vault (found by name). Resolving is: compare, keep what you want, delete the copy. A screen to do that side by side is #113.
+- A note renamed on one device and edited on the other between syncs ends up as two notes, because a rename is a delete plus a new file and the edit wins over the delete (#111).
+
+### First connect
+
+Connecting checks the token, then runs a **preview** (`previewSync`: reads both sides, writes nothing) and shows it:
+
+> **Connect to paperhurts/dm-notes** — This phone has 12 notes (9 KB). paperhurts/dm-notes has 340 files. 10 files only on this phone: uploaded. 338 files only in the repository: downloaded. 2 files in both with different content: both versions are kept. **Nothing is deleted or overwritten.** [Cancel] [Combine and sync]
+
+- Nothing syncs until the button is pressed; until then the app says "Not connected". Cancel removes the token again, and so does closing the app on this screen.
+- **Empty repository:** the Git Database API refuses one (409; confirmed against GitHub on 2026-12-12, as was the Contents API accepting the first commit), so the first commit is made through the Contents API: a `.gitattributes` holding `* -text`. That line stops git from converting line endings in a clone of the notes (on Windows it otherwise could, and every note would look edited). It is a dot-file, so it never appears in a vault. A repository that lacks the file gets it with the first push.
+- **Empty vault:** everything is pulled. **Both have files:** the union; same path with different content keeps both (there is no base to merge against).
+- Desktop adds a warning when the vault folder is itself a git repository.
+
+### When it runs (`sync.svelte.ts`)
+
+One pass at a time; asking during a pass makes exactly one more follow it.
+
+- **Everywhere:** when the vault is ready at start-up, 20 s after the last change on this device (typing bursts become one commit), and **Sync now**.
+- **Phone:** when the app comes to the foreground (after `refreshFromDisk`), and when it is put away (`syncStore.beforeSuspend()`: save what was typed, then a pass, without waiting out the 20 s), so a note jotted down and pocketed reaches the repository. See "Finishing after the app is put away" below for what that takes on iOS.
+- **Desktop (main window):** on window focus (at most every 30 s), when 5 minutes have passed since the last pass, and after changes made by other programs (the file watcher). See "A clock that does not live in the page" below for how the waits are kept in a hidden window.
+- Offline or "other devices keep pushing" only change the status row; the next trigger tries again. After a rate limit a timer starts the next pass when the pause GitHub asked for is over. A refused token, or a repository that is gone, stops automatic passes until **Sync now** or a new connection.
+- The status never says "Synced" when it is not: a file that could not be written here (disk full, read-only) turns the row into "1 file could not be updated" with the reason, and files that are only waiting for the next pass show in the headline ("Synced 2 min ago, 1 waiting").
+
+### A clock that does not live in the page (desktop)
+
+A hidden window's page timers stop. Measured on the Mac (2026-12-12, the "sync test" app, three 5-minute timers running):
+
+| Window | Timers due | Fired |
+|---|---|---|
+| Behind another app's window | 17:41:15, 17:41:54, 17:42:29 | all three, on time |
+| Hidden (⌘H) at 17:43:34 | 17:46:15, 17:46:54, 17:47:30 | none |
+| Hidden, with the clock below | a pass due 5 min after 17:48:22 | 17:53:24, and a commit made in the repository meanwhile was fetched |
+| Hidden, one clean copy of the app, with the clock below | a pass due 5 min after 18:08:56 | 18:13:57, and nothing in between |
+
+So a note from the phone did not reach a hidden desktop app until its window was used again. That is what had happened earlier the same day: pushed by the phone at 13:34, not on the Mac at 13:41, there at 16:29 once Sid was back at it.
+
+- **The clock is in Rust** (`src-tauri/src/sync/heartbeat.rs`): a thread that sends the main window a `sync-heartbeat` event once a minute. Desktop only.
+- **The page decides** (`syncStore.heartbeat()`): start a pass if an edit has waited out its 20 s, or if 5 minutes have passed since the last pass started, whatever started it. Otherwise nothing. The 5 minutes carry half a tick of slack: a pass the clock started begins a few milliseconds after its tick, and the tick five minutes later would otherwise find "4 min 59.98 s" and wait a sixth minute, every time (seen in the first run).
+- **Two clocks, one question.** The page's own one-minute timer calls the same `heartbeat()`. It is all there is in a browser, and it is enough while the window can be seen; hidden, the Rust clock carries on. Asking twice does no harm: the answer depends only on the two timestamps. (In the last run the page's one-minute timer kept firing while hidden as well, which it had not done for the 5-minute timers before; being woken once a minute may be what keeps it going. Nothing relies on that.)
+- The 20 s timer after an edit stays, so a visible window still pushes on the dot.
+- Not covered: a change made by another program while the window is hidden is noticed by the watcher's own debounce timer, which is a page timer too. It is still pushed by the next 5-minute pass, which scans the disk; the file tree on screen catches up when the window is shown.
+- Phones do not run this clock. iOS freezes a hidden app whatever its clock says; they sync as the app is hidden and shown.
+
+### Finishing after the app is put away (iOS)
+
+The September design, and the first build, made "one best-effort pass when the app is hidden; iOS may cut it short, which is safe". On the real iPhone (2026-12-12) it was cut short every time. iOS freezes a hidden app's page about a second after it is hidden, and a pass is a chain of page-driven steps (page → Rust → page → …), so it stopped after the first. A note written at 16:38 and pocketed left the phone at 16:47, when the app was next opened.
+
+What it takes, and why each part is needed:
+
+| Part | Where | Why |
+|---|---|---|
+| A **background task** (`beginBackgroundTask`), taken the moment iOS posts "did enter background" | `src-tauri/src/background.rs` | Keeps the app's own process running for the roughly 30 s iOS grants, and with it the Rust side's network calls |
+| The page's hook called with **`callAsyncJavaScript`** | same | WebKit runs the page in a process of its own and freezes it separately. It keeps that process running until the promise of a `callAsyncJavaScript` call settles. A plain script call, or a Tauri event, wakes the page for one turn only |
+| The hook, `window.__docmdEnterBackground` | `src/lib/services/background.ts`, registered by `syncStore.start()` | The page decides what the work is: `beforeSuspend()`. The promise settles when the note is saved and the pass has ended (or given up), and never rejects |
+| Ending the task on every path | `background.rs` | When the hook finishes; when iOS says the time is up; when the hook cannot be called. iOS kills an app that holds a task past its time |
+
+- The page's own `visibilitychange` handler still calls `beforeSuspend()` too (it is all there is on other platforms). The two calls make one save and one pass, unless the second save wrote something the pass under way may have missed.
+- Still true: a pass that iOS does cut short (no time granted, half a minute not enough for a large upload) is safe, and the next pass picks up where it stopped.
+- Checked on the iPhone (2026-12-12, development build): app put away at 17:38:59, the note in the repository at 17:39:02. Only the two native parts together were tried on the device. That each is needed on its own is reasoning from how iOS and WebKit treat the two processes, not something measured; if this is ever simplified, try the simpler form on a phone first.
+- Not yet checked on a TestFlight build, where the page talks to Rust over Tauri's custom protocol (the development build falls back to `postMessage`). The hook does not depend on which, but it has only run one way.
+- Android (#79) will need its own answer; nothing calls the hook there.
+
+### What does not sync
+
+Dot-files and dot-folders (`.git`, `.obsidian`), `node_modules`, `target` (the file tree's own rule, shared in `is_skipped_name`), symlinks and anything reached through one, files over 50 MB, files nested more than 20 folders deep (as deep as the scan and the file tree read), files that cannot be read at the moment (held by another program, no permission), and names this device cannot hold (Windows: `: ? * < > | "`, reserved names, a trailing dot or space; on Windows and macOS: a second file or folder whose name differs only in capitals, so `Inbox/` beside `inbox/`). Such files are left out on *both* sides: never written here, never deleted there. Settings → Sync lists them with the reason. Empty folders do not exist in git and are not carried.
+
+The rule behind that list: **a pull may only write where the next scan will look.** A file written somewhere the scan does not read would be missing from the next pass's view of the vault, and "in the base, not in the vault" means "deleted here": the pass would delete it from the repository and from every other device. So the core leaves out every path the scan cannot see (`pathProblem`, `isIgnoredPath` in `plan.ts`), Rust refuses to write through a link (`files::inside`), and a file that is there but unreadable is reported as such instead of as gone (`files::hash_files`).
+
+**Notes repo:** `paperhurts/dm-notes` (private), not the doc-md code repo, which is public. Do not also commit to the synced folder by hand with local git. Cloning the repository elsewhere to browse history is fine.
+
+### Where this differs from the 2026-09-27 design
+
+| Design | Built | Why |
+|---|---|---|
+| Blob SHAs via WebCrypto in the webview | Hashing and file bytes in Rust; a small SHA-1 in TypeScript for note text and for the fake GitHub | `crypto.subtle` does not exist in the on-device dev build (plain http from the Mac); hashing photos in the webview would block typing; base64-ing a photo through JavaScript costs several times its size |
+| Create a blob per file | Notes inline in the tree request, other files as blobs | A big first push stays within GitHub's limits |
+| `github_api` allows paths under the repository | Path relative to the repository, shape and content checks, and the order of a pass | Security review of the first commit |
+| Repository and branch in a state file | In the keychain entry with the token; connecting asks through a system dialog | Second security review: a file can be rewritten from the webview |
+| A changed head is simply compared with the base | First checked to build on the last synced commit | Data-loss review: a rewritten or recreated repository read as mass deletion |
+| `keyring` crate | `keyring-core` plus per-platform store crates | `keyring` v4 has no iOS support in its all-in-one mode |
+| Conflict copy named after this device | Named after the device the *other* version came from | The copy holds the other version; the name should say whose |
+| "Set file times or store `updated:`" (open question) | Edit times in the commit message, file times set on pull | Sid, 2026-12-11. Notes stay untouched |
+| Compare API for history | `GET commits` from the head | One fewer endpoint to allow, and it also serves a first connect |
 
 ## Mobile shell, Keep-style (#73)
 
@@ -96,6 +235,37 @@ Files stay the only source of truth (docs/COLLABORATION.md). Sync is just moving
 **Where quick notes go:** `inbox/` by default (configurable in Settings). The title field sets the filename. Untitled notes are named `YYYY-MM-DD HHmm.md` and the card shows their first line.
 **Safe areas:** `viewport-fit=cover` and `env(safe-area-inset-*)`. All 7 themes work, Hot Dog Stand included.
 **Deferred on mobile:** graph view, stickies, screenshot capture, transcription, and kanban drag-and-drop (HTML5 DnD doesn't work with touch). Boards open as markdown until a touch interaction exists.
+
+### As built (M2, 2026-12-09)
+
+The shell follows the spec above, with these differences and additions. Code: `src/MobileApp.svelte` and `src/lib/mobile/`.
+
+| Spec | Built | Why |
+|---|---|---|
+| Photo button on the bottom bar and 📷 on the keyboard toolbar | **Not in M2.** They arrive with M5 (#75) | Sid, 2026-12-09: photos are their own milestone |
+| Frontmatter shown as in desktop live preview | **Hidden in the phone editor.** The editor works on the note body; pin, archive and labels change through buttons and menus | Sid, 2026-12-09 |
+| Tap the search bar to open search | **Typing in the search bar filters the grid.** From the main view it also finds archived notes | One screen fewer; results are the same cards |
+| Title field above the editor | **Title field in the top bar** (Back · title · pin · menu) | Saves a row of a screen that is half keyboard |
+| Drawer → Folders (the full vault tree) | **Folders filter the grid** to that folder. No rename/move on the phone | Those stay on desktop and in the Files app |
+| — | **New notes are drafts.** "Take a note…" opens the editor at once and the file is written by the first save that has text. An untouched note leaves nothing behind | iOS only raises the keyboard for a focus made inside the tap, so there is no time to write a file first |
+| — | **Checkboxes and bullets stay rendered on the line being typed** (`listWidgetsOnActiveLine`, phone only) | The current checklist item is the one you most want to tick |
+| — | **Clearing the title of a named note puts the name back.** Only notes created untitled have timestamp names | A blank field should not rename a note to a date |
+| — | **Autocorrect and auto-capitals are on in the note editor** (CodeMirror ships with them off; a Settings switch turns them off) | A notes app typed with thumbs wants them. In the iOS 27.2 simulator, with hardware key presses, Return on a checklist line then wrote two line breaks; on Sid's iPhone with the on-screen keyboard it does not (2026-12-11), so they are on by default. The hardware-keyboard case is #98 |
+
+**How the keyboard is handled.** On iOS the keyboard does not resize the webview; it only shrinks `window.visualViewport`. `services/viewport.ts` mirrors the visible height into `--vv-height` and the shell (`.m-shell`) is sized to it, so the editor ends at the keyboard and the toolbar is simply the last row. It also undoes the page pan iOS applies to chase the caret, and sets `html.kb-open` so bottom bars drop their home-indicator padding. The iOS "Done" bar above the keyboard is turned off (`disableInputAccessoryView` in `tauri.conf.json`); the toolbar has its own hide-keyboard button. Toolbar buttons cancel `mousedown` so the editor keeps focus.
+
+**Status bar.** With `viewport-fit=cover` iOS draws the clock over the page, in a colour chosen by the system's light/dark mode, not by the theme. When the top bar's background disagrees with the system mode, `MobileApp.svelte` puts a `Canvas`-coloured strip behind the status bar.
+
+**Never losing a note.** The phone renames a file whenever its title changes and saves whenever the app is hidden, so M2 hardened the shared store (desktop gets the same protection):
+- Auto-save, rename, delete and close run on one write queue in `vaultStore`, so a late save cannot land after a rename or bring back a deleted note.
+- Creating or renaming never replaces another file: a taken name gets ` 2`, and Rust `rename_file` refuses an existing target.
+- `visibilitychange` → hidden flushes every unsaved note immediately.
+
+**Checked in the iOS simulator (2026-12-09, iPhone 18 Pro Max, iOS 27.2).** Home and note screens clear the status bar and the home indicator. "Take a note…" raises the keyboard by itself. With the keyboard up the toolbar sits flush on it, all buttons fit, and the page does not pan (the app logged `layout=956 visible=636 offsetTop=0`). The ☐ button adds a checkbox and keeps the keyboard. Return continues a checklist. Tapping a checkbox toggles it with the keyboard open (keyboard stays) and closed (keyboard stays away). Screenshots: `.verify/m2-simulator-*.png`. Sid's test on the real iPhone passed on 2026-12-11, including Return in checklists with autocorrect on.
+
+**Debugging a TestFlight build.** Settings → Debug log shows the last 300 console lines and uncaught errors (`services/debugLog.ts`), kept across webview reloads, with a Copy button. It records viewport numbers each time the keyboard opens or closes.
+
+**Open after M2:** following wikilinks and backlinks on the phone (#92); atomic file writes for ordinary saves (#93; sync's own writes are atomic). Sorting after a sync is settled: edit times travel with each sync commit (see "Last edited survives a pull"); the Keep import (#74) sets file times and sync carries them.
 
 ## Google Keep import from Takeout (#74)
 
