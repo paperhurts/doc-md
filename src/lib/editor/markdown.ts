@@ -164,6 +164,12 @@ const md = new MarkdownIt({
   html: false,
   linkify: true,
   typographer: true,
+  // A line break in the note is a line break in the preview (#124, Sid's
+  // call 2026-12-12). Plain markdown joins such lines into one paragraph,
+  // which turned notes typed line by line (on the phone, or brought in from
+  // Google Keep) into one run-on sentence. A blank line still starts a new
+  // paragraph; code, headings and tables are not affected.
+  breaks: true,
 })
   .use(wikilinkPlugin)
   .use(taskListPlugin)

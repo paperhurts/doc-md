@@ -143,3 +143,65 @@ describe("frontmatter (#127)", () => {
     expect(text(root.querySelector("h1"))).toBe("Title");
   });
 });
+
+describe("line breaks (#124)", () => {
+  const lines = (el: Element | null) =>
+    (el?.innerHTML ?? "")
+      .split(/<br\s*\/?>/)
+      .map((part) => part.replace(/<[^>]+>/g, "").trim());
+
+  it("shows a note written line by line as lines, not as one run-on paragraph", () => {
+    const root = dom("Friday: pasta\nSaturday: leftovers\nSunday: ramen\n");
+
+    // The bug: one paragraph reading "Friday: pasta Saturday: leftovers Sunday: ramen"
+    expect(root.querySelectorAll("p")).toHaveLength(1);
+    expect(root.querySelectorAll("br")).toHaveLength(2);
+    expect(lines(root.querySelector("p"))).toEqual(["Friday: pasta", "Saturday: leftovers", "Sunday: ramen"]);
+  });
+
+  it("still starts a new paragraph at a blank line", () => {
+    const root = dom("First thought\nstill the first\n\nSecond thought\n");
+    const paragraphs = [...root.querySelectorAll("p")];
+    expect(paragraphs).toHaveLength(2);
+    expect(lines(paragraphs[0])).toEqual(["First thought", "still the first"]);
+    expect(lines(paragraphs[1])).toEqual(["Second thought"]);
+  });
+
+  it("keeps the lines of a list item, a task and a quote apart too", () => {
+    const list = dom("- [ ] Charger\n  and the long cable\n- plain\n  second line\n");
+    expect(items(list).map((li) => lines(li))).toEqual([
+      ["Charger", "and the long cable"],
+      ["plain", "second line"],
+    ]);
+
+    const quote = dom("> one\n> two\n");
+    expect(lines(quote.querySelector("blockquote p"))).toEqual(["one", "two"]);
+  });
+
+  it("copes with Windows line endings", () => {
+    const root = dom("one\r\ntwo\r\n");
+    expect(lines(root.querySelector("p"))).toEqual(["one", "two"]);
+  });
+
+  it("leaves code, headings and tables as they were", () => {
+    const code = dom("```\nline one\nline two\n```\n");
+    expect(code.querySelector("pre")?.textContent).toBe("line one\nline two\n");
+    expect(code.querySelector("br")).toBeNull();
+
+    const heading = dom("# Title\nBody line\n");
+    expect(text(heading.querySelector("h1"))).toBe("Title");
+    expect(text(heading.querySelector("p"))).toBe("Body line");
+    expect(heading.querySelector("br")).toBeNull();
+
+    const table = dom("| a | b |\n|---|---|\n| 1 | 2 |\n");
+    expect(table.querySelectorAll("td")).toHaveLength(2);
+    expect(table.querySelector("br")).toBeNull();
+  });
+
+  it("adds no break at the end of a paragraph or for a line that already ends in one", () => {
+    expect(dom("only line\n").querySelector("br")).toBeNull();
+    // Two trailing spaces, and a backslash: markdown's own ways to break a line
+    expect(dom("one  \ntwo\n").querySelectorAll("br")).toHaveLength(1);
+    expect(dom("one\\\ntwo\n").querySelectorAll("br")).toHaveLength(1);
+  });
+});
