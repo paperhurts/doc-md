@@ -166,7 +166,7 @@ The token is stored in the operating system's keychain (Keychain on macOS and iO
 A one-time job on a computer (Windows, macOS or Linux). If the vault syncs, the notes reach your phone with the next sync.
 
 1. Go to [takeout.google.com](https://takeout.google.com). Press **Deselect all**, tick **Keep** only, and create the export. Google sends a link when it is ready.
-2. Download the `.zip` and unzip it. Inside is `Takeout/Keep/`: one `.json` file per note, with pictures and recordings beside them.
+2. Download the `.zip` and unzip it. Inside is `Takeout/Keep/`: one `.json` file per note, with pictures and recordings beside them. Unzip it **outside** your notes folder: a vault that syncs uploads every file in it, and the export holds more than the import brings over (the notes in Keep's trash, and the e-mail addresses of people a note was shared with).
 3. In doc-md, open the command palette (Ctrl/⌘ + K) and run **Import from Google Keep…**. Choose the `Keep` folder (choosing `Takeout` works too).
 4. doc-md shows what it found: how many notes, how many attachments, how many are in Keep's trash. Nothing is written until you press **Import**.
 5. When it is done you get a report: notes imported, pictures, skipped from the trash, and any file that could not be imported, by name. **Copy report** puts it on the clipboard.
