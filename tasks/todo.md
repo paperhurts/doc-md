@@ -1,6 +1,6 @@
 # Session scratchpad
 
-## 2026-12-11 → 12-12: M3 vault sync through a private GitHub repo (#21). DONE, pushed as PR #119
+## 2026-12-11 → 12-12: M3 vault sync through a private GitHub repo (#21). DONE, merged as PR #119
 
 Plan (approved by Sid 2026-12-11): `~/.claude/plans/cuddly-stirring-hummingbird-of-265dc8bf-d15c-4b1f-b24a-5817c63a2396.md`.
 Branch `issue-21-github-sync` in the worktree `.claude/worktrees/issue-21-github-sync`.

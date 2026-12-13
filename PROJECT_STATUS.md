@@ -6,7 +6,7 @@
 ## Current State
 - **Ports (#80, 2026-09-27):** HMR websocket moved off Tauri's default 1421 to **5422**; `vite preview` pinned to **4420** (strictPort). With dev on 5420, doc-md stays in its 5420 block of the machine port registry (`%APPDATA%\server-start\config.toml`).
 
-**Now: Phase 13 (mobile, #71). M3 sync (#21) is BUILT on `issue-21-github-sync` (2026-12-12), not pushed.** The round trip against the real `paperhurts/dm-notes` from the Mac desktop app **passed on 2026-12-12**. Open before it can merge: Sid's iPhone test (part 2 of `tasks/user.md`). See "Recent Work (2026-12-11 → 12, M3 sync)".
+**Now: Phase 13 (mobile, #71). M3 sync (#21) is DONE (2026-12-12), merged with PR #119.** It passed on real devices: the Mac, Sid's iPhone, and the two together (both directions, a same-line conflict, a note written on the phone and put away at once, the Mac with its window hidden). Still to check: the put-away fix on a TestFlight build (one minute, `tasks/user.md`) and Windows (#88). Next in the plan: M4, the Google Keep import (#74). See "Recent Work (2026-12-11 → 12, M3 sync)".
 
 **Before that: M2 (#73) and #84 are DONE (2026-12-11).** The Keep-style phone shell passed in browser mock mode, in the iOS 27.2 simulator, and in Sid's test on her iPhone (dev build from the Mac, 2026-12-11). It ships with the PR from `issue-73-mobile-shell`, which also carries `main` as of 2026-12-11 (#91, #96, #97, #106 fixes). **To get it on the phone without the Mac:** after the PR merges, GitHub → Actions → iOS (TestFlight) → Run workflow on `main`. Next: **M3 sync (#21)**. Phone autocorrect is on by default: the Return-in-checklist problem seen in the simulator (#98) does not happen with the on-screen keyboard on Sid's iPhone. **#88** (Windows re-test after Tauri 2.13) is still open and now also covers this branch's desktop changes. See "Recent Work (2026-12-09, M2 phone shell)".
 
@@ -352,7 +352,7 @@ Sid found it while testing #97. On branch `issue-106-palette-keys`, **stacked on
 - A spare checkout made by mistake for this fix (`.claude/worktrees/issue-106-palette-keys`, no commits) was deleted on 2026-12-10 with Sid's OK.
 
 ## Recent Work (2026-12-11 → 12, M3 sync)
-Plan approved by Sid: `~/.claude/plans/cuddly-stirring-hummingbird-of-265dc8bf-d15c-4b1f-b24a-5817c63a2396.md`. Branch `issue-21-github-sync` in the worktree `.claude/worktrees/issue-21-github-sync`. **Pushed and opened as PR #119 on 2026-12-12**, after Sid's handoff test passed on the Mac and the iPhone and she said to push. The main checkout was serving Sid's two dev apps, so this work never switched its branch.
+Plan approved by Sid: `~/.claude/plans/cuddly-stirring-hummingbird-of-265dc8bf-d15c-4b1f-b24a-5817c63a2396.md`. Branch `issue-21-github-sync` in the worktree `.claude/worktrees/issue-21-github-sync`. **Merged as PR #119 on 2026-12-12**: Sid's handoff test passed on the Mac and the iPhone, she said to push, and once CI had passed she said to merge. The main checkout was serving Sid's two dev apps, so this work never switched its branch.
 
 **Sid's calls (2026-12-11):** desktop and phone both sync, both automatic; conflicts show a notice plus a list in Settings → Sync; first connect combines both sides after a preview; "last edited" order survives a pull because edit times travel with each sync commit.
 

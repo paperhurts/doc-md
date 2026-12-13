@@ -1,4 +1,4 @@
-# M3 sync (#21): both of your tests passed; it is PR #119
+# M3 sync (#21): merged as PR #119; two short checks left for you
 
 Branch `issue-21-github-sync`, in the worktree `.claude/worktrees/issue-21-github-sync`. Your normal doc-md and your vault are untouched. **The commands in this file start from your doc-md folder** (the main checkout); I ran each of them with the full path to that folder in front.
 
@@ -61,7 +61,8 @@ The TestFlight build after the merge has none of these ties.
 
 ## After both parts
 
-- Pushed on your go-ahead (2026-12-12, 17:43) as **PR #119**, which closes #21 and #115. Merging is yours to do.
+- Pushed on your go-ahead (2026-12-12, 17:43) as **PR #119**, which closes #21 and #115, and merged on your word at 19:43 once CI had passed.
+- **To get sync on the phone without the Mac:** GitHub → Actions → **iOS (TestFlight)** → Run workflow on `main`. About 20 minutes plus Apple's processing. Your notes are in the repository either way: if the phone ever comes up without them or without its connection, connect again in ☰ → Settings → GitHub sync and they come back.
 - **Two things the test used on the Mac, neither needed after the merge.** The "doc-md (sync test)" app is a separate copy of the desktop app (start command at the end of Part 1); your real doc-md is not involved. The dev server is what the phone's development build loads its screens from (command under Part 2); the phone app opens only while it runs. Each stops when its terminal is closed, and nothing is lost when it does: the notes are on the devices and in the repository. The phone keeps the development build until you install from TestFlight.
 - **One check for the TestFlight build after the merge** (one minute): write a note on the phone, put it away at once, and look for it on another device or on github.com without opening the phone again. It passed on the development build; the TestFlight build talks to its Rust side a different way, and this has not run there yet.
 - **Windows** cannot be tested from here: connect your real vault there once the PR is merged; the steps are the same as part 1, and I added the Windows-specific points to #88.
