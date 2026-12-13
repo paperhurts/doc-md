@@ -68,3 +68,4 @@ tasks/.user-*/
 # User vault content when the repo itself is opened as a doc-md vault
 /attachments/
 /daily/
+/keep/

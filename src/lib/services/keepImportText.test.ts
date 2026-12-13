@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import { count, describeScan, describeStop, formatReport, reportRows } from "./keepImportText";
+import type { KeepReport, KeepScan } from "./keepImportRun";
+
+const scan = (over: Partial<KeepScan> = {}): KeepScan => ({
+  read: 30,
+  notes: new Array(27).fill({ file: "x.json", note: {} }),
+  trashed: 1,
+  failures: [
+    { file: "Broken.json", problem: "not valid JSON" },
+    { file: "Not a note.json", problem: "not a Keep note" },
+  ],
+  attachments: 5,
+  missingAttachments: 1,
+  locate: () => undefined,
+  ...over,
+});
+
+const report = (over: Partial<KeepReport> = {}): KeepReport => ({
+  read: 30,
+  imported: 27,
+  alreadyThere: 0,
+  trashed: 1,
+  images: 3,
+  otherFiles: 1,
+  failures: [{ file: "Broken.json", problem: "not valid JSON" }],
+  warnings: [{ file: "Lost picture.json", problem: "attachment missing from the export: a.png" }],
+  stopped: null,
+  remaining: 0,
+  ...over,
+});
+
+describe("count", () => {
+  it("picks singular or plural and groups thousands", () => {
+    expect(count(1, "note")).toBe("1 note");
+    expect(count(0, "note")).toBe("0 notes");
+    expect(count(1530, "note")).toBe("1,530 notes");
+    expect(count(1, "file is", "files are")).toBe("1 file is");
+  });
+});
+
+describe("describeScan", () => {
+  it("says what an import would do before anything is written", () => {
+    expect(describeScan(scan(), "keep", "attachments/keep")).toEqual([
+      "27 notes to import into keep/.",
+      "4 attachments to copy into attachments/keep/. 1 more is named by a note but not in the export.",
+      "1 note in Keep's trash will be skipped.",
+      "2 files are not readable as a note and will be listed.",
+    ]);
+  });
+
+  it("leaves out what does not apply", () => {
+    const plain = scan({ trashed: 0, failures: [], attachments: 0, missingAttachments: 0 });
+    expect(describeScan(plain, "keep", "attachments/keep")).toEqual(["27 notes to import into keep/."]);
+  });
+});
+
+describe("the report", () => {
+  it("lists its numbers, with the rows that only matter sometimes left out at zero", () => {
+    expect(reportRows(report())).toEqual([
+      { label: "Notes imported", value: 27 },
+      { label: "Pictures", value: 3 },
+      { label: "Other attachments", value: 1 },
+      { label: "Skipped (in Keep's trash)", value: 1 },
+      { label: "Not imported", value: 1 },
+    ]);
+    const second = reportRows(report({ imported: 0, alreadyThere: 27, images: 0, otherFiles: 0 }));
+    expect(second).toContainEqual({ label: "Already in the vault", value: 27 });
+    expect(second.map((r) => r.label)).not.toContain("Other attachments");
+  });
+
+  it("says why a run ended early and that running it again is safe", () => {
+    expect(describeStop(report())).toBeNull();
+    expect(describeStop(report({ stopped: "stopped", remaining: 24 }))).toBe(
+      "Stopped. 24 notes were not reached. Run the import again to bring in the rest: nothing is imported twice.",
+    );
+    expect(
+      describeStop(report({ stopped: "5 notes in a row could not be written", remaining: 1 })),
+    ).toBe(
+      "Stopped: 5 notes in a row could not be written. 1 note was not reached. Run the import again to bring in the rest: nothing is imported twice.",
+    );
+  });
+
+  it("copies as plain text: counts, then the files with a problem", () => {
+    expect(formatReport(report())).toBe(
+      [
+        "Google Keep import",
+        "Files read: 30",
+        "Notes imported: 27",
+        "Pictures: 3",
+        "Other attachments: 1",
+        "Skipped (in Keep's trash): 1",
+        "Not imported: 1",
+        "",
+        "Not imported:",
+        "- Broken.json: not valid JSON",
+        "",
+        "Imported with something missing:",
+        "- Lost picture.json: attachment missing from the export: a.png",
+        "",
+      ].join("\n"),
+    );
+    const clean = formatReport(report({ failures: [], warnings: [] }));
+    expect(clean.endsWith("Not imported: 0\n")).toBe(true);
+  });
+});

@@ -1,0 +1,542 @@
+//! Google Keep import, the Rust half (#74, docs/MOBILE.md → Google Keep import).
+//!
+//! What to import and how a note is converted is decided in TypeScript
+//! (`src/lib/services/keepImport.ts`, `keepImportRun.ts`). This side does the
+//! file work, because an export lies outside the vault, where no other
+//! command reaches, and because imported files must never replace anything.
+//!
+//! The rules, each of which closes a way to misuse these commands from a
+//! script running in the webview:
+//!
+//! - **Where it reads:** only the folder a person chose in the operating
+//!   system's own dialog, which this side opens. The page cannot name a
+//!   folder. Inside it, only plain files directly in it, by name: no
+//!   sub-paths, no links, no hidden files.
+//! - **What it hands back:** the text of `.json` files (the notes). Other
+//!   files are copied into the vault without passing through the page.
+//! - **Where it writes:** inside the open vault, through the same path check
+//!   sync uses (`sync::files::inside`), and only by *creating* files
+//!   (`sync::files::write_new`). A name that is in use is reported, never
+//!   replaced.
+//! - Main window only, and writes name the vault they are meant for, so an
+//!   import cannot carry on into a vault that was opened meanwhile.
+
+use crate::commands::vault::VaultState;
+use crate::sync::files::{self, NewFileError};
+use crate::sync::{blocking, bound_vault};
+use serde::Serialize;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
+
+/// A note's JSON larger than this is not a note.
+const MAX_NOTE_BYTES: u64 = 20 * 1024 * 1024;
+/// Attachments are copied through memory; Keep's are photos and voice notes.
+const MAX_ATTACHMENT_BYTES: u64 = 200 * 1024 * 1024;
+
+const NO_FOLDER: &str = "No export folder is chosen. Start the import again.";
+
+/// The export folder of the import in progress. Set by the folder dialog,
+/// cleared when the import is over.
+#[derive(Default)]
+pub struct KeepImportState {
+    source: Mutex<Option<PathBuf>>,
+}
+
+impl KeepImportState {
+    fn folder(&self) -> Result<PathBuf, String> {
+        self.source
+            .lock()
+            .map_err(|_| "The import's state is unusable.".to_string())?
+            .clone()
+            .ok_or_else(|| NO_FOLDER.to_string())
+    }
+
+    fn set(&self, folder: Option<PathBuf>) {
+        if let Ok(mut source) = self.source.lock() {
+            *source = folder;
+        }
+    }
+}
+
+/// A file directly inside the export folder.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct SourceFile {
+    name: String,
+    size: u64,
+}
+
+/// What the page learns about the chosen folder.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct KeepSource {
+    /// The folder's last two names (`Takeout/Keep`), enough to recognise it.
+    /// Not the whole path: it would end up in a report someone may paste.
+    folder: String,
+    files: Vec<SourceFile>,
+}
+
+/// How a create-only write ended.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Placed {
+    Written,
+    /// The name is in use by a file with exactly these bytes: already imported.
+    Same,
+    /// The name is in use by something else.
+    Taken,
+}
+
+fn main_window_only(window: &tauri::Window) -> Result<(), String> {
+    if window.label() == "main" {
+        Ok(())
+    } else {
+        Err("Importing is only available in the main window.".to_string())
+    }
+}
+
+fn is_json(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".json")
+}
+
+/// Every plain file directly in `dir`. Folders, links and hidden files are
+/// left out, and so is a name that is not valid Unicode.
+fn list_source(dir: &Path) -> Result<Vec<SourceFile>, String> {
+    let entries = fs::read_dir(dir).map_err(|e| format!("Cannot read the folder: {}", e))?;
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("Cannot read the folder: {}", e))?;
+        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        // `symlink_metadata` describes a link itself, not what it points to
+        let Ok(meta) = fs::symlink_metadata(entry.path()) else {
+            continue;
+        };
+        if name.starts_with('.') || !meta.is_file() {
+            continue;
+        }
+        files.push(SourceFile { name, size: meta.len() });
+    }
+    files.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(files)
+}
+
+/// The folder that holds the notes, given the folder that was picked: the
+/// folder itself, or `Keep` / `Takeout/Keep` inside it when it has no notes
+/// of its own (picking the unzipped `Takeout` folder is an easy slip).
+fn keep_folder(picked: &Path) -> PathBuf {
+    let has_notes = |dir: &Path| list_source(dir).is_ok_and(|files| files.iter().any(|f| is_json(&f.name)));
+    if has_notes(picked) {
+        return picked.to_path_buf();
+    }
+    [picked.join("Keep"), picked.join("Takeout").join("Keep")]
+        .into_iter()
+        .find(|dir| has_notes(dir))
+        .unwrap_or_else(|| picked.to_path_buf())
+}
+
+/// The last two names of a path, `/`-separated.
+fn short_name(folder: &Path) -> String {
+    let names: Vec<String> = folder
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(name) => Some(name.to_string_lossy().to_string()),
+            _ => None,
+        })
+        .collect();
+    names[names.len().saturating_sub(2)..].join("/")
+}
+
+/// The path of one file of the export, by name. Refuses anything that is not
+/// the plain name of a plain file directly in `dir`.
+fn source_file(dir: &Path, name: &str, max_bytes: u64) -> Result<PathBuf, String> {
+    let bad = || format!("Not a file of the export: {}", name);
+    let mut components = Path::new(name).components();
+    let plain = matches!((components.next(), components.next()), (Some(Component::Normal(_)), None));
+    if !plain || name.starts_with('.') || name.contains('/') || name.contains('\\') || name.contains('\0') {
+        return Err(bad());
+    }
+    let path = dir.join(name);
+    let meta = fs::symlink_metadata(&path).map_err(|_| bad())?;
+    if !meta.is_file() {
+        return Err(bad());
+    }
+    if meta.len() > max_bytes {
+        return Err(format!("Too large to import: {}", name));
+    }
+    Ok(path)
+}
+
+/// The text of one note file of the export.
+fn read_note(dir: &Path, name: &str) -> Result<String, String> {
+    if !is_json(name) {
+        return Err(format!("Not a note of the export: {}", name));
+    }
+    let path = source_file(dir, name, MAX_NOTE_BYTES)?;
+    let bytes = fs::read(&path).map_err(|e| format!("Read error: {}", e))?;
+    String::from_utf8(bytes).map_err(|_| format!("Not text: {}", name))
+}
+
+/// Create the vault file `rel` with `bytes`, unless the name is in use.
+/// `root` must be the vault's canonical path.
+fn place(root: &Path, rel: &str, bytes: &[u8], modified: Option<u64>) -> Result<Placed, String> {
+    let target = files::resolve(root, rel)?;
+    match fs::symlink_metadata(&target) {
+        Ok(meta) => {
+            // Something has this name. It only counts as "the same file" when
+            // it is a plain file, reached by exactly this spelling and by no
+            // link, holding exactly these bytes.
+            let same = meta.is_file()
+                && files::inside(root, rel).is_ok()
+                && fs::read(&target).is_ok_and(|existing| existing == bytes);
+            Ok(if same { Placed::Same } else { Placed::Taken })
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            let checked = files::inside(root, rel)?;
+            match files::write_new(&checked, bytes, modified) {
+                Ok(()) => Ok(Placed::Written),
+                // Something took the name between the look and the write
+                Err(NewFileError::Exists) => Ok(Placed::Taken),
+                Err(NewFileError::Other(message)) => Err(message),
+            }
+        }
+        Err(e) => Err(format!("Cannot look at {}: {}", rel, e)),
+    }
+}
+
+/// Ask for the export folder with the system's folder dialog.
+#[cfg(desktop)]
+fn pick_folder(app: &tauri::AppHandle) -> Result<Option<PathBuf>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    match app
+        .dialog()
+        .file()
+        .set_title("Choose the Keep folder of your Google Takeout export")
+        .blocking_pick_folder()
+    {
+        Some(picked) => picked.into_path().map(Some).map_err(|e| format!("Cannot use that folder: {}", e)),
+        None => Ok(None),
+    }
+}
+
+#[cfg(mobile)]
+fn pick_folder(_app: &tauri::AppHandle) -> Result<Option<PathBuf>, String> {
+    Err("Importing from Google Keep is done in the desktop app.".to_string())
+}
+
+/// Let the user choose the export folder and list what is in it. Resolves to
+/// `None` when the dialog was cancelled. The page never names a folder: the
+/// only folder the other commands read is the one chosen here.
+#[tauri::command]
+pub async fn keep_import_pick(
+    app: tauri::AppHandle,
+    window: tauri::Window,
+    state: tauri::State<'_, KeepImportState>,
+) -> Result<Option<KeepSource>, String> {
+    main_window_only(&window)?;
+    state.set(None);
+    let found = blocking(move || {
+        let Some(picked) = pick_folder(&app)? else {
+            return Ok(None);
+        };
+        let picked = fs::canonicalize(&picked).map_err(|e| format!("Cannot open that folder: {}", e))?;
+        let folder = keep_folder(&picked);
+        let files = list_source(&folder)?;
+        Ok(Some((folder, files)))
+    })
+    .await?;
+    let Some((folder, files)) = found else {
+        return Ok(None);
+    };
+    let source = KeepSource { folder: short_name(&folder), files };
+    state.set(Some(folder));
+    Ok(Some(source))
+}
+
+/// The text of one `.json` file in the chosen folder.
+#[tauri::command]
+pub async fn keep_import_read(
+    window: tauri::Window,
+    state: tauri::State<'_, KeepImportState>,
+    name: String,
+) -> Result<String, String> {
+    main_window_only(&window)?;
+    let folder = state.folder()?;
+    blocking(move || read_note(&folder, &name)).await
+}
+
+/// Copy one file of the chosen folder to the vault-relative path `dest`,
+/// unless that name is in use.
+#[tauri::command]
+pub async fn keep_import_copy(
+    window: tauri::Window,
+    state: tauri::State<'_, KeepImportState>,
+    vault_state: tauri::State<'_, VaultState>,
+    vault: String,
+    name: String,
+    dest: String,
+    modified: Option<u64>,
+) -> Result<Placed, String> {
+    main_window_only(&window)?;
+    let folder = state.folder()?;
+    let vault = bound_vault(&vault_state, &vault).await?;
+    blocking(move || {
+        let source = source_file(&folder, &name, MAX_ATTACHMENT_BYTES)?;
+        let bytes = fs::read(&source).map_err(|e| format!("Read error: {}", e))?;
+        place(&vault.root, &dest, &bytes, modified)
+    })
+    .await
+}
+
+/// Write a new note at the vault-relative path `path`, unless that name is
+/// in use. `modified` becomes the file's last-modified time: the time the
+/// note was last edited in Keep, which the phone sorts by and sync carries.
+#[tauri::command]
+pub async fn keep_import_write(
+    window: tauri::Window,
+    vault_state: tauri::State<'_, VaultState>,
+    vault: String,
+    path: String,
+    text: String,
+    modified: Option<u64>,
+) -> Result<Placed, String> {
+    main_window_only(&window)?;
+    let vault = bound_vault(&vault_state, &vault).await?;
+    blocking(move || place(&vault.root, &path, text.as_bytes(), modified)).await
+}
+
+/// The import is over: forget the export folder, so nothing can read from it
+/// afterwards.
+#[tauri::command]
+pub async fn keep_import_close(
+    window: tauri::Window,
+    state: tauri::State<'_, KeepImportState>,
+) -> Result<(), String> {
+    main_window_only(&window)?;
+    state.set(None);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("docmd-keep-import-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::canonicalize(&dir).unwrap()
+    }
+
+    fn modified_ms(path: &Path) -> u64 {
+        let time = fs::metadata(path).unwrap().modified().unwrap();
+        time.duration_since(UNIX_EPOCH).unwrap().as_millis() as u64
+    }
+
+    fn names(files: &[SourceFile]) -> Vec<&str> {
+        files.iter().map(|f| f.name.as_str()).collect()
+    }
+
+    #[test]
+    fn lists_the_plain_files_of_the_export_with_their_sizes() {
+        let dir = temp_dir("list");
+        fs::write(dir.join("Groceries.json"), "{}").unwrap();
+        fs::write(dir.join("Groceries.html"), "<html>").unwrap();
+        fs::write(dir.join("夏祭り 🎉.json"), "{}").unwrap();
+        fs::write(dir.join("18c.aa.jpg"), [1u8, 2, 3]).unwrap();
+        fs::write(dir.join(".DS_Store"), "x").unwrap();
+        fs::create_dir_all(dir.join("subfolder")).unwrap();
+        fs::write(dir.join("subfolder").join("inner.json"), "{}").unwrap();
+
+        let files = list_source(&dir).unwrap();
+
+        assert_eq!(names(&files), ["18c.aa.jpg", "Groceries.html", "Groceries.json", "夏祭り 🎉.json"]);
+        assert_eq!(files[0].size, 3);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_in_the_export_are_neither_listed_nor_read() {
+        let dir = temp_dir("links");
+        let elsewhere = temp_dir("links-elsewhere");
+        fs::write(elsewhere.join("secret.json"), "{\"private\": true}").unwrap();
+        std::os::unix::fs::symlink(elsewhere.join("secret.json"), dir.join("link.json")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, dir.join("linked-folder")).unwrap();
+
+        assert!(list_source(&dir).unwrap().is_empty());
+        assert!(read_note(&dir, "link.json").is_err());
+        assert!(source_file(&dir, "link.json", MAX_ATTACHMENT_BYTES).is_err());
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&elsewhere);
+    }
+
+    #[test]
+    fn steps_into_the_keep_folder_when_takeout_was_picked() {
+        let root = temp_dir("folder");
+        let keep = root.join("Takeout").join("Keep");
+        fs::create_dir_all(&keep).unwrap();
+        fs::write(keep.join("Note.json"), "{}").unwrap();
+        fs::write(root.join("Takeout").join("archive_browser.html"), "x").unwrap();
+
+        // The Keep folder itself, the Takeout folder, and the folder the zip was opened in
+        assert_eq!(keep_folder(&keep), keep);
+        assert_eq!(keep_folder(&root.join("Takeout")), keep);
+        assert_eq!(keep_folder(&root), keep);
+        // A folder with no notes anywhere stays what it is (the app then says so)
+        let empty = root.join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        assert_eq!(keep_folder(&empty), empty);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn shows_only_the_end_of_the_folder_path() {
+        assert_eq!(short_name(Path::new("/Users/someone/Downloads/Takeout/Keep")), "Takeout/Keep");
+        assert_eq!(short_name(Path::new("/Keep")), "Keep");
+        assert_eq!(short_name(Path::new("/")), "");
+    }
+
+    #[test]
+    fn reads_a_note_by_its_plain_name_only() {
+        let dir = temp_dir("read");
+        fs::write(dir.join("Note.json"), "{\"title\": \"Note\"}").unwrap();
+        fs::write(dir.join("Shouty.JSON"), "{}").unwrap();
+        fs::write(dir.join("photo.jpg"), [0xffu8, 0xd8]).unwrap();
+        fs::write(dir.join("binary.json"), [0xffu8, 0xfe, 0x00]).unwrap();
+        fs::write(dir.join(".hidden.json"), "{}").unwrap();
+        fs::create_dir_all(dir.join("folder.json")).unwrap();
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        fs::write(dir.join("sub").join("inner.json"), "{}").unwrap();
+        let outside = dir.parent().unwrap().join(format!("docmd-keep-outside-{}.json", std::process::id()));
+        fs::write(&outside, "{\"outside\": true}").unwrap();
+
+        assert_eq!(read_note(&dir, "Note.json").unwrap(), "{\"title\": \"Note\"}");
+        assert_eq!(read_note(&dir, "Shouty.JSON").unwrap(), "{}");
+
+        let outside_name = outside.file_name().unwrap().to_string_lossy().to_string();
+        for name in [
+            "",
+            "photo.jpg",
+            "binary.json",
+            ".hidden.json",
+            "folder.json",
+            "missing.json",
+            "sub/inner.json",
+            "sub\\inner.json",
+            "./Note.json",
+            "..",
+            &format!("../{}", outside_name),
+            &outside.to_string_lossy(),
+            "nul\0.json",
+        ] {
+            assert!(read_note(&dir, name).is_err(), "{:?} should be refused", name);
+        }
+        let _ = fs::remove_file(&outside);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn refuses_a_file_over_the_size_limit() {
+        let dir = temp_dir("size");
+        fs::write(dir.join("big.bin"), [0u8; 64]).unwrap();
+        assert!(source_file(&dir, "big.bin", 64).is_ok());
+        assert!(source_file(&dir, "big.bin", 63).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn places_a_new_file_with_its_folders_and_its_time() {
+        let vault = temp_dir("place");
+        let when = 1_707_673_510_000u64;
+
+        assert_eq!(place(&vault, "keep/Groceries.md", b"- [ ] Milk\n", Some(when)).unwrap(), Placed::Written);
+
+        let file = vault.join("keep").join("Groceries.md");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "- [ ] Milk\n");
+        assert!(modified_ms(&file).abs_diff(when) < 2_000);
+        let _ = fs::remove_dir_all(&vault);
+    }
+
+    #[test]
+    fn never_replaces_a_file_and_knows_one_it_wrote_before() {
+        let vault = temp_dir("place-taken");
+        let file = vault.join("keep").join("Ideas.md");
+        fs::create_dir_all(vault.join("keep")).unwrap();
+        fs::write(&file, "my own note").unwrap();
+        let an_hour_ago = std::time::SystemTime::now() - Duration::from_secs(3600);
+        fs::File::options().write(true).open(&file).unwrap().set_modified(an_hour_ago).unwrap();
+        let before = modified_ms(&file);
+
+        // Other content: the name is taken, and the file is untouched down to its time
+        assert_eq!(place(&vault, "keep/Ideas.md", b"from Keep", Some(1_000)).unwrap(), Placed::Taken);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "my own note");
+        assert_eq!(modified_ms(&file), before);
+
+        // The same content: already there, and still untouched
+        assert_eq!(place(&vault, "keep/Ideas.md", b"my own note", Some(1_000)).unwrap(), Placed::Same);
+        assert_eq!(modified_ms(&file), before);
+
+        // A folder with that name is "taken" too
+        fs::create_dir_all(vault.join("keep").join("Folder.md")).unwrap();
+        assert_eq!(place(&vault, "keep/Folder.md", b"x", None).unwrap(), Placed::Taken);
+        let _ = fs::remove_dir_all(&vault);
+    }
+
+    #[test]
+    fn a_name_that_differs_only_in_capitals_is_taken_where_the_disk_says_so() {
+        let vault = temp_dir("place-case");
+        fs::create_dir_all(vault.join("keep")).unwrap();
+        fs::write(vault.join("keep").join("Ideas.md"), "same text").unwrap();
+
+        let result = place(&vault, "keep/ideas.md", b"same text", None).unwrap();
+
+        if vault.join("keep").join("IDEAS.MD").exists() {
+            // Capitals do not tell names apart here: never "same", never written
+            assert_eq!(result, Placed::Taken);
+            assert_eq!(fs::read_dir(vault.join("keep")).unwrap().count(), 1);
+        } else {
+            assert_eq!(result, Placed::Written);
+        }
+        let _ = fs::remove_dir_all(&vault);
+    }
+
+    #[test]
+    fn refuses_to_place_anything_outside_the_vault() {
+        let vault = temp_dir("place-out");
+        for rel in ["", "../escape.md", "keep/../../escape.md", "/tmp/escape.md", "keep\\x.md", "./x.md"] {
+            assert!(place(&vault, rel, b"x", None).is_err(), "{:?} should be refused", rel);
+        }
+        assert_eq!(fs::read_dir(&vault).unwrap().count(), 0);
+        let _ = fs::remove_dir_all(&vault);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_to_place_a_file_through_a_link() {
+        let vault = temp_dir("place-link");
+        let outside = temp_dir("place-link-outside");
+        fs::write(outside.join("there.md"), "outside").unwrap();
+        std::os::unix::fs::symlink(&outside, vault.join("keep")).unwrap();
+
+        // A new name behind the link: refused. An existing one: "taken", and untouched.
+        assert!(place(&vault, "keep/new.md", b"x", None).is_err());
+        assert_eq!(place(&vault, "keep/there.md", b"outside", None).unwrap(), Placed::Taken);
+        assert!(!outside.join("new.md").exists());
+        assert_eq!(fs::read_to_string(outside.join("there.md")).unwrap(), "outside");
+        let _ = fs::remove_dir_all(&vault);
+        let _ = fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn the_chosen_folder_is_forgotten_when_the_import_closes() {
+        let state = KeepImportState::default();
+        assert_eq!(state.folder(), Err(NO_FOLDER.to_string()));
+        state.set(Some(PathBuf::from("/somewhere/Takeout/Keep")));
+        assert_eq!(state.folder(), Ok(PathBuf::from("/somewhere/Takeout/Keep")));
+        state.set(None);
+        assert_eq!(state.folder(), Err(NO_FOLDER.to_string()));
+    }
+}
