@@ -104,6 +104,23 @@ function usecToMs(value: unknown): number {
 }
 
 /**
+ * True for a note with nothing in it: no title, no text, no checklist item
+ * with text, no attachment, no link. Keep holds a few of these (a note
+ * opened and left). Imported, each would be a blank card in the grid, so the
+ * import leaves them out and says how many. Labels, a pin, the archive and a
+ * colour do not count: they say nothing without a note to say it about.
+ */
+export function isEmptyKeepNote(note: KeepNote): boolean {
+  return (
+    note.title.trim() === "" &&
+    note.text.trim() === "" &&
+    note.items.every((item) => item.text.trim() === "") &&
+    note.attachments.length === 0 &&
+    note.links.length === 0
+  );
+}
+
+/**
  * Read the JSON of one file from `Takeout/Keep/`. The failure reasons are
  * fixed phrases: the JSON parser's own message quotes the text it choked on.
  */

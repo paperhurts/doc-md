@@ -26,6 +26,9 @@ export function describeScan(scan: KeepScan, noteDir: string, attachmentDir: str
   if (scan.trashed > 0) {
     lines.push(`${count(scan.trashed, "note")} in Keep's trash will be skipped.`);
   }
+  if (scan.empty > 0) {
+    lines.push(`${count(scan.empty, "empty note")} (no title, no text) will be skipped.`);
+  }
   if (scan.failures.length > 0) {
     lines.push(`${count(scan.failures.length, "file is", "files are")} not readable as a note and will be listed.`);
   }
@@ -49,6 +52,7 @@ export function reportRows(report: KeepReport): ReportRow[] {
   rows.push({ label: "Pictures", value: report.images });
   if (report.otherFiles > 0) rows.push({ label: "Other attachments", value: report.otherFiles });
   rows.push({ label: "Skipped (in Keep's trash)", value: report.trashed });
+  if (report.empty > 0) rows.push({ label: "Skipped (empty)", value: report.empty });
   rows.push({ label: "Not imported", value: report.failures.length });
   if (report.remaining > 0) rows.push({ label: "Not reached", value: report.remaining });
   if (report.leftOut > 0) rows.push({ label: "Left out (links, unreadable names)", value: report.leftOut });
