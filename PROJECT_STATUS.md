@@ -525,6 +525,7 @@ Sid, with the Takeout export under way: "fix bugs found while we pause". Branch 
 - #125 — Keep import: carry over rich formatting (bold, italics, headings)
 - #126 — Split preview shows the literal `[ ]` / `[x]` next to each checkbox (fixed on `issue-126-preview-fixes`; closes with its PR)
 - #127 — Split preview renders a note's frontmatter as a large heading (fixed on `issue-126-preview-fixes`; closes with its PR)
+- #128 — Keep import: warn when the chosen export folder is inside the open vault
 - #74 — M4: Import Google Keep notes from Takeout. Built on `issue-74-keep-import` (2026-12-12); open until Sid's export imports cleanly and the notes are on the phone
 - #111 — Sync: a note renamed on one device and edited on the other ends up as two notes
 - #112 — Phone: pull down on the home grid to sync
