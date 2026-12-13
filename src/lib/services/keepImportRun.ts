@@ -37,10 +37,17 @@ export interface SourceFile {
  */
 export type PlaceResult = "written" | "same" | "taken";
 
+/** What the export folder holds. */
+export interface SourceListing {
+  /** Every plain file directly in the folder. */
+  files: SourceFile[];
+  /** Entries that were not listed: links, and names that are not readable text. */
+  leftOut: number;
+}
+
 /** File access for a run. Vault paths are vault-relative and `/`-separated. */
 export interface KeepImportHost {
-  /** Every plain file directly in the export folder. */
-  list(): Promise<SourceFile[]>;
+  list(): Promise<SourceListing>;
   /** The text of one `.json` file of the export. Rejects when it cannot be read. */
   readNote(name: string): Promise<string>;
   /** Copy one file of the export into the vault, if nothing is at `dest`. `modified`: ms, or null for now. */
@@ -75,6 +82,8 @@ export interface KeepScan {
   attachments: number;
   /** …and how many of those are not in the folder. */
   missingAttachments: number;
+  /** Entries of the folder that were not looked at (see `SourceListing`). */
+  leftOut: number;
   /** Finds the export file for an attachment a note names. */
   locate: (filePath: string) => string | undefined;
 }
@@ -94,6 +103,8 @@ export interface KeepReport {
   failures: ImportProblem[];
   /** Notes that were imported, with something missing. */
   warnings: ImportProblem[];
+  /** Entries of the export folder that were not looked at (see `SourceListing`). */
+  leftOut: number;
   /** Why the run ended early, or null when it ran to the end. */
   stopped: string | null;
   /** Notes the run did not get to. */
@@ -121,6 +132,8 @@ const MAX_NAME_TRIES = 500;
 const MAX_REASON_CHARS = 200;
 
 const isJson = (name: string) => /\.json$/i.test(name);
+/** The `._name` twins macOS writes beside files on disks that cannot hold its metadata: not notes. */
+const isAppleDouble = (name: string) => name.startsWith("._");
 
 /** `name` split at its extension ("" when it has none). */
 function splitExt(name: string): [stem: string, ext: string] {
@@ -163,9 +176,11 @@ export async function scanExport(
   host: KeepImportHost,
   onProgress?: (done: number, total: number) => void,
 ): Promise<KeepScan> {
-  const files = await host.list();
+  const { files, leftOut } = await host.list();
   const locate = attachmentLocator(files);
-  const jsonFiles = files.filter((f) => isJson(f.name)).sort((a, b) => a.name.localeCompare(b.name));
+  const jsonFiles = files
+    .filter((f) => isJson(f.name) && !isAppleDouble(f.name))
+    .sort((a, b) => a.name.localeCompare(b.name));
 
   const notes: ScannedNote[] = [];
   const failures: ImportProblem[] = [];
@@ -198,6 +213,7 @@ export async function scanExport(
     failures,
     attachments: wanted.length,
     missingAttachments: wanted.filter((a) => locate(a.filePath) === undefined).length,
+    leftOut,
     locate,
   };
 }
@@ -206,17 +222,25 @@ export async function scanExport(
  * Create a file under the first free name: `<stem><ext>`, then `<stem> 2<ext>`…
  * Resolves to the name used and whether the file was created or was there
  * already with the same content.
+ *
+ * `claimed` holds the paths this run has already matched to a note. A file
+ * that is "the same" but belongs to another note of this run is not this
+ * note's file: Keep can hold two notes that are alike in every way, and both
+ * are kept, in this run and in every later one.
  */
 async function placeUnderFreeName(
   dir: string,
   stem: string,
   ext: string,
   place: (path: string) => Promise<PlaceResult>,
+  claimed?: Set<string>,
 ): Promise<{ path: string; created: boolean }> {
   for (let n = 1; n <= MAX_NAME_TRIES; n++) {
     const path = `${dir}/${stem}${n === 1 ? "" : ` ${n}`}${ext}`;
     const result = await place(path);
-    if (result !== "taken") return { path, created: result === "written" };
+    if (result === "taken" || (result === "same" && claimed?.has(path))) continue;
+    claimed?.add(path);
+    return { path, created: result === "written" };
   }
   throw new Error("no free file name");
 }
@@ -243,12 +267,14 @@ export async function runImport(
     otherFiles: 0,
     failures: [...scan.failures],
     warnings: [],
+    leftOut: scan.leftOut,
     stopped: null,
     remaining: 0,
   };
 
   let done = 0;
   let failuresInARow = 0;
+  const claimedNotes = new Set<string>();
 
   for (const { file, note } of scan.notes) {
     if (options.shouldStop?.()) {
@@ -263,6 +289,8 @@ export async function runImport(
     const modified = note.edited || null;
     const copied = new Map<string, string>();
     let failure: string | null = null;
+    /** True when the disk or the vault refused something, as opposed to this one note being odd. */
+    let hostFailed = false;
 
     for (const attachment of note.attachments) {
       if (copied.has(attachment.filePath)) continue;
@@ -286,29 +314,42 @@ export async function runImport(
         // Not imported without it: a later run, once the cause is gone,
         // brings the note in whole instead of leaving two versions of it
         failure = `an attachment could not be copied (${reasonOf(e)})`;
+        hostFailed = true;
         break;
       }
     }
 
+    let converted: { stem: string; text: string } | null = null;
     if (failure === null) {
-      const text = keepToMarkdown(note, copied);
       try {
-        const placed = await placeUnderFreeName(noteDir, keepStem(note), ".md", (path) =>
-          host.writeNote(path, text, modified),
+        converted = { stem: keepStem(note), text: keepToMarkdown(note, copied) };
+      } catch {
+        // The converter's own error could quote the note: a fixed phrase instead
+        failure = "could not be converted";
+      }
+    }
+
+    if (converted !== null) {
+      const { stem, text } = converted;
+      try {
+        const placed = await placeUnderFreeName(
+          noteDir,
+          stem,
+          ".md",
+          (path) => host.writeNote(path, text, modified),
+          claimedNotes,
         );
         if (placed.created) report.imported++;
         else report.alreadyThere++;
       } catch (e) {
         failure = `could not be written (${reasonOf(e)})`;
+        hostFailed = true;
       }
     }
 
-    if (failure === null) {
-      failuresInARow = 0;
-    } else {
-      failuresInARow++;
-      report.failures.push({ file, problem: failure });
-    }
+    if (failure !== null) report.failures.push({ file, problem: failure });
+    if (hostFailed) failuresInARow++;
+    else if (failure === null) failuresInARow = 0;
     done++;
     options.onProgress?.(done, scan.notes.length);
   }

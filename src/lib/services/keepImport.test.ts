@@ -112,6 +112,19 @@ describe("parseKeepNote", () => {
     expect(parsed).toMatchObject({ kind: "note", note: { created: 0, edited: 0 } });
   });
 
+  it("gives 0 for a time no calendar can hold, instead of failing on it later", () => {
+    for (const huge of ['"99999999999999999999"', "1e22", "9000000000000000000"]) {
+      const parsed = parseKeepNote(`{"title": "x", "createdTimestampUsec": ${huge}, "userEditedTimestampUsec": ${huge}}`);
+      expect(parsed, huge).toMatchObject({ kind: "note", note: { created: 0, edited: 0 } });
+      if (parsed.kind !== "note") throw new Error("expected a note");
+      expect(() => keepToMarkdown(parsed.note, new Map())).not.toThrow();
+      expect(keepStem(parsed.note)).toBe("x");
+    }
+    // The last moment that still counts: the end of the year 9999
+    const last = parseKeepNote('{"title": "x", "createdTimestampUsec": 253402300799000000}');
+    expect(last).toMatchObject({ note: { created: 253402300799000 } });
+  });
+
   it("turns Windows and old Mac line endings into plain ones", () => {
     expect(note("Looks like frontmatter").text).toBe(
       "---\ntitle: not frontmatter\npinned: true\n---\nThe real text starts here",

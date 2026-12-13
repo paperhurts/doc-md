@@ -1,5 +1,27 @@
 # Session scratchpad
 
+## 2026-12-12: M4, Google Keep import from Takeout (#74). BUILT, waiting for Sid's test
+
+Plan (approved by Sid 2026-12-12): `~/.claude/plans/tranquil-puzzling-frost-of-6c5363ca-f5f0-4cea-a33f-dc53830f6f83.md`.
+Branch `issue-74-keep-import` in the worktree `.claude/worktrees/exciting-rosalind-015603`. Not pushed.
+
+Decided in the plan: file time = Keep's edit time (sync carries it); untitled notes named `YYYY-MM-DD HHmm` from the created time; a second run skips what is already there; a preview before anything is written; the folder dialog is opened by Rust; the exact title kept in frontmatter when the file name had to differ; text carried over as typed.
+
+- [x] 0. Plan approved; branch; follow-ups filed (#124 preview line breaks, #125 rich formatting)
+- [x] 1. Synthetic Takeout fixtures (`src/lib/services/__fixtures__/keep-takeout/`, 30 notes, 6 other files) and the converter, tests first (`keepImport.ts`)
+- [x] 2. The run with an injected host (`keepImportRun.ts`): scan, copy, write, report; create-only, idempotent; a test takes an import through sync to a second device
+- [x] 3. Rust host (`src-tauri/src/keep_import.rs`), `sync::files::write_new` (create-only, linked into place)
+- [x] 4. In the app: backend wrapper + mock, store, dialog, palette command, `vaultStore.queued` / `filesAdded`, `/keep/` git-ignored
+- [x] 5. `npm test`, `npm run build`, `cargo test --no-default-features`, `cargo check --target aarch64-apple-ios`
+- [x] 6. Browser mock mode by hand, desktop and phone shell; found on `main` and filed: #126 (`[ ]` next to preview checkboxes), #127 (frontmatter as a heading in the preview)
+- [x] 7. `scripts/keep-check.mjs` (survey, verify), tried on the fixtures and on a damaged copy
+- [x] 8. Independent review of the change; findings fixed
+- [x] 9. Docs: README, MOBILE, TECHNICAL_CONTEXT, CHANGELOG, PLAN, PROJECT_STATUS, `tasks/user.md`
+- [ ] 10. Sid, Part 1: the invented export through the real folder dialog in the desktop test app
+- [ ] 11. Sid's export: survey, compare fixtures with her 2–3 sample notes, import into a scratch vault, verify, spot-check ten
+- [ ] 12. Sid's export into the vault that syncs; the phone shows the notes in Keep's order
+- [ ] 13. On "test passed": push, PR "Closes #74", bind it, merge when Sid asks
+
 ## 2026-12-12: outside PR #109 for #100 (Ctrl/Cmd+I italic). DONE, merged as PR #109
 
 - [x] Reviewed the diff (2 files, no workflow, dependency or config changes; two commits, one file each)

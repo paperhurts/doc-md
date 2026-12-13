@@ -1,12 +1,14 @@
 # Project Status
 
-**Last updated**: 2026-12-12 (M3 sync merged as PR #119 after passing on the Mac and the iPhone; Ctrl/Cmd+I italic fixed by PR #109, the first outside contribution)
+**Last updated**: 2026-12-12 (M4, the Google Keep import, is built on `issue-74-keep-import` and waiting for Sid's test with her own export; M3 sync merged as PR #119 earlier the same day)
 **Release**: v0.3.0 **PUBLISHED** 2026-08-12 (7 artifacts, all platforms, unsigned — #43 on hold). Took 3 tag attempts; release CI hardened: ubuntu-24.04 runner (libspa needs newer pipewire than 22.04; Linux artifacts need glibc ≥ 2.39), macOS 10.15 deployment target (whisper std::filesystem), Apple signing env gated on non-empty credentials (empty GitHub secret = empty env var = tauri-cli tries to sign). Windows attempt-1 failure was only a transient WiX download.
 
 ## Current State
 - **Ports (#80, 2026-09-27):** HMR websocket moved off Tauri's default 1421 to **5422**; `vite preview` pinned to **4420** (strictPort). With dev on 5420, doc-md stays in its 5420 block of the machine port registry (`%APPDATA%\server-start\config.toml`).
 
-**Now: Phase 13 (mobile, #71). M3 sync (#21) is DONE (2026-12-12), merged with PR #119.** It passed on real devices: the Mac, Sid's iPhone, and the two together (both directions, a same-line conflict, a note written on the phone and put away at once, the Mac with its window hidden). The TestFlight build made from the merge, 0.3.0 (7), is on Sid's phone and passed the put-away check the same evening. Still to check: Windows (#88). Next in the plan: M4, the Google Keep import (#74). See "Recent Work (2026-12-11 → 12, M3 sync)".
+**Now: Phase 13 (mobile, #71). M4, the Google Keep import (#74), is BUILT (2026-12-12) on `issue-74-keep-import`, not pushed.** Everything a machine can check passes; what is left needs Sid: the real folder dialog in the desktop app, and her own export (steps in `tasks/user.md`). See "Recent Work (2026-12-12, M4 Keep import)".
+
+**Before that: M3 sync (#21) is DONE (2026-12-12), merged with PR #119.** It passed on real devices: the Mac, Sid's iPhone, and the two together (both directions, a same-line conflict, a note written on the phone and put away at once, the Mac with its window hidden). The TestFlight build made from the merge, 0.3.0 (7), is on Sid's phone and passed the put-away check the same evening. Still to check: Windows (#88). Next in the plan: M4, the Google Keep import (#74). See "Recent Work (2026-12-11 → 12, M3 sync)".
 
 **Also 2026-12-12: #100 (Ctrl/Cmd+I did not italicise) is fixed, merged as PR #109.** It is the first pull request from outside (paarthjawalkar, from a fork): `createFormattingKeymap()` in `src/lib/editor/toolbar.ts` is wrapped in `Prec.high`, so the app's formatting keys run before CodeMirror's `defaultKeymap` (`Mod-i` = select parent syntax), with `formattingShortcut.test.ts` (2 tests). Reviewed before merging: the diff is those two files only; the test fails on `main` without the fix and passes with it; `npm test` 616 tests in 45 files, `npm run build` clean; in browser mock mode on macOS, Cmd+I wrapped and unwrapped a selected word and Cmd+B still worked. Not tried in the native app or on Windows. `main` had moved since the PR was opened, so `main` was merged into the PR branch (one import line conflicted) before it went in.
 
@@ -35,7 +37,7 @@ Test infrastructure added (#35): Vitest (59 TS tests) + cargo tests (7), browser
 | 8. Command Palette | **COMPLETE** | — |
 | 9. Polish | **COMPLETE** | — |
 | 10. Plugin System | **NOT STARTED** | — |
-| 13. Mobile (iOS first) | **IN PROGRESS** | M1 done (TestFlight, 2026-12-10); M2 shell #73 + #84 done (2026-12-11); M3 sync #21 built (2026-12-12), real-repo test passed on the Mac, iPhone test open; then M4–M6. See #71 + docs/MOBILE.md |
+| 13. Mobile (iOS first) | **IN PROGRESS** | M1 done (TestFlight, 2026-12-10); M2 shell #73 + #84 done (2026-12-11); M3 sync #21 done (2026-12-12, PR #119); M4 Keep import #74 built (2026-12-12), Sid's test with her export open; then M5, M6. See #71 + docs/MOBILE.md |
 
 ## What's been built
 - **File management**: Open vault, file tree with icons, create/rename/delete notes, FS watcher for live external changes
@@ -433,26 +435,89 @@ After all of it, every synced file is byte-identical on both sides.
 
 **Changed since Sid chose the first-connect flow:** connecting now shows one extra, small system dialog ("Connect this vault to paperhurts/dm-notes?") before the in-app preview. It is there so that nothing running inside the app can choose where the notes go. Sid has clicked through it on the Mac and on the iPhone (2026-12-12) and has not said anything about it.
 
+## Recent Work (2026-12-12, M4 Keep import)
+Plan approved by Sid: `~/.claude/plans/tranquil-puzzling-frost-of-6c5363ca-f5f0-4cea-a33f-dc53830f6f83.md`. Branch `issue-74-keep-import` in the worktree `.claude/worktrees/exciting-rosalind-015603`, cut from `main` at `61a35f4`. **Not pushed**: the handoff test comes first (`tasks/user.md`, top section).
+
+**Decided in the plan (Sid approved it as written):**
+
+| Question | Decision |
+|---|---|
+| Edit times (the phone's grid sorts by file time) | Each imported file's time is Keep's `userEditedTimestampUsec`. Sync needed no change: a push already records each file's own time and the pulling device sets it |
+| Untitled Keep notes | Named `YYYY-MM-DD HHmm` from the created time, the name the phone shows as "no title" (the September table said "first words") |
+| Running the import twice | A note already in `keep/` with identical content is skipped ("already in the vault"); a taken name with other content gets ` 2` |
+| Before anything is written | A preview of what the folder holds, with Import / Cancel |
+| Choosing the folder | The system dialog is opened by Rust; the page cannot name a folder to read (lesson from #117) |
+| A title that is not a legal file name | Tidied for the file name; the exact title kept as `title:` in frontmatter |
+| Ignored | `color` (Sid, 2026-09-27), `sharees` (other people's addresses), `textContentHtml` (rich formatting, #125) |
+
+**Built** (how and why: `docs/MOBILE.md` → "Google Keep import from Takeout"; where things are: `docs/TECHNICAL_CONTEXT.md` → "Google Keep import"):
+- **Converter, pure TypeScript** (`src/lib/services/keepImport.ts`): one Takeout note → markdown with frontmatter (`tags`, `pinned`, `archived`, `title` when needed, `created`, `updated`, `source: google-keep`); pictures embedded, audio linked, link previews as a Links list; trashed notes skipped.
+- **The run, pure TypeScript behind an injected host** (`keepImportRun.ts`): scan (writes nothing), copy attachments, write notes, report. Create-only, a second run adds nothing, every file accounted for, stops after five write failures in a row.
+- **Rust host** (`src-tauri/src/keep_import.rs`): reads only the folder chosen in the system dialog, by plain file name, `.json` text only; writes inside the vault through sync's path check; `sync::files::write_new` creates a file by linking a finished temporary file into place, so nothing can be replaced.
+- **In the app:** "Import from Google Keep…" in the palette (desktop only), `stores/keepImport.svelte.ts`, `components/KeepImportDialog.svelte` (preview, progress with Stop, report with Copy report), `vaultStore.queued` and `filesAdded`.
+- **Fixtures are invented** (`src/lib/services/__fixtures__/keep-takeout/`: 30 note files, 6 others). Browser mock mode serves them as the "chosen folder".
+- **`scripts/keep-check.mjs`:** `survey` (what a real export is made of, counts and JSON key names only) and `verify` (an import against the export, sharing no code with the importer).
+- `/keep/` is git-ignored, next to `/attachments/` and `/daily/` (this repository doubles as a vault).
+
+**Verified:**
+- `npm test`: 720 tests in 50 files (104 new: 45 converter, 30 run, 7 wording, 17 flow and dialog, 4 mock backend, 1 folder spelling). `npm run build`.
+- `cargo test --no-default-features`: 103 tests (19 new: 15 in `keep_import.rs`, 4 for `write_new`). `cargo check --target aarch64-apple-ios`: clean.
+- **Times survive sync** (`keepImportRun.test.ts`): an import into one in-memory vault, a sync to the fake GitHub, a sync down to a second vault; every note there has Keep's edit time and the phone's card order is Keep's.
+- **Browser mock mode, port 5426, by hand:** the command from the palette, the preview (27 notes, 4 attachments + 1 missing, 1 in the trash, 2 unreadable), the report (27 / 3 pictures / 1 other / 1 skipped / 2 not imported), the notes in the tree; an imported checklist ticked in Preview mode and on the phone screen (`?mobile=1`), each saved to the file; the phone grid with the imported notes in order of their Keep dates, pinned under Pinned, labels as chips, a picture card, an untitled card, "Edited Feb 11, 2024" under an old note. No console errors. Screenshots: `.verify/m4-*.jpg`.
+- **The desktop test app** ("doc-md (import test)", identifier `com.docmd.app.keeptest`, scratch vault `.verify/keep-test-vault`, port 5427) builds and starts from the worktree.
+- **`keep-check.mjs`:** `survey` on the fixtures; `verify` on an import of the fixtures written to real files (27 of 27, times included), and on a copy damaged on purpose (changed text, changed tick, deleted note, wrong file time: each reported).
+- **Independent review** of the change before any run on real data (a second reader, given the code and the claims, not my conclusions). It found no way to replace or delete a vault file, no way to write outside the vault, and `write_atomic` unchanged. Its findings, all fixed with a failing test first or worded honestly:
+  - A vault that already has `Keep/` or `Attachments/` under other capitals made every note fail ("spelled differently on disk"). The run now uses the disk's spelling (`folderAsOnDisk`).
+  - A timestamp past the year 9999 threw inside the converter and ended the run without a report. Such a time now reads as "no time", and a note the converter cannot handle is listed and the run goes on.
+  - "The page can only read `.json`" was too strong: it can have any plain file of the chosen folder copied into the vault and read it there. The docs now say what is true (the page gains that one folder for the length of an import), and the folder is also forgotten whenever the page reloads.
+  - `Keep` / `Takeout` inside the chosen folder were followed even when they were links. Not any more.
+  - Hidden `.json` files, links and unreadable names never reached the report. Hidden files are listed now; links and unreadable names are counted and shown as "left out".
+  - Two Keep notes alike in every way were merged into one. Both are kept now.
+  - A failed refresh of the file list after a good run cost the report. The report now shows, with a note.
+  - "Nothing is imported twice" overpromised for notes edited or moved since: reworded.
+  - `sanitizeTitle` let `aux.notes` through, which Windows treats as a device. Fixed in the shared helper (it also covers titles typed on the phone).
+
+**Not verified yet (needs Sid):**
+- **The real folder dialog and the Rust commands end to end.** My tools cannot drive a development build's window. `tasks/user.md` Part 1, two minutes, with the invented export.
+- **The format of a real export from today.** The fixtures follow the documented format. Part 2: the survey over Sid's export, and the two or three notes she chooses for me to read.
+- **Her full export** (#74's third box) and **the first sync to the phone** (Part 3).
+- Windows and Linux: the code is the same; untried.
+
+**Risks to watch in the real run:** each attachment is one upload and GitHub allows about 500 an hour, so a large picture collection syncs over hours (sync already carries on by itself); the first sync's commit message holds one time entry per file, which has no documented limit.
+
+**Found on the way and filed:** #124 the split preview joins single line breaks (line-by-line Keep notes show it most), #125 Keep's rich formatting comes over as plain text, #126 the split preview shows `[ ]` next to each checkbox, #127 the split preview shows frontmatter as a large heading. #126 and #127 are on `main` and affect every note.
+
+**#74 acceptance criteria:**
+- [x] Fixture tests: text, checklist, labels, pinned, archived, trashed, colour ignored, attachments, untitled, duplicate titles, emoji/unicode titles, illegal file-name characters (`keepImport.test.ts`, `keepImportRun.test.ts`)
+- [x] Imported checklists render as live checkboxes in both views (Preview mode on desktop and the phone screen, by hand in mock mode; the split preview has #126)
+- [ ] Sid's full Keep export imports on desktop with a correct report and no lost notes (spot-check 10)
+- [x] README documents the import steps (Takeout → Keep only → unzip → import)
+
 ## Open Issues
+- #124 — Desktop preview joins single line breaks into one paragraph
+- #125 — Keep import: carry over rich formatting (bold, italics, headings)
+- #126 — Split preview shows the literal `[ ]` / `[x]` next to each checkbox
+- #127 — Split preview renders a note's frontmatter as a large heading
+- #74 — M4: Import Google Keep notes from Takeout. Built on `issue-74-keep-import` (2026-12-12); open until Sid's export imports cleanly and the notes are on the phone
 - #111 — Sync: a note renamed on one device and edited on the other ends up as two notes
 - #112 — Phone: pull down on the home grid to sync
 - #113 — Sync conflicts: a screen to compare both versions and pick
 - #114 — Sync: sign in with GitHub (device flow) instead of pasting a token
-- #115 — Sticky-note windows can save over a change that sync just pulled (fixed on `issue-21-github-sync`; closes with its PR)
 - #116 — Sticky and capture windows share the main window's permissions
+- #118 — Sync: replace an expired or revoked token without disconnecting
+- #120 — CI: update the GitHub Actions that still target Node 20
 - #117 — `set_current_vault` accepts any folder the webview names
 - #92 — Mobile: tap a wikilink to open the note, and show backlinks
 - #93 — Write notes atomically (temp file + rename)
 - #94 — One frontmatter detector instead of four
 - #98 — Phone editor, hardware keyboard only: with autocorrect on, Return adds a blank line in lists (the on-screen keyboard is fine; autocorrect is on by default)
 - #95 — Keep each tab's undo history, cursor and scroll position when switching tabs (follow-up to #91; do after `issue-73-mobile-shell` merges)
-- #21 — M3: Vault sync via private GitHub repo. Built on `issue-21-github-sync` (2026-12-12); open until the real-repository test on the Mac and the iPhone test pass
 - #43 — Code signing + notarization for release builds (workflow wired; awaiting Azure/Apple credentials, see docs/SIGNING.md)
 - #46 — Accessibility audit of the app (screen reader support)
 - #57 — Per-theme default font scale (user wants to hand-tune values)
 - #58 — Make per-sticky themes restart-proof
 - #88 — Re-test the Windows desktop app after the Tauri 2.13 upgrade (now also covers the M2 branch's desktop changes: auto-save queue, rename/create guards, tabs reopening)
-- #71 — Epic: Mobile app (iOS first) to replace Google Keep. Sub-issues: #72 M1 foundation (done 2026-12-10), #73 M2 shell (built 2026-12-09), #21 M3 sync, #74 M4 Keep import, #75 M5 photos, #76 M6 share extension, #77 widget, #78 reminders, #79 Android
+- #71 — Epic: Mobile app (iOS first) to replace Google Keep. Sub-issues: #72 M1 foundation (done 2026-12-10), #73 M2 shell (done 2026-12-11), #21 M3 sync (done 2026-12-12), #74 M4 Keep import (built 2026-12-12), #75 M5 photos, #76 M6 share extension, #77 widget, #78 reminders, #79 Android
 - #101 — App shortcuts also run CodeMirror's own binding for the same key (Ctrl/Cmd+D, Ctrl/Cmd+Shift+G)
 - #102 — Shortcut hints: ⌘ on macOS everywhere, and two hints that are wrong
 - #103 — Zoom badge flashes "100%" on any settings change

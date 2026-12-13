@@ -1,3 +1,75 @@
+# M4, import from Google Keep (#74): built; your test is the last step
+
+Branch `issue-74-keep-import`, in the worktree `.claude/worktrees/exciting-rosalind-015603`. Nothing is pushed. Your normal doc-md, your vault and your phone are untouched. **The commands in this file start from your doc-md folder** (the main checkout); I ran each of them with the full path to that folder in front.
+
+**What it is:** a command on the computer, **Import from Google Keep…** (command palette, Ctrl/⌘ + K). You choose the unzipped `Takeout/Keep` folder, it shows what it found, and after **Import** it writes one note per Keep note into `keep/`, pictures into `attachments/keep/`, and gives a report. Each note keeps the date it was last edited in Keep, so the phone's grid shows them in the order you know. It never replaces a file, and running it twice imports nothing twice.
+
+**What works without you (all done):** the frontend and Rust tests (counts in `PROJECT_STATUS.md`), the build, the iOS compile check, and the whole flow by hand in the browser with an invented export of 30 files: the preview, the report, the notes on the desktop and on the phone screen, checkboxes that tick in both, the phone grid in Keep's order. Screenshots: `.verify/m4-*.jpg`.
+
+**What only you can do:** click through the system's folder dialog in the real app (my tools cannot drive a development build's window), and bring your own export.
+
+## What I need from you first
+
+1. **Your export.** [takeout.google.com](https://takeout.google.com) → **Deselect all** → tick **Keep** → Next step → Create export. When Google's e-mail arrives, download the `.zip` and unzip it. Tell me where the `Takeout` folder is (for example "it's in Downloads").
+2. **Two or three notes you do not mind me reading:** one plain text note, one checklist with labels, one with a picture. Tell me their file names inside `Takeout/Keep/`. I read only those, to compare today's real format with my invented test notes.
+
+I will not open your other notes. Over the whole folder I only run `node scripts/keep-check.mjs survey <folder>`, which prints counts: how many files of each type, which JSON field names occur, how many notes are pinned, archived, untitled or in the trash, how many attachments are missing. No titles, no text, no labels.
+
+## Part 1: the invented export in the real app (about 2 minutes)
+
+This checks the one thing I could not: the real folder dialog and the real file system.
+
+1. **Start the test app.** Tell me "start the import test app", or run this yourself (I ran exactly this; the window opens after about half a minute, longer the first time):
+
+```bash
+cd .claude/worktrees/exciting-rosalind-015603 && npx tauri dev --config '{"identifier":"com.docmd.app.keeptest","build":{"devUrl":"http://localhost:5427","beforeDevCommand":"npx vite --port 5427 --strictPort"},"app":{"windows":[{"title":"doc-md (import test)","width":1200,"height":800,"resizable":true,"fullscreen":false,"disableInputAccessoryView":true}]}}' -- --no-default-features
+```
+
+   A window titled **doc-md (import test)** opens on an almost empty scratch vault (`keep-test-vault`, one Welcome note). It is a separate copy of the app with its own settings; it does not sync.
+
+2. **Put the invented export's path on the clipboard** (I ran this without the last step, `| pbcopy`, so as not to replace what was on your clipboard; the path it prints is the right folder):
+
+```bash
+cd .claude/worktrees/exciting-rosalind-015603 && printf %s "$PWD/src/lib/services/__fixtures__/keep-takeout/Keep" | pbcopy
+```
+
+3. In the test app press **⌘K**, type `keep`, press **Return** ("Import from Google Keep…").
+4. The Mac's folder dialog opens. Press **⌘⇧G**, paste (**⌘V**), press **Return**, then **Open**. (If macOS asks whether doc-md may access a folder: Allow.)
+5. **Expected, before anything is written:** "In **keep-takeout/Keep**: 27 notes to import into keep/. 4 attachments to copy into attachments/keep/. 1 more is named by a note but not in the export. 1 note in Keep's trash will be skipped. 2 files are not readable as a note and will be listed."
+6. Press **Import 27 notes**. **Expected report:** Notes imported 27 · Pictures 3 · Other attachments 1 · Skipped (in Keep's trash) 1 · Not imported 2 (`Broken.json`, `Not a note.json`) · Imported with something missing: `Lost picture.json`.
+7. Press **Done**. A `keep` folder is in the file tree. Open `keep/Groceries.md`, switch to **Preview** (top right of the editor) and tick a box.
+8. Run the import once more (steps 3 to 6). **Expected:** Notes imported **0**, Already in the vault **27**, Pictures 0.
+9. **Tell me "sample done"** (and anything that looked off). I then check from here that the files carry Keep's dates and that every note matches the export.
+
+## Part 2: your export, into a scratch vault (rehearsal, about 5 minutes)
+
+Nothing reaches your real vault or your phone in this part.
+
+1. Tell me "ready for part 2". I point the test app at a fresh, empty scratch vault and run the counts-only survey over your export, so we know what to expect: how many notes, how many pictures, how many in the trash.
+2. In the test app: **⌘K** → `keep` → **Return**, choose your `Takeout/Keep` folder (choosing `Takeout` works too), read the preview, press **Import**.
+3. **Tell me the numbers in the report.** If it lists files that were not imported, their names are your note titles: tell me how many there are and what the message after the colon says, not the names (unless you do not mind).
+4. I run the check script (`verify`): for every note of the export that is not in Keep's trash, is there an imported note with the same dates, the same text, the same checklist and the same labels? It prints counts.
+5. **Spot-check ten notes of your choice** in the test app against Keep: a long one, a checklist, one with labels, one with a picture, a pinned one, an archived one, an untitled one, one with an odd title, your oldest and your newest.
+
+## Part 3: for real, and onto the phone
+
+1. Tell me **which vault on the Mac syncs with your phone today**. In the sync test it was the "doc-md (sync test)" app with its vault inside `.claude/worktrees/issue-21-github-sync/.verify/`. If that is still the one, the command is the one from Part 1 with `com.docmd.app.synctest` and "doc-md (sync test)" in place of the two names; I will give it to you exactly, once I know.
+2. Run the import there, same steps. The report should match Part 2's.
+3. Leave the app open and let it sync. The notes go up in one sync; pictures go up one by one, and GitHub allows about 500 uploads an hour, so a large photo collection takes a while (sync carries on by itself; the survey tells us the number beforehand).
+4. **On the phone**, after its next sync: the Keep notes are in the grid, newest edit first, mixed in by date with your other notes; pinned ones under Pinned; archived ones under ☰ → Archive; labels as chips. Open an old note: the line at the bottom reads "Edited" with its Keep date, not today's. Tick a checklist item.
+5. **Tell me "test passed"** (or what was off). Only then do I push the branch and open the pull request.
+
+## To undo an import
+
+Imported notes are in `keep/` and their attachments in `attachments/keep/`, and nowhere else. Deleting those two folders undoes it; on a synced vault the deletion travels to the other devices. I will not delete anything without your word.
+
+## Worth knowing
+
+- **Untitled Keep notes** are named by the date and time they were created (`2021-03-04 1722`). The phone shows such a note without a title, as Keep did; in the desktop's file list you see the date.
+- **Labels are case-sensitive in doc-md.** A Keep label "Shopping" and an existing doc-md label "shopping" show as two chips.
+- **Not carried over:** colours, who a note was shared with, reminders, and bold / italics / headings inside a note (the text comes over plain; #125).
+- **Two things that look wrong in Split view and are not the import** (they are on `main`, with every note): the preview pane shows `[ ]` next to each checkbox (#126) and shows a note's frontmatter as a big heading (#127). Preview mode and the phone are fine. Also: the preview pane joins lines that have no blank line between them (#124), which line-by-line Keep notes show most.
+
 # M3 sync (#21): merged as PR #119 and on your phone; Windows is the one check left
 
 Branch `issue-21-github-sync`, in the worktree `.claude/worktrees/issue-21-github-sync`. Your normal doc-md and your vault are untouched. **The commands in this file start from your doc-md folder** (the main checkout); I ran each of them with the full path to that folder in front.

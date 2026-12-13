@@ -25,6 +25,7 @@ import {
   type KeepScan,
 } from "../services/keepImportRun";
 import { syncStatus } from "../services/syncBackend";
+import { folderAsOnDisk } from "../services/vaultTree";
 import { settingsStore } from "./settings.svelte";
 import { vaultStore } from "./vault.svelte";
 
@@ -36,7 +37,8 @@ export type KeepImportPhase =
   | { kind: "empty"; folder: string }
   | { kind: "preview"; folder: string; scan: KeepScan }
   | { kind: "importing"; done: number; total: number; stopping: boolean }
-  | { kind: "report"; report: KeepReport }
+  /** `refreshFailed`: the files are written, but the app could not re-read the vault to show them. */
+  | { kind: "report"; report: KeepReport; refreshFailed: boolean }
   | { kind: "error"; message: string };
 
 function message(error: unknown): string {
@@ -49,13 +51,19 @@ class KeepImportStore {
   private host: KeepImportHost | null = null;
   private stopRequested = false;
 
-  /** Vault folder the notes go to. */
-  readonly noteDir = KEEP_NOTE_DIR;
+  /**
+   * Vault folder the notes go to: `keep`, spelled as the disk spells it if
+   * the vault already has such a folder (see `folderAsOnDisk`).
+   */
+  get noteDir(): string {
+    return folderAsOnDisk(vaultStore.tree, KEEP_NOTE_DIR);
+  }
 
   /** Vault folder the attachments go to: `keep/` inside the attachment folder from Settings. */
   get attachmentDir(): string {
     const parts = settingsStore.settings.attachmentFolder.split(/[/\\]/).filter(Boolean);
-    return [...(parts.length > 0 ? parts : ["attachments"]), KEEP_ATTACHMENT_SUBDIR].join("/");
+    const wanted = [...(parts.length > 0 ? parts : ["attachments"]), KEEP_ATTACHMENT_SUBDIR].join("/");
+    return folderAsOnDisk(vaultStore.tree, wanted);
   }
 
   get busy(): boolean {
@@ -76,6 +84,8 @@ class KeepImportStore {
         this.phase = { kind: "idle" };
         return;
       }
+      // The folders as they are on disk right now: their spelling decides where the notes go
+      await vaultStore.refreshTree();
       // The vault this import is for: the backend refuses its writes if another one is open by then
       const { vaultId } = await syncStatus();
       this.host = this.hostFor(source, vaultId);
@@ -107,8 +117,16 @@ class KeepImportStore {
         shouldStop: () => this.stopRequested,
       });
       await this.release();
-      if (report.imported + report.images + report.otherFiles > 0) await vaultStore.filesAdded();
-      this.phase = { kind: "report", report };
+      // The report is what the user is waiting for: a vault that will not
+      // re-list must not cost them the numbers
+      let refreshFailed = false;
+      if (report.imported + report.images + report.otherFiles > 0) {
+        refreshFailed = await vaultStore.filesAdded().then(
+          () => false,
+          () => true,
+        );
+      }
+      this.phase = { kind: "report", report, refreshFailed };
     } catch (e) {
       // Whatever was written before the failure is in the vault: show it
       await vaultStore.filesAdded().catch(() => {});
@@ -132,7 +150,7 @@ class KeepImportStore {
 
   private hostFor(source: KeepSource, vaultId: string): KeepImportHost {
     return {
-      list: async () => source.files,
+      list: async () => ({ files: source.files, leftOut: source.leftOut }),
       readNote: keepImportRead,
       // On the vault's write queue: an import write never lands in the middle of a save of ours
       copyAttachment: (name, dest, modified) =>

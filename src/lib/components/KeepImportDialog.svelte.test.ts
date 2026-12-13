@@ -157,6 +157,38 @@ describe("Import from Google Keep", () => {
     expect(await mockBackend.readFile(abs("keep/Groceries 2.md"))).toContain("- [ ] Milk");
   });
 
+  it("uses the vault's own spelling of a folder that is already there", async () => {
+    // Where capitals do not tell names apart, "keep/x" inside an existing "Keep" is refused as misspelled
+    await mockBackend.writeFile(abs("Keep/Mine.md"), "already here\n");
+    await mockBackend.writeFile(abs("Media/own.txt"), "x");
+    settingsStore.update({ attachmentFolder: "media" });
+    await vaultStore.refreshFromDisk();
+
+    await toPreview();
+    expect(text()).toContain("27 notes to import into Keep/.");
+    expect(text()).toContain("4 attachments to copy into Media/keep/.");
+    click(button("Import"));
+    await until(() => phase() === "report", "the report");
+
+    expect(await mockBackend.readFile(abs("Keep/Dinner plans.md"))).toContain("Friday: pasta");
+    expect(await mockBackend.readFile(abs("Keep/Trip photo.md"))).toContain(
+      "![](Media/keep/1890a1b2c3d.aa11bb22cc33.jpg)",
+    );
+    expect(mockBackend.allFiles().some((f) => f.path.startsWith(abs("keep")))).toBe(false);
+    expect(text()).toContain("The notes are in Keep/.");
+  });
+
+  it("still shows the report when the vault cannot be refreshed afterwards", async () => {
+    const refresh = vi.spyOn(vaultStore, "filesAdded").mockRejectedValue(new Error("list_files failed"));
+    try {
+      await importSample();
+      expect(rows()).toMatchObject({ "Notes imported": "27" });
+      expect(text()).toContain("could not refresh");
+    } finally {
+      refresh.mockRestore();
+    }
+  });
+
   it("a second import adds nothing", async () => {
     await importSample();
     click(button("Done"));

@@ -88,11 +88,19 @@ function objects(value: unknown): Json[] {
   return Array.isArray(value) ? value.filter(isObject) : [];
 }
 
-/** Keep's microseconds (a number, or digits as text) to milliseconds; 0 when it is not a time. */
+/** The end of the year 9999: later than any real note, and well inside what a `Date` can hold. */
+const LAST_TIME_MS = 253_402_300_799_000;
+
+/**
+ * Keep's microseconds (a number, or digits as text) to milliseconds; 0 when
+ * it is not a time. A value past the year 9999 is not a time either: a `Date`
+ * that far out cannot be written as text, and would stop the import.
+ */
 function usecToMs(value: unknown): number {
   const usec = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
   if (typeof usec !== "number" || !Number.isFinite(usec) || usec <= 0) return 0;
-  return Math.floor(usec / 1000);
+  const ms = Math.floor(usec / 1000);
+  return ms > LAST_TIME_MS ? 0 : ms;
 }
 
 /**

@@ -88,6 +88,7 @@ export const mockKeep = {
     if (!chosen) return null;
     return {
       folder: "Takeout/Keep",
+      leftOut: 0,
       files: [...chosen]
         .map(([name, content]) => ({
           name,

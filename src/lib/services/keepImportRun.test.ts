@@ -53,11 +53,15 @@ class TestHost implements KeepImportHost {
 
   constructor(public source = exportFolder()) {}
 
-  async list(): Promise<SourceFile[]> {
-    return [...this.source].map(([name, content]) => ({
+  /** Entries of the folder the backend would not list (links, unreadable names). */
+  leftOut = 0;
+
+  async list(): Promise<{ files: SourceFile[]; leftOut: number }> {
+    const files = [...this.source].map(([name, content]) => ({
       name,
       size: typeof content === "string" ? utf8(content).length : content.length,
     }));
+    return { files, leftOut: this.leftOut };
   }
 
   async readNote(name: string): Promise<string> {
@@ -157,6 +161,26 @@ describe("scanExport", () => {
     expect((await scanExport(host)).notes).toHaveLength(1);
   });
 
+  it("ignores the ._ twins macOS writes beside files on some disks", async () => {
+    const host = new TestHost(
+      new Map<string, string | Uint8Array>([
+        ["Note.json", '{"title": "Note", "textContent": "x"}'],
+        ["._Note.json", bytes(0, 5, 22, 7)],
+      ]),
+    );
+    const scan = await scanExport(host);
+    expect(scan).toMatchObject({ read: 1, failures: [] });
+    expect(host.reads).toEqual(["Note.json"]);
+  });
+
+  it("passes on how many entries of the folder the backend left out", async () => {
+    const host = new TestHost();
+    host.leftOut = 3;
+    const scan = await scanExport(host);
+    expect(scan.leftOut).toBe(3);
+    expect((await runImport(host, scan)).leftOut).toBe(3);
+  });
+
   it("says how far it is", async () => {
     const seen: [number, number][] = [];
     await scanExport(new TestHost(), (done, total) => seen.push([done, total]));
@@ -184,6 +208,7 @@ describe("runImport", () => {
       warnings: [
         { file: "Lost picture.json", problem: "attachment missing from the export: 1890c3d4e5f.778899aabbcc.png" },
       ],
+      leftOut: 0,
       stopped: null,
       remaining: 0,
     });
@@ -331,6 +356,40 @@ describe("runImport", () => {
     const again = await importAll(host);
     expect(again).toMatchObject({ imported: 1, alreadyThere: 26 });
     expect(host.vault.paths()).toContain("keep/Trip photo.md");
+  });
+
+  it("reports a note that cannot be converted and carries on with the rest", async () => {
+    const host = new TestHost();
+    const scan = await scanExport(host);
+    // A time no Date can hold, as if a reader bug had let it through
+    const broken = scan.notes.find((n) => n.file === "Dinner plans.json");
+    if (!broken) throw new Error("fixture missing");
+    broken.note.edited = 9e15;
+
+    const report = await runImport(host, scan);
+
+    expect(report.failures).toContainEqual({ file: "Dinner plans.json", problem: "could not be converted" });
+    expect(report.imported).toBe(26);
+    expect(report.stopped).toBeNull();
+    expect(accountedFor(report)).toBe(report.read);
+  });
+
+  it("keeps both of two notes that are the same in every way, and a second run adds no third", async () => {
+    const twin = '{"title": "Twin", "textContent": "same text", "createdTimestampUsec": 1700000000000000}';
+    const host = new TestHost(
+      new Map<string, string | Uint8Array>([
+        ["Twin.json", twin],
+        ["Twin(1).json", twin],
+      ]),
+    );
+
+    const first = await importAll(host);
+    expect(first).toMatchObject({ imported: 2, alreadyThere: 0 });
+    expect(host.vault.paths()).toEqual(["keep/Twin 2.md", "keep/Twin.md"]);
+
+    const second = await importAll(host);
+    expect(second).toMatchObject({ imported: 0, alreadyThere: 2 });
+    expect(host.vault.paths()).toEqual(["keep/Twin 2.md", "keep/Twin.md"]);
   });
 
   it("reports a note that could not be written", async () => {

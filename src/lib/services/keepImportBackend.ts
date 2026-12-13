@@ -19,6 +19,8 @@ export interface KeepSource {
   folder: string;
   /** Every plain file directly in it. */
   files: SourceFile[];
+  /** Entries that were not listed: links, and names that are not readable text. */
+  leftOut: number;
 }
 
 /** Loaded on first use, so the sample export is not part of the app's main bundle. */

@@ -191,7 +191,8 @@ Every imported note also gets `source: google-keep`. Not brought over: note colo
 **Good to know**
 
 - **Nothing in your vault is replaced.** If `keep/` already has a note with that name, the imported one gets a number (`Groceries 2`).
-- **Running it again is safe.** A note that is already there, unchanged, is not imported twice, so an import that was stopped or hit a problem can simply be run again. A note you have edited since is left alone, and Keep's version comes in beside it once.
+- **Running it again is safe.** A note that is already there, unchanged, is not imported again, so an import that was stopped or hit a problem can simply be run again. A note you have edited, renamed or moved since is left alone, and Keep's version comes in beside it once.
+- If the vault already has a `Keep` folder under another spelling, the notes go into that one.
 - A title that cannot be a file name (`Q3: plan/ideas?`) is tidied for the file name, and the exact title is kept as `title:` in the frontmatter.
 - A picture that a note names but that is not in the export is listed in the report; the note is imported without it.
 - To try it without an export, the repository has an invented one: choose `src/lib/services/__fixtures__/keep-takeout/Keep`.

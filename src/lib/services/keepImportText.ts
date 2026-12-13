@@ -29,6 +29,11 @@ export function describeScan(scan: KeepScan, noteDir: string, attachmentDir: str
   if (scan.failures.length > 0) {
     lines.push(`${count(scan.failures.length, "file is", "files are")} not readable as a note and will be listed.`);
   }
+  if (scan.leftOut > 0) {
+    lines.push(
+      `${count(scan.leftOut, "entry of the folder is a link or has a name", "entries of the folder are links or have names")} that cannot be read, and ${scan.leftOut === 1 ? "was" : "were"} left out.`,
+    );
+  }
   return lines;
 }
 
@@ -46,13 +51,14 @@ export function reportRows(report: KeepReport): ReportRow[] {
   rows.push({ label: "Skipped (in Keep's trash)", value: report.trashed });
   rows.push({ label: "Not imported", value: report.failures.length });
   if (report.remaining > 0) rows.push({ label: "Not reached", value: report.remaining });
+  if (report.leftOut > 0) rows.push({ label: "Left out (links, unreadable names)", value: report.leftOut });
   return rows;
 }
 
 /** Why a run ended early, as a sentence; null when it ran to the end. */
 export function describeStop(report: KeepReport): string | null {
   if (report.stopped === null) return null;
-  const rest = `${count(report.remaining, "note was", "notes were")} not reached. Run the import again to bring in the rest: nothing is imported twice.`;
+  const rest = `${count(report.remaining, "note was", "notes were")} not reached. Run the import again to bring in the rest: notes that are already there are skipped.`;
   return report.stopped === "stopped" ? `Stopped. ${rest}` : `Stopped: ${report.stopped}. ${rest}`;
 }
 

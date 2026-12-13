@@ -12,6 +12,7 @@ const scan = (over: Partial<KeepScan> = {}): KeepScan => ({
   ],
   attachments: 5,
   missingAttachments: 1,
+  leftOut: 0,
   locate: () => undefined,
   ...over,
 });
@@ -25,6 +26,7 @@ const report = (over: Partial<KeepReport> = {}): KeepReport => ({
   otherFiles: 1,
   failures: [{ file: "Broken.json", problem: "not valid JSON" }],
   warnings: [{ file: "Lost picture.json", problem: "attachment missing from the export: a.png" }],
+  leftOut: 0,
   stopped: null,
   remaining: 0,
   ...over,
@@ -47,6 +49,13 @@ describe("describeScan", () => {
       "1 note in Keep's trash will be skipped.",
       "2 files are not readable as a note and will be listed.",
     ]);
+  });
+
+  it("mentions entries of the folder that were not looked at", () => {
+    expect(describeScan(scan({ leftOut: 2 }), "keep", "attachments/keep")).toContain(
+      "2 entries of the folder are links or have names that cannot be read, and were left out.",
+    );
+    expect(reportRows(report({ leftOut: 2 }))).toContainEqual({ label: "Left out (links, unreadable names)", value: 2 });
   });
 
   it("leaves out what does not apply", () => {
@@ -72,12 +81,12 @@ describe("the report", () => {
   it("says why a run ended early and that running it again is safe", () => {
     expect(describeStop(report())).toBeNull();
     expect(describeStop(report({ stopped: "stopped", remaining: 24 }))).toBe(
-      "Stopped. 24 notes were not reached. Run the import again to bring in the rest: nothing is imported twice.",
+      "Stopped. 24 notes were not reached. Run the import again to bring in the rest: notes that are already there are skipped.",
     );
     expect(
       describeStop(report({ stopped: "5 notes in a row could not be written", remaining: 1 })),
     ).toBe(
-      "Stopped: 5 notes in a row could not be written. 1 note was not reached. Run the import again to bring in the rest: nothing is imported twice.",
+      "Stopped: 5 notes in a row could not be written. 1 note was not reached. Run the import again to bring in the rest: notes that are already there are skipped.",
     );
   });
 

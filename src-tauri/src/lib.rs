@@ -174,6 +174,15 @@ pub fn run() {
             keep_import_write,
             keep_import_close,
         ])
+        .on_page_load(|webview, payload| {
+            // A page that starts over has no import in progress: nothing of
+            // an export folder chosen earlier may stay readable for it (#74)
+            if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Started {
+                if let Some(state) = webview.try_state::<keep_import::KeepImportState>() {
+                    state.forget();
+                }
+            }
+        })
         .on_window_event(|window, event| {
             // However the capture overlay dies (finish, Escape, Alt+F4),
             // drop the frozen frame and restore the main window

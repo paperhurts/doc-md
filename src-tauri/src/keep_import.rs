@@ -11,9 +11,13 @@
 //! - **Where it reads:** only the folder a person chose in the operating
 //!   system's own dialog, which this side opens. The page cannot name a
 //!   folder. Inside it, only plain files directly in it, by name: no
-//!   sub-paths, no links, no hidden files.
-//! - **What it hands back:** the text of `.json` files (the notes). Other
-//!   files are copied into the vault without passing through the page.
+//!   sub-paths and no links. The folder is forgotten when the import ends
+//!   and whenever the page reloads.
+//! - **What it hands back:** the text of `.json` files (the notes). Any other
+//!   plain file of that folder can be copied into the vault, which is what an
+//!   import does with attachments; so what the page gains, for as long as an
+//!   import lasts, is that one folder as a whole. That is why a person has to
+//!   choose it, in a dialog whose title says what it is for.
 //! - **Where it writes:** inside the open vault, through the same path check
 //!   sync uses (`sync::files::inside`), and only by *creating* files
 //!   (`sync::files::write_new`). A name that is in use is reported, never
@@ -58,6 +62,13 @@ impl KeepImportState {
             *source = folder;
         }
     }
+
+    /// Drop the chosen folder. Called when an import ends, and by `lib.rs`
+    /// when the main window's page (re)loads: a page that starts over has no
+    /// import in progress, so nothing should still be readable for it.
+    pub fn forget(&self) {
+        self.set(None);
+    }
 }
 
 /// A file directly inside the export folder.
@@ -69,11 +80,23 @@ pub struct SourceFile {
 
 /// What the page learns about the chosen folder.
 #[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct KeepSource {
     /// The folder's last two names (`Takeout/Keep`), enough to recognise it.
     /// Not the whole path: it would end up in a report someone may paste.
     folder: String,
     files: Vec<SourceFile>,
+    /// Entries that are not in `files` although they might have been notes:
+    /// links, and names that are not valid Unicode. Shown to the user, so
+    /// that nothing in the folder goes missing without a word.
+    left_out: usize,
+}
+
+/// The plain files of a folder, and how many entries were passed over.
+#[derive(Debug, PartialEq)]
+struct Listing {
+    files: Vec<SourceFile>,
+    left_out: usize,
 }
 
 /// How a create-only write ended.
@@ -99,41 +122,57 @@ fn is_json(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".json")
 }
 
-/// Every plain file directly in `dir`. Folders, links and hidden files are
-/// left out, and so is a name that is not valid Unicode.
-fn list_source(dir: &Path) -> Result<Vec<SourceFile>, String> {
+/// Every plain file directly in `dir`, hidden ones included (a note whose
+/// title starts with a dot is exported under such a name). Sub-folders are
+/// not part of a Keep export and are passed by. Links, and names that are
+/// not valid Unicode, cannot be read by name and are counted as left out.
+fn list_source(dir: &Path) -> Result<Listing, String> {
     let entries = fs::read_dir(dir).map_err(|e| format!("Cannot read the folder: {}", e))?;
     let mut files = Vec::new();
+    let mut left_out = 0;
     for entry in entries {
         let entry = entry.map_err(|e| format!("Cannot read the folder: {}", e))?;
-        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
-            continue;
-        };
         // `symlink_metadata` describes a link itself, not what it points to
-        let Ok(meta) = fs::symlink_metadata(entry.path()) else {
-            continue;
-        };
-        if name.starts_with('.') || !meta.is_file() {
-            continue;
+        let meta = fs::symlink_metadata(entry.path());
+        match (entry.file_name().to_str(), meta) {
+            (Some(name), Ok(meta)) if meta.is_file() => {
+                files.push(SourceFile { name: name.to_string(), size: meta.len() });
+            }
+            (_, Ok(meta)) if meta.is_dir() => {}
+            _ => left_out += 1,
         }
-        files.push(SourceFile { name, size: meta.len() });
     }
     files.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(files)
+    Ok(Listing { files, left_out })
+}
+
+/// True for a folder that is really there, not a link to one.
+fn is_real_dir(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
 }
 
 /// The folder that holds the notes, given the folder that was picked: the
 /// folder itself, or `Keep` / `Takeout/Keep` inside it when it has no notes
 /// of its own (picking the unzipped `Takeout` folder is an easy slip).
+///
+/// It never leaves the picked folder: a `Keep` or `Takeout` that is a link
+/// to somewhere else is not stepped into.
 fn keep_folder(picked: &Path) -> PathBuf {
-    let has_notes = |dir: &Path| list_source(dir).is_ok_and(|files| files.iter().any(|f| is_json(&f.name)));
+    let has_notes =
+        |dir: &Path| list_source(dir).is_ok_and(|found| found.files.iter().any(|f| is_json(&f.name)));
     if has_notes(picked) {
         return picked.to_path_buf();
     }
-    [picked.join("Keep"), picked.join("Takeout").join("Keep")]
-        .into_iter()
-        .find(|dir| has_notes(dir))
-        .unwrap_or_else(|| picked.to_path_buf())
+    let keep = picked.join("Keep");
+    if is_real_dir(&keep) && has_notes(&keep) {
+        return keep;
+    }
+    let takeout = picked.join("Takeout");
+    let nested = takeout.join("Keep");
+    if is_real_dir(&takeout) && is_real_dir(&nested) && has_notes(&nested) {
+        return nested;
+    }
+    picked.to_path_buf()
 }
 
 /// The last two names of a path, `/`-separated.
@@ -154,7 +193,7 @@ fn source_file(dir: &Path, name: &str, max_bytes: u64) -> Result<PathBuf, String
     let bad = || format!("Not a file of the export: {}", name);
     let mut components = Path::new(name).components();
     let plain = matches!((components.next(), components.next()), (Some(Component::Normal(_)), None));
-    if !plain || name.starts_with('.') || name.contains('/') || name.contains('\\') || name.contains('\0') {
+    if !plain || name.contains('/') || name.contains('\\') || name.contains('\0') {
         return Err(bad());
     }
     let path = dir.join(name);
@@ -188,6 +227,8 @@ fn place(root: &Path, rel: &str, bytes: &[u8], modified: Option<u64>) -> Result<
             // it is a plain file, reached by exactly this spelling and by no
             // link, holding exactly these bytes.
             let same = meta.is_file()
+                // Sizes first: no need to read a large file to learn it is another one
+                && meta.len() == bytes.len() as u64
                 && files::inside(root, rel).is_ok()
                 && fs::read(&target).is_ok_and(|existing| existing == bytes);
             Ok(if same { Placed::Same } else { Placed::Taken })
@@ -242,14 +283,15 @@ pub async fn keep_import_pick(
         };
         let picked = fs::canonicalize(&picked).map_err(|e| format!("Cannot open that folder: {}", e))?;
         let folder = keep_folder(&picked);
-        let files = list_source(&folder)?;
-        Ok(Some((folder, files)))
+        let listing = list_source(&folder)?;
+        Ok(Some((folder, listing)))
     })
     .await?;
-    let Some((folder, files)) = found else {
+    let Some((folder, listing)) = found else {
         return Ok(None);
     };
-    let source = KeepSource { folder: short_name(&folder), files };
+    let source =
+        KeepSource { folder: short_name(&folder), files: listing.files, left_out: listing.left_out };
     state.set(Some(folder));
     Ok(Some(source))
 }
@@ -314,7 +356,7 @@ pub async fn keep_import_close(
     state: tauri::State<'_, KeepImportState>,
 ) -> Result<(), String> {
     main_window_only(&window)?;
-    state.set(None);
+    state.forget();
     Ok(())
 }
 
@@ -350,10 +392,25 @@ mod tests {
         fs::create_dir_all(dir.join("subfolder")).unwrap();
         fs::write(dir.join("subfolder").join("inner.json"), "{}").unwrap();
 
-        let files = list_source(&dir).unwrap();
+        fs::write(dir.join(".starts with a dot.json"), "{}").unwrap();
 
-        assert_eq!(names(&files), ["18c.aa.jpg", "Groceries.html", "Groceries.json", "夏祭り 🎉.json"]);
-        assert_eq!(files[0].size, 3);
+        let found = list_source(&dir).unwrap();
+
+        // Hidden files too: a note titled ".something" is exported under such a name
+        assert_eq!(
+            names(&found.files),
+            [
+                ".DS_Store",
+                ".starts with a dot.json",
+                "18c.aa.jpg",
+                "Groceries.html",
+                "Groceries.json",
+                "夏祭り 🎉.json"
+            ]
+        );
+        assert_eq!(found.files[2].size, 3);
+        // A sub-folder is not part of a Keep export and is not counted as left out
+        assert_eq!(found.left_out, 0);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -366,7 +423,10 @@ mod tests {
         std::os::unix::fs::symlink(elsewhere.join("secret.json"), dir.join("link.json")).unwrap();
         std::os::unix::fs::symlink(&elsewhere, dir.join("linked-folder")).unwrap();
 
-        assert!(list_source(&dir).unwrap().is_empty());
+        // Not listed, but counted: the user is told that something was left out
+        let found = list_source(&dir).unwrap();
+        assert!(found.files.is_empty());
+        assert_eq!(found.left_out, 2);
         assert!(read_note(&dir, "link.json").is_err());
         assert!(source_file(&dir, "link.json", MAX_ATTACHMENT_BYTES).is_err());
         let _ = fs::remove_dir_all(&dir);
@@ -392,6 +452,29 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn never_steps_through_a_link_to_find_the_notes() {
+        let elsewhere = temp_dir("folder-elsewhere");
+        fs::create_dir_all(elsewhere.join("Keep")).unwrap();
+        fs::write(elsewhere.join("Keep").join("Private.json"), "{}").unwrap();
+        fs::write(elsewhere.join("Other.json"), "{}").unwrap();
+
+        // `Keep` is a link to a folder outside the one that was picked
+        let picked = temp_dir("folder-link-keep");
+        std::os::unix::fs::symlink(&elsewhere, picked.join("Keep")).unwrap();
+        assert_eq!(keep_folder(&picked), picked);
+
+        // `Takeout` is a link, with a real-looking `Keep` behind it
+        let picked_two = temp_dir("folder-link-takeout");
+        std::os::unix::fs::symlink(&elsewhere, picked_two.join("Takeout")).unwrap();
+        assert_eq!(keep_folder(&picked_two), picked_two);
+
+        for dir in [&elsewhere, &picked, &picked_two] {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+
     #[test]
     fn shows_only_the_end_of_the_folder_path() {
         assert_eq!(short_name(Path::new("/Users/someone/Downloads/Takeout/Keep")), "Takeout/Keep");
@@ -406,7 +489,7 @@ mod tests {
         fs::write(dir.join("Shouty.JSON"), "{}").unwrap();
         fs::write(dir.join("photo.jpg"), [0xffu8, 0xd8]).unwrap();
         fs::write(dir.join("binary.json"), [0xffu8, 0xfe, 0x00]).unwrap();
-        fs::write(dir.join(".hidden.json"), "{}").unwrap();
+        fs::write(dir.join(".hidden.json"), "{\"title\": \".hidden\"}").unwrap();
         fs::create_dir_all(dir.join("folder.json")).unwrap();
         fs::create_dir_all(dir.join("sub")).unwrap();
         fs::write(dir.join("sub").join("inner.json"), "{}").unwrap();
@@ -415,14 +498,15 @@ mod tests {
 
         assert_eq!(read_note(&dir, "Note.json").unwrap(), "{\"title\": \"Note\"}");
         assert_eq!(read_note(&dir, "Shouty.JSON").unwrap(), "{}");
+        assert_eq!(read_note(&dir, ".hidden.json").unwrap(), "{\"title\": \".hidden\"}");
 
         let outside_name = outside.file_name().unwrap().to_string_lossy().to_string();
         for name in [
             "",
             "photo.jpg",
             "binary.json",
-            ".hidden.json",
             "folder.json",
+            ".",
             "missing.json",
             "sub/inner.json",
             "sub\\inner.json",
@@ -486,6 +570,19 @@ mod tests {
     }
 
     #[test]
+    fn a_second_run_knows_notes_with_emoji_accents_and_other_scripts_in_their_names() {
+        let vault = temp_dir("place-unicode");
+        // Accents both ways: one composed character, and a letter plus a combining mark
+        for rel in ["keep/🎉 Fête d'été — 夏祭り.md", "keep/Cafe\u{301} menu.md", "keep/Caf\u{e9} list.md"] {
+            assert_eq!(place(&vault, rel, b"text", Some(1_000_000)).unwrap(), Placed::Written, "{rel}");
+            assert_eq!(place(&vault, rel, b"text", Some(1_000_000)).unwrap(), Placed::Same, "{rel}");
+            assert_eq!(place(&vault, rel, b"other", None).unwrap(), Placed::Taken, "{rel}");
+        }
+        assert_eq!(fs::read_dir(vault.join("keep")).unwrap().count(), 3);
+        let _ = fs::remove_dir_all(&vault);
+    }
+
+    #[test]
     fn a_name_that_differs_only_in_capitals_is_taken_where_the_disk_says_so() {
         let vault = temp_dir("place-case");
         fs::create_dir_all(vault.join("keep")).unwrap();
@@ -540,10 +637,15 @@ mod tests {
         let source = KeepSource {
             folder: "Takeout/Keep".to_string(),
             files: vec![SourceFile { name: "Note.json".to_string(), size: 2 }],
+            left_out: 1,
         };
         assert_eq!(
             serde_json::to_value(&source).unwrap(),
-            serde_json::json!({ "folder": "Takeout/Keep", "files": [{ "name": "Note.json", "size": 2 }] })
+            serde_json::json!({
+                "folder": "Takeout/Keep",
+                "files": [{ "name": "Note.json", "size": 2 }],
+                "leftOut": 1
+            })
         );
     }
 
@@ -553,7 +655,7 @@ mod tests {
         assert_eq!(state.folder(), Err(NO_FOLDER.to_string()));
         state.set(Some(PathBuf::from("/somewhere/Takeout/Keep")));
         assert_eq!(state.folder(), Ok(PathBuf::from("/somewhere/Takeout/Keep")));
-        state.set(None);
+        state.forget();
         assert_eq!(state.folder(), Err(NO_FOLDER.to_string()));
     }
 }

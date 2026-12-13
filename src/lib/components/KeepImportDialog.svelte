@@ -170,6 +170,12 @@
             The notes are in <code>{keepImportStore.noteDir}/</code>. If this vault syncs, they reach your
             other devices with the next sync.
           </p>
+          {#if phase.refreshFailed}
+            <p class="mt-2 text-xs" style="color: var(--warning, #d97706);">
+              The notes are written, but the app could not refresh its list of files. They will show after
+              you restart doc-md.
+            </p>
+          {/if}
         </div>
         <div class="mt-4 flex shrink-0 justify-end gap-2">
           <button class="btn" onclick={copyReport}>{copied ? "Copied" : "Copy report"}</button>

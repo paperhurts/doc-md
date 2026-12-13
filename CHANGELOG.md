@@ -21,6 +21,7 @@
 - **Open notes come back after a restart** (#84) — the desktop app reopens the tabs you had open, with the same one active; the phone reopens the note you were in when iOS reloads the app.
 
 ### Fixes
+- **A note title that Windows reserves with an extension is now made safe** (found while building #74). `aux.notes`, `con.2024` and the like name a device on Windows whatever follows the dot, so a note with such a title could not be created or synced there. The file is now named `aux_.notes`; `CON` alone was already handled.
 - **Ctrl+I (Cmd+I on a Mac) now italicises the selected text** (#100). The key used to grow the selection to the whole line and leave the text unchanged. Pressing it again removes the `_…_` markers. Contributed by paarthjawalkar (PR #109).
 - **Undo right after switching tabs no longer replaces the note with the previous tab's text** (#91). Before, pressing Ctrl+Z in a tab you had just switched to brought back the other tab's text, and auto-save wrote it over the note. Each open note now has its own editor, so Undo only undoes edits made in the note you are looking at. A tab's undo history starts fresh each time you switch to it.
 - **Undo no longer reverts changes that came from outside the editor** (#91): another program changing the open file, or transcript lines being added. Undoing one of those used to save the older text over the file. Your own edits from before such a change can still be undone.
