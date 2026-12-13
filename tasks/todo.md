@@ -1,5 +1,19 @@
 # Session scratchpad
 
+## 2026-12-12: #126 and #127, Split-view preview. FIXED, waiting for Sid's look
+
+Branch `issue-126-preview-fixes`, stacked on `issue-74-keep-import`, same worktree. Not pushed.
+
+- [x] Failing tests first (`src/lib/editor/markdown.test.ts`, 16 tests, 10 failing on the old code)
+- [x] #126: the task marker is cut from the tokens, not from the source text while rendering
+- [x] #127: `renderMarkdown` leaves the frontmatter block out (`splitFrontmatter`)
+- [x] `npm test` (737), `npm run build`, browser mock mode (Groceries and Welcome in Split)
+- [x] Docs: README, CHANGELOG, PLAN, PROJECT_STATUS, `tasks/user.md`
+- [ ] Sid's look (Part 1 of the import test, step 7, or the browser steps in `tasks/user.md`)
+- [ ] Sid's word on the unused checkout `.claude/worktrees/issue-126-split-preview`
+- [ ] Sid's call on #124 (line breaks in the rendered pane)
+- [ ] On her go-ahead: push after the import branch, PR "Closes #126, closes #127"
+
 ## 2026-12-12: M4, Google Keep import from Takeout (#74). BUILT, waiting for Sid's test
 
 Plan (approved by Sid 2026-12-12): `~/.claude/plans/tranquil-puzzling-frost-of-6c5363ca-f5f0-4cea-a33f-dc53830f6f83.md`.

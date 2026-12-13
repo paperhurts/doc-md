@@ -6,7 +6,7 @@
 ## Current State
 - **Ports (#80, 2026-09-27):** HMR websocket moved off Tauri's default 1421 to **5422**; `vite preview` pinned to **4420** (strictPort). With dev on 5420, doc-md stays in its 5420 block of the machine port registry (`%APPDATA%\server-start\config.toml`).
 
-**Now: Phase 13 (mobile, #71). M4, the Google Keep import (#74), is BUILT (2026-12-12) on `issue-74-keep-import`, not pushed.** Everything a machine can check passes; what is left needs Sid: the real folder dialog in the desktop app, and her own export (steps in `tasks/user.md`). See "Recent Work (2026-12-12, M4 Keep import)".
+**Now: Phase 13 (mobile, #71). M4, the Google Keep import (#74), is BUILT (2026-12-12) on `issue-74-keep-import`, not pushed.** Everything a machine can check passes; what is left needs Sid: the real folder dialog in the desktop app, and her own export (steps in `tasks/user.md`). See "Recent Work (2026-12-12, M4 Keep import)". While the export was being prepared, the two Split-view bugs found on the way (#126, #127) were fixed on `issue-126-preview-fixes`, stacked on the import branch; see "Recent Work (2026-12-12, #126 and #127)".
 
 **Before that: M3 sync (#21) is DONE (2026-12-12), merged with PR #119.** It passed on real devices: the Mac, Sid's iPhone, and the two together (both directions, a same-line conflict, a note written on the phone and put away at once, the Mac with its window hidden). The TestFlight build made from the merge, 0.3.0 (7), is on Sid's phone and passed the put-away check the same evening. Still to check: Windows (#88). Next in the plan: M4, the Google Keep import (#74). See "Recent Work (2026-12-11 → 12, M3 sync)".
 
@@ -491,15 +491,38 @@ Plan approved by Sid: `~/.claude/plans/tranquil-puzzling-frost-of-6c5363ca-f5f0-
 
 **#74 acceptance criteria:**
 - [x] Fixture tests: text, checklist, labels, pinned, archived, trashed, colour ignored, attachments, untitled, duplicate titles, emoji/unicode titles, illegal file-name characters (`keepImport.test.ts`, `keepImportRun.test.ts`)
-- [x] Imported checklists render as live checkboxes in both views (Preview mode on desktop and the phone screen, by hand in mock mode; the split preview has #126)
+- [x] Imported checklists render as live checkboxes in both views (Preview mode on desktop and the phone screen, by hand in mock mode; the Split preview's #126 is fixed on the stacked branch)
 - [ ] Sid's full Keep export imports on desktop with a correct report and no lost notes (spot-check 10)
 - [x] README documents the import steps (Takeout → Keep only → unzip → import)
+
+## Recent Work (2026-12-12, #126 and #127: Split-view preview)
+Sid, with the Takeout export under way: "fix bugs found while we pause". Branch `issue-126-preview-fixes` in the same worktree (`.claude/worktrees/exciting-rosalind-015603`), **stacked on `issue-74-keep-import`** (the import's six commits, then these). Not pushed.
+
+**Why stacked:** the worktree has to keep the import for Sid's hands-on test, and this session may only write in its own worktree. One checkout now shows both, and Part 1 of the import test covers the preview too. The fix itself is one commit that touches only `src/lib/editor/markdown.ts` and tests; it can be moved onto `main` by itself if it should merge before the import.
+
+**The bugs** (on `main`, in v0.3.0, every platform; the rendered pane of Split view only):
+- **#126:** a task line showed its marker beside the checkbox ("☐ [ ] Milk"). `taskListPlugin` cut the marker from the list item's source text while rendering, but the text shown comes from the parsed children.
+- **#127:** a note's frontmatter showed as a rule and a large heading. markdown-it reads `key: value` lines followed by `---` as a heading.
+
+**Fix** (`src/lib/editor/markdown.ts`):
+- The marker is cut from the tokens in a core rule after inline parsing, and the state is kept on the list item; the renderer only draws the box. An empty task is a box too.
+- `renderMarkdown` renders `splitFrontmatter(source).body`: the block is left out, decided by the strict detector in `services/frontmatter.ts` (a note that merely opens with a rule keeps every line). The source pane and Preview mode are unchanged.
+
+**Verified:**
+- `src/lib/editor/markdown.test.ts`, the renderer's first test file: 16 tests, written first; 10 failed on the old code, 6 are guards that passed before and after (what only looks like a marker, text between rules that is not frontmatter). `npm test`: 737 tests in 51 files. `npm run build`.
+- Browser mock mode, port 5426: `inbox/Groceries.md` in Split, the note that showed both bugs, now shows eight clean checkboxes and no heading; `Welcome.md` (heading, bold, italics in a task, wikilink, tag, quote, code, link) renders as before. No console errors. Before and after: `.verify/preview-126-127-*.jpg`.
+
+**Not verified:** the desktop app (same renderer, no native code involved); other themes.
+
+**Left over, needs Sid's word:** an unused checkout I made before learning this session cannot write outside its own worktree: `.claude/worktrees/issue-126-split-preview` with the branch `issue-126-split-preview`, both at `main`, no changes, plus its `node_modules`. To remove on her OK.
+
+**Still open from the same family:** #124 (the rendered pane joins lines that have no blank line between them; one option flag, but it changes how every note renders, so it is Sid's call).
 
 ## Open Issues
 - #124 — Desktop preview joins single line breaks into one paragraph
 - #125 — Keep import: carry over rich formatting (bold, italics, headings)
-- #126 — Split preview shows the literal `[ ]` / `[x]` next to each checkbox
-- #127 — Split preview renders a note's frontmatter as a large heading
+- #126 — Split preview shows the literal `[ ]` / `[x]` next to each checkbox (fixed on `issue-126-preview-fixes`; closes with its PR)
+- #127 — Split preview renders a note's frontmatter as a large heading (fixed on `issue-126-preview-fixes`; closes with its PR)
 - #74 — M4: Import Google Keep notes from Takeout. Built on `issue-74-keep-import` (2026-12-12); open until Sid's export imports cleanly and the notes are on the phone
 - #111 — Sync: a note renamed on one device and edited on the other ends up as two notes
 - #112 — Phone: pull down on the home grid to sync
