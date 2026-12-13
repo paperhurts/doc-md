@@ -176,7 +176,7 @@ The token is stored in the operating system's keychain (Keychain on macOS and iO
 | Ctrl+Shift+F | Search all notes |
 | Ctrl+Shift+G | Graph view |
 | Ctrl+B | Bold selected text |
-| Ctrl+I | Italic selected text (not working at the moment, see #100) |
+| Ctrl+I | Italic selected text |
 | Ctrl+E | Inline code |
 | Ctrl+Shift+S | Strikethrough |
 | Ctrl+Shift+H | Cycle heading (H1→H2→H3→none) |
