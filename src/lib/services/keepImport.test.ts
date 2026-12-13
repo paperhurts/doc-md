@@ -445,11 +445,15 @@ describe("keepToMarkdown", () => {
 });
 
 describe("an imported checklist in the app", () => {
-  it("renders as checkboxes in the preview", () => {
-    const html = renderMarkdown(body("Groceries"));
+  it("renders in the preview as checkboxes and nothing else", () => {
+    // The whole note as it is on disk, frontmatter included
+    const html = renderMarkdown(md("Groceries"));
     const boxes = html.match(/<input[^>]*type="checkbox"[^>]*>/g) ?? [];
     expect(boxes).toHaveLength(4);
     expect(boxes.filter((b) => /\bchecked\b/.test(b))).toHaveLength(2);
+    // No marker left beside a box (#126), no frontmatter shown as a heading (#127)
+    expect(html).not.toMatch(/\[[ xX]\]/);
+    expect(html).not.toMatch(/<h\d|<hr|tags:|google-keep/);
   });
 
   it("shows as ticked and unticked lines on the phone's card, with its labels", () => {

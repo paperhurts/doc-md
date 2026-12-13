@@ -1,5 +1,6 @@
 import MarkdownIt from "markdown-it";
 import katex from "katex";
+import { splitFrontmatter } from "../services/frontmatter";
 
 const WIKILINK_RE = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
 const TAG_RE = /(?:^|\s)(#[a-zA-Z][\w/-]*)/g;
@@ -30,20 +31,39 @@ function wikilinkPlugin(md: MarkdownIt) {
   };
 }
 
+/** `[ ]`, `[x]` or `[X]` at the start of a list item, followed by a space or nothing. */
+const TASK_MARKER = /^\[([ xX])\](?:\s+|$)/;
+
+/**
+ * Task lists: `- [ ] text` renders as a checkbox followed by the text.
+ *
+ * The marker is cut out of the parsed tokens, once inline parsing is done.
+ * (An earlier version cut it from the item's source text while rendering,
+ * which was too late: the text shown comes from the parsed children, so the
+ * preview read "☐ [ ] Milk", #126.)
+ */
 function taskListPlugin(md: MarkdownIt) {
-  md.renderer.rules.list_item_open = (tokens, idx) => {
-    const next = tokens[idx + 2]; // inline content
-    if (next?.type === "inline" && next.content) {
-      if (next.content.startsWith("[ ] ")) {
-        next.content = next.content.slice(4);
-        return '<li class="task-item"><input type="checkbox" disabled> ';
-      }
-      if (next.content.startsWith("[x] ") || next.content.startsWith("[X] ")) {
-        next.content = next.content.slice(4);
-        return '<li class="task-item"><input type="checkbox" checked disabled> ';
-      }
+  md.core.ruler.push("task_list", (state) => {
+    const tokens = state.tokens;
+    for (let i = 0; i + 2 < tokens.length; i++) {
+      // A list item's text is its first paragraph: item, paragraph, inline
+      if (tokens[i].type !== "list_item_open" || tokens[i + 1].type !== "paragraph_open") continue;
+      const inline = tokens[i + 2];
+      const first = inline.type === "inline" ? inline.children?.[0] : undefined;
+      if (!first || first.type !== "text") continue;
+      const marker = TASK_MARKER.exec(first.content);
+      if (!marker) continue;
+
+      first.content = first.content.slice(marker[0].length);
+      inline.content = inline.content.slice(marker[0].length);
+      tokens[i].meta = { ...tokens[i].meta, task: marker[1] === " " ? "open" : "done" };
     }
-    return "<li>";
+  });
+
+  md.renderer.rules.list_item_open = (tokens, idx) => {
+    const task: unknown = tokens[idx].meta?.task;
+    if (task !== "open" && task !== "done") return "<li>";
+    return `<li class="task-item"><input type="checkbox"${task === "done" ? " checked" : ""} disabled> `;
   };
 }
 
@@ -150,6 +170,15 @@ const md = new MarkdownIt({
   .use(mathPlugin)
   .use(imagePlugin);
 
+/**
+ * A note's markdown as HTML, for the preview pane.
+ *
+ * The frontmatter block is left out: it is the note's data (pinned, tags,
+ * dates), not its text, and markdown would read `key: value` lines followed
+ * by `---` as a rule and a large heading (#127). The same strict detector as
+ * everywhere else decides what counts: a note that merely opens with a rule
+ * keeps every line.
+ */
 export function renderMarkdown(source: string, env?: RenderEnv): string {
-  return md.render(source, env ?? {});
+  return md.render(splitFrontmatter(source).body, env ?? {});
 }
