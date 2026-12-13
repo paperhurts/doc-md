@@ -8,16 +8,18 @@ Branch `issue-74-keep-import`, in the worktree `.claude/worktrees/exciting-rosal
 
 **What only you can do:** click through the system's folder dialog in the real app (my tools cannot drive a development build's window), and bring your own export.
 
-## What I need from you first
+## What I needed from you first (both settled, 2026-12-13)
 
-1. **Your export.** [takeout.google.com](https://takeout.google.com) → **Deselect all** → tick **Keep** → Next step → Create export. When Google's e-mail arrives, download the `.zip` and unzip it on the Mac, **outside this repository and outside your notes folder** (for example a new folder `keep-takeout` in your home folder), so no git command and no sync can pick it up. Tell me where the `Takeout` folder is.
-2. **Two or three notes you do not mind me reading:** one plain text note, one checklist with labels, one with a picture. Tell me their file names inside `Takeout/Keep/`. I read only those, to compare today's real format with my invented test notes.
+1. **Your export.** It is on the Mac, unzipped in `~/keep-takeout/export` (a private folder in your home folder, outside this repository and outside any notes folder, so no git command and no sync can pick it up).
+2. **Notes for me to read: none needed.** Over the whole folder I ran only `node scripts/keep-check.mjs survey <folder>`, which prints counts: how many files of each type, which JSON field names occur, how many notes are pinned, archived, untitled or in the trash, how many attachments are missing. No titles, no text, no labels. It found no field the importer does not know, so I opened none of your notes.
 
-I will not open your other notes. Over the whole folder I only run `node scripts/keep-check.mjs survey <folder>`, which prints counts: how many files of each type, which JSON field names occur, how many notes are pinned, archived, untitled or in the trash, how many attachments are missing. No titles, no text, no labels.
+Nothing about your export is written in this repository, an issue or a pull request: not its contents, not its file names, not its counts. The counts are in our chat.
 
 ## Part 1: the invented export in the real app (about 2 minutes)
 
 This checks the one thing I could not: the real folder dialog and the real file system.
+
+**Optional now.** Part 2 goes through the same folder dialog and the same file code with your own export, so you can go straight there. Do this part first only if you want to see the invented export.
 
 1. **Start the test app.** Tell me "start the import test app", or run this yourself (I ran exactly this; the window opens after about half a minute, longer the first time):
 
@@ -41,23 +43,37 @@ cd .claude/worktrees/exciting-rosalind-015603 && printf %s "$PWD/src/lib/service
 8. Run the import once more (steps 3 to 6). **Expected:** Notes imported **0**, Already in the vault **27**, Pictures 0.
 9. **Tell me "sample done"** (and anything that looked off). I then check from here that the files carry Keep's dates and that every note matches the export.
 
-## Part 2: your export, into a scratch vault (rehearsal, about 5 minutes)
+## Part 2: your export in the real app, into a scratch vault (about 5 minutes)
 
-Nothing reaches your real vault or your phone in this part.
+Nothing reaches your real vault or your phone in this part. The scratch vault is `~/keep-takeout/scratch-vault`, beside the export and outside this repository.
 
-1. Tell me "ready for part 2". I point the test app at a fresh, empty scratch vault and run the counts-only survey over your export, so we know what to expect: how many notes, how many pictures, how many in the trash.
-2. In the test app: **⌘K** → `keep` → **Return**, choose your `Takeout/Keep` folder (choosing `Takeout` works too), read the preview, press **Import**.
-3. **Tell me the numbers in the report.** If it lists files that were not imported, their names are your note titles: tell me how many there are and what the message after the colon says, not the names (unless you do not mind).
-4. I run the check script (`verify`): for every note of the export that is not in Keep's trash, is there an imported note with the same dates, the same text, the same checklist and the same labels? It prints counts.
-5. **Spot-check ten notes of your choice** in the test app against Keep: a long one, a checklist, one with labels, one with a picture, a pinned one, an archived one, an untitled one, one with an odd title, your oldest and your newest.
+**Already done from here (2026-12-13), without opening a note:** a rehearsal that ran the app's own import code over your export into `~/keep-takeout/dry-run-vault`. Every note was imported, nothing was left out or reported; the check script found each one with the same dates, text, checklist, labels and pictures; every imported note reads back through the app's own note and phone-card code; and a second run wrote nothing. What a rehearsal cannot do is the system's folder dialog and the Rust file code. That is this part.
+
+1. Tell me **"start the import test app"**. I point it at the empty scratch vault and start it (the window is titled **doc-md (import test)**; it does not sync).
+2. **⌘K** → `keep` → **Return**. In the folder dialog press **⌘⇧G**, type `~/keep-takeout/export/Takeout`, press **Return**, then **Open**. (If macOS asks whether doc-md may access the folder: Allow.)
+3. **Expected preview:** the note and attachment counts I gave you in chat, nothing in Keep's trash, nothing unreadable. Press **Import**.
+4. **Expected report:** the same counts; "Not imported" is 0 and nothing is listed as missing.
+5. Tell me **"import done"**. I then compare the scratch vault with the rehearsal file by file (they must be identical, dates included) and run the check script (`verify`).
+6. Open one of your checklists, switch to **Preview** (top right of the editor) and tick a box: it stays ticked, and the note's file says `[x]`. Then switch to **Split**: the right-hand pane shows the boxes with their text, no `[ ]` beside a box, no heading made of "tags: …", and a note typed line by line shows line by line (the Split-view fixes in the section below).
+7. **Spot-check ten notes of your choice** against Keep: a long one, a checklist, one with labels, one with a picture, a pinned one, an archived one, an untitled one, one with an odd title, your oldest and your newest.
 
 ## Part 3: for real, and onto the phone
+
+**This part puts the imported notes on GitHub, in your private notes repository `paperhurts/dm-notes`.** That is how they reach the phone; I checked on 2026-12-13 that the repository is private. Parts 1 and 2 stay on the Mac. If some notes should not be there, say so before this part.
 
 1. **Decide where your notes live on the Mac.** Nothing on the Mac is connected to `paperhurts/dm-notes` right now (the sync test's set-up was removed), so the import needs a vault that is. Tell me the folder you want (a new, empty one is fine, for example a `notes` folder in Documents). I then give you the one command that starts this branch's app on it. In the app you connect it once: Settings → Sync, `paperhurts/dm-notes`, a token (README → "Sync between devices"; a new fine-grained token takes a minute). An empty folder simply receives your phone's notes. I cannot rehearse this step for you: it needs your token, which I must never see.
 2. Run the import there, same steps. The report should match Part 2's.
 3. Leave the app open and let it sync. The notes go up in one sync; pictures go up one by one, and GitHub allows about 500 uploads an hour, so a large photo collection takes a while (sync carries on by itself; the survey tells us the number beforehand).
 4. **On the phone**, after its next sync: the Keep notes are in the grid, newest edit first, mixed in by date with your other notes; pinned ones under Pinned; archived ones under ☰ → Archive; labels as chips. Open an old note: the line at the bottom reads "Edited" with its Keep date, not today's. Tick a checklist item.
 5. **Tell me "test passed"** (or what was off). Only then do I push the branch and open the pull request.
+
+## When it is all done: the copies of your export
+
+Each of these holds your Keep notes. I delete none of them without your word; when the import is on your phone, tell me which should go.
+
+- The `.zip` you downloaded on the Mac (Downloads) and the one in `sidignore/` in the main checkout (git ignores that folder on this Mac through a local rule).
+- `~/keep-takeout/`: the unzipped export (`export`), the rehearsal (`dry-run-vault`) and the scratch vault (`scratch-vault`).
+- The copy on your Windows PC.
 
 ## To undo an import
 
