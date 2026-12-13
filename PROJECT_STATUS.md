@@ -460,8 +460,8 @@ Plan approved by Sid: `~/.claude/plans/tranquil-puzzling-frost-of-6c5363ca-f5f0-
 - `/keep/` is git-ignored, next to `/attachments/` and `/daily/` (this repository doubles as a vault).
 
 **Verified:**
-- `npm test`: 720 tests in 50 files (104 new: 45 converter, 30 run, 7 wording, 17 flow and dialog, 4 mock backend, 1 folder spelling). `npm run build`.
-- `cargo test --no-default-features`: 103 tests (19 new: 15 in `keep_import.rs`, 4 for `write_new`). `cargo check --target aarch64-apple-ios`: clean.
+- `npm test`: 721 tests in 50 files (105 new: 45 converter, 30 run, 7 wording, 17 flow and dialog, 5 mock backend, 1 folder spelling). `npm run build`.
+- `cargo test --no-default-features`: 105 tests (21 new: 17 in `keep_import.rs`, 4 for `write_new`). `cargo check --target aarch64-apple-ios`: clean.
 - **Times survive sync** (`keepImportRun.test.ts`): an import into one in-memory vault, a sync to the fake GitHub, a sync down to a second vault; every note there has Keep's edit time and the phone's card order is Keep's.
 - **Browser mock mode, port 5426, by hand:** the command from the palette, the preview (27 notes, 4 attachments + 1 missing, 1 in the trash, 2 unreadable), the report (27 / 3 pictures / 1 other / 1 skipped / 2 not imported), the notes in the tree; an imported checklist ticked in Preview mode and on the phone screen (`?mobile=1`), each saved to the file; the phone grid with the imported notes in order of their Keep dates, pinned under Pinned, labels as chips, a picture card, an untitled card, "Edited Feb 11, 2024" under an old note. No console errors. Screenshots: `.verify/m4-*.jpg`.
 - **The desktop test app** ("doc-md (import test)", identifier `com.docmd.app.keeptest`, scratch vault `.verify/keep-test-vault`, port 5427) builds and starts from the worktree.
@@ -471,7 +471,8 @@ Plan approved by Sid: `~/.claude/plans/tranquil-puzzling-frost-of-6c5363ca-f5f0-
   - A timestamp past the year 9999 threw inside the converter and ended the run without a report. Such a time now reads as "no time", and a note the converter cannot handle is listed and the run goes on.
   - "The page can only read `.json`" was too strong: it can have any plain file of the chosen folder copied into the vault and read it there. The docs now say what is true (the page gains that one folder for the length of an import), and the folder is also forgotten whenever the page reloads.
   - `Keep` / `Takeout` inside the chosen folder were followed even when they were links. Not any more.
-  - Hidden `.json` files, links and unreadable names never reached the report. Hidden files are listed now; links and unreadable names are counted and shown as "left out".
+  - Hidden `.json` files, links and unreadable names never reached the report. Hidden notes are listed now; links and unreadable names are counted and shown as "left out".
+  - The automated review of that fix then caught what it opened: with hidden files allowed, a home folder picked by mistake would have made `.npmrc` and the like copyable. Now only hidden *notes* are offered, a hidden file is never copied, and a folder with no notes in it is not remembered at all.
   - Two Keep notes alike in every way were merged into one. Both are kept now.
   - A failed refresh of the file list after a good run cost the report. The report now shows, with a note.
   - "Nothing is imported twice" overpromised for notes edited or moved since: reworded.

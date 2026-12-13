@@ -11,13 +11,15 @@
 //! - **Where it reads:** only the folder a person chose in the operating
 //!   system's own dialog, which this side opens. The page cannot name a
 //!   folder. Inside it, only plain files directly in it, by name: no
-//!   sub-paths and no links. The folder is forgotten when the import ends
-//!   and whenever the page reloads.
+//!   sub-paths, no links, and of the hidden files only notes (`.x.json`). A
+//!   folder with no notes in it is not remembered at all. The folder is
+//!   forgotten when the import ends and whenever the page reloads.
 //! - **What it hands back:** the text of `.json` files (the notes). Any other
-//!   plain file of that folder can be copied into the vault, which is what an
-//!   import does with attachments; so what the page gains, for as long as an
-//!   import lasts, is that one folder as a whole. That is why a person has to
-//!   choose it, in a dialog whose title says what it is for.
+//!   visible plain file of that folder can be copied into the vault, which
+//!   is what an import does with attachments; so what the page gains, for as
+//!   long as an import lasts, is the visible files of that one folder. That
+//!   is why a person has to choose it, in a dialog whose title says what it
+//!   is for.
 //! - **Where it writes:** inside the open vault, through the same path check
 //!   sync uses (`sync::files::inside`), and only by *creating* files
 //!   (`sync::files::write_new`). A name that is in use is reported, never
@@ -122,10 +124,25 @@ fn is_json(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".json")
 }
 
-/// Every plain file directly in `dir`, hidden ones included (a note whose
-/// title starts with a dot is exported under such a name). Sub-folders are
-/// not part of a Keep export and are passed by. Links, and names that are
-/// not valid Unicode, cannot be read by name and are counted as left out.
+/// The `._name` twins macOS writes beside files on disks that cannot hold
+/// its metadata. Never a note, whatever the name ends in.
+fn is_apple_double(name: &str) -> bool {
+    name.starts_with("._")
+}
+
+/// Whether a file of the folder is offered to the page at all. A hidden file
+/// only when it is a note by its name (a note titled ".something" is
+/// exported as ".something.json"). Everything else that starts with a dot
+/// stays out of reach: should a folder be picked by mistake, its `.npmrc`,
+/// `.netrc` or shell history are neither listed nor readable nor copyable.
+fn is_offered(name: &str) -> bool {
+    !name.starts_with('.') || (is_json(name) && !is_apple_double(name))
+}
+
+/// Every plain file directly in `dir` that an import may use (`is_offered`).
+/// Sub-folders are not part of a Keep export and are passed by. Links, and
+/// names that are not valid Unicode, cannot be read by name and are counted
+/// as left out.
 fn list_source(dir: &Path) -> Result<Listing, String> {
     let entries = fs::read_dir(dir).map_err(|e| format!("Cannot read the folder: {}", e))?;
     let mut files = Vec::new();
@@ -136,7 +153,9 @@ fn list_source(dir: &Path) -> Result<Listing, String> {
         let meta = fs::symlink_metadata(entry.path());
         match (entry.file_name().to_str(), meta) {
             (Some(name), Ok(meta)) if meta.is_file() => {
-                files.push(SourceFile { name: name.to_string(), size: meta.len() });
+                if is_offered(name) {
+                    files.push(SourceFile { name: name.to_string(), size: meta.len() });
+                }
             }
             (_, Ok(meta)) if meta.is_dir() => {}
             _ => left_out += 1,
@@ -144,6 +163,12 @@ fn list_source(dir: &Path) -> Result<Listing, String> {
     }
     files.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(Listing { files, left_out })
+}
+
+/// True when a folder holds at least one note file. A folder that holds none
+/// is not a Keep export, and is not remembered as one.
+fn has_notes(listing: &Listing) -> bool {
+    listing.files.iter().any(|f| is_json(&f.name))
 }
 
 /// True for a folder that is really there, not a link to one.
@@ -158,18 +183,17 @@ fn is_real_dir(path: &Path) -> bool {
 /// It never leaves the picked folder: a `Keep` or `Takeout` that is a link
 /// to somewhere else is not stepped into.
 fn keep_folder(picked: &Path) -> PathBuf {
-    let has_notes =
-        |dir: &Path| list_source(dir).is_ok_and(|found| found.files.iter().any(|f| is_json(&f.name)));
-    if has_notes(picked) {
+    let holds_notes = |dir: &Path| list_source(dir).is_ok_and(|found| has_notes(&found));
+    if holds_notes(picked) {
         return picked.to_path_buf();
     }
     let keep = picked.join("Keep");
-    if is_real_dir(&keep) && has_notes(&keep) {
+    if is_real_dir(&keep) && holds_notes(&keep) {
         return keep;
     }
     let takeout = picked.join("Takeout");
     let nested = takeout.join("Keep");
-    if is_real_dir(&takeout) && is_real_dir(&nested) && has_notes(&nested) {
+    if is_real_dir(&takeout) && is_real_dir(&nested) && holds_notes(&nested) {
         return nested;
     }
     picked.to_path_buf()
@@ -207,9 +231,18 @@ fn source_file(dir: &Path, name: &str, max_bytes: u64) -> Result<PathBuf, String
     Ok(path)
 }
 
+/// One attachment of the export, by name. Attachments are never hidden
+/// files, so a name that starts with a dot is refused (see `is_offered`).
+fn attachment_file(dir: &Path, name: &str) -> Result<PathBuf, String> {
+    if name.starts_with('.') {
+        return Err(format!("Not a file of the export: {}", name));
+    }
+    source_file(dir, name, MAX_ATTACHMENT_BYTES)
+}
+
 /// The text of one note file of the export.
 fn read_note(dir: &Path, name: &str) -> Result<String, String> {
-    if !is_json(name) {
+    if !is_json(name) || is_apple_double(name) {
         return Err(format!("Not a note of the export: {}", name));
     }
     let path = source_file(dir, name, MAX_NOTE_BYTES)?;
@@ -290,6 +323,12 @@ pub async fn keep_import_pick(
     let Some((folder, listing)) = found else {
         return Ok(None);
     };
+    if !has_notes(&listing) {
+        // Not a Keep export (the wrong folder was picked): nothing of it is
+        // remembered, listed or readable. The app says so and offers to
+        // choose again.
+        return Ok(Some(KeepSource { folder: short_name(&folder), files: Vec::new(), left_out: 0 }));
+    }
     let source =
         KeepSource { folder: short_name(&folder), files: listing.files, left_out: listing.left_out };
     state.set(Some(folder));
@@ -324,7 +363,7 @@ pub async fn keep_import_copy(
     let folder = state.folder()?;
     let vault = bound_vault(&vault_state, &vault).await?;
     blocking(move || {
-        let source = source_file(&folder, &name, MAX_ATTACHMENT_BYTES)?;
+        let source = attachment_file(&folder, &name)?;
         let bytes = fs::read(&source).map_err(|e| format!("Read error: {}", e))?;
         place(&vault.root, &dest, &bytes, modified)
     })
@@ -393,22 +432,19 @@ mod tests {
         fs::write(dir.join("subfolder").join("inner.json"), "{}").unwrap();
 
         fs::write(dir.join(".starts with a dot.json"), "{}").unwrap();
+        fs::write(dir.join("._Groceries.json"), [0u8, 5, 22, 7]).unwrap();
+        fs::write(dir.join(".npmrc"), "secret=1").unwrap();
 
         let found = list_source(&dir).unwrap();
 
-        // Hidden files too: a note titled ".something" is exported under such a name
+        // Of the hidden files only notes are listed (a note titled ".something"
+        // is exported under such a name): never .DS_Store, a ._ twin, or a
+        // dot-file that happens to sit in a folder picked by mistake
         assert_eq!(
             names(&found.files),
-            [
-                ".DS_Store",
-                ".starts with a dot.json",
-                "18c.aa.jpg",
-                "Groceries.html",
-                "Groceries.json",
-                "夏祭り 🎉.json"
-            ]
+            [".starts with a dot.json", "18c.aa.jpg", "Groceries.html", "Groceries.json", "夏祭り 🎉.json"]
         );
-        assert_eq!(found.files[2].size, 3);
+        assert_eq!(found.files[1].size, 3);
         // A sub-folder is not part of a Keep export and is not counted as left out
         assert_eq!(found.left_out, 0);
         let _ = fs::remove_dir_all(&dir);
@@ -499,6 +535,7 @@ mod tests {
         assert_eq!(read_note(&dir, "Note.json").unwrap(), "{\"title\": \"Note\"}");
         assert_eq!(read_note(&dir, "Shouty.JSON").unwrap(), "{}");
         assert_eq!(read_note(&dir, ".hidden.json").unwrap(), "{\"title\": \".hidden\"}");
+        fs::write(dir.join("._Note.json"), "{}").unwrap();
 
         let outside_name = outside.file_name().unwrap().to_string_lossy().to_string();
         for name in [
@@ -506,6 +543,7 @@ mod tests {
             "photo.jpg",
             "binary.json",
             "folder.json",
+            "._Note.json",
             ".",
             "missing.json",
             "sub/inner.json",
@@ -519,6 +557,37 @@ mod tests {
             assert!(read_note(&dir, name).is_err(), "{:?} should be refused", name);
         }
         let _ = fs::remove_file(&outside);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn never_copies_a_hidden_file() {
+        // Attachments of a Keep export are never hidden files. If the home
+        // folder were picked by mistake, its dot-files (.npmrc, .netrc, shell
+        // history) must not be copyable into the vault, where the page could
+        // read them.
+        let dir = temp_dir("hidden-copy");
+        fs::write(dir.join(".npmrc"), "secret=1").unwrap();
+        fs::write(dir.join(".note.json"), "{}").unwrap();
+        fs::write(dir.join("photo.jpg"), [1u8]).unwrap();
+
+        assert!(attachment_file(&dir, ".npmrc").is_err());
+        assert!(attachment_file(&dir, ".note.json").is_err());
+        assert!(attachment_file(&dir, "photo.jpg").is_ok());
+        // And a hidden file can only be read as a note when it is one by name
+        assert!(read_note(&dir, ".npmrc").is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_folder_without_notes_is_not_one_to_remember() {
+        let dir = temp_dir("no-notes");
+        fs::write(dir.join("holiday.jpg"), [1u8]).unwrap();
+        fs::write(dir.join("todo.txt"), "x").unwrap();
+        assert!(!has_notes(&list_source(&dir).unwrap()));
+
+        fs::write(dir.join("Note.json"), "{}").unwrap();
+        assert!(has_notes(&list_source(&dir).unwrap()));
         let _ = fs::remove_dir_all(&dir);
     }
 

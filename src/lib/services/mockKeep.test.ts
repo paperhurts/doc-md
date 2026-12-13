@@ -51,6 +51,23 @@ describe("mockKeep", () => {
     );
   });
 
+  it("does not remember a folder without notes, and never copies a hidden file", async () => {
+    mockKeep.setNextPick(new Map<string, string | Uint8Array>([["holiday.jpg", new Uint8Array([1])]]));
+    expect(await mockKeep.pick()).toEqual({ folder: "Takeout/Keep", leftOut: 0, files: [] });
+    await expect(mockKeep.copy("holiday.jpg", "attachments/keep/h.jpg", null)).rejects.toThrow(
+      "No export folder is chosen",
+    );
+
+    mockKeep.setNextPick(
+      new Map<string, string | Uint8Array>([
+        ["Note.json", "{}"],
+        [".npmrc", "secret=1"],
+      ]),
+    );
+    await mockKeep.pick();
+    await expect(mockKeep.copy(".npmrc", "attachments/keep/x", null)).rejects.toThrow("Not a file of the export");
+  });
+
   it("hands back whatever the test puts in the next dialog, once", async () => {
     mockKeep.setNextPick(null);
     expect(await mockKeep.pick()).toBeNull();

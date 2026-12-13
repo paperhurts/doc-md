@@ -86,6 +86,11 @@ export const mockKeep = {
     chosen = await (nextPick ?? sampleExport)();
     nextPick = null;
     if (!chosen) return null;
+    // Like the backend: a folder without notes is not remembered, and nothing of it is listed
+    if (![...chosen.keys()].some((name) => /\.json$/i.test(name))) {
+      chosen = null;
+      return { folder: "Takeout/Keep", leftOut: 0, files: [] };
+    }
     return {
       folder: "Takeout/Keep",
       leftOut: 0,
@@ -108,7 +113,8 @@ export const mockKeep = {
 
   async copy(name: string, dest: string, modified: number | null): Promise<PlaceResult> {
     const content = folder().get(name);
-    if (content === undefined) throw new Error(`Not a file of the export: ${name}`);
+    // Like the backend: attachments are never hidden files
+    if (content === undefined || name.startsWith(".")) throw new Error(`Not a file of the export: ${name}`);
     return place(dest, typeof content === "string" ? utf8(content) : content, modified);
   },
 
