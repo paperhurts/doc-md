@@ -500,6 +500,7 @@ Plan approved by Sid: `~/.claude/plans/tranquil-puzzling-frost-of-6c5363ca-f5f0-
 - #125 — Keep import: carry over rich formatting (bold, italics, headings)
 - #126 — Split preview shows the literal `[ ]` / `[x]` next to each checkbox
 - #127 — Split preview renders a note's frontmatter as a large heading
+- #128 — Keep import: warn when the chosen export folder is inside the open vault
 - #74 — M4: Import Google Keep notes from Takeout. Built on `issue-74-keep-import` (2026-12-12); open until Sid's export imports cleanly and the notes are on the phone
 - #111 — Sync: a note renamed on one device and edited on the other ends up as two notes
 - #112 — Phone: pull down on the home grid to sync
