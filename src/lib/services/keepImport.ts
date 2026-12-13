@@ -169,14 +169,31 @@ export function isImageAttachment(attachment: KeepAttachment): boolean {
   return attachmentKind(attachment) === "image";
 }
 
-/** Text safe to put between the `[` and `]` of a markdown link, on one line. */
+/**
+ * Text for between the `[` and `]` of a markdown link, on one line. Square
+ * brackets become round ones: an escaped bracket is valid markdown, but the
+ * phone's cards and the editor's live preview read links with simpler rules
+ * and would show the raw markdown instead of the label.
+ */
 function linkText(raw: string): string {
-  return raw.replace(/\s+/g, " ").trim().replace(/[\\[\]]/g, "\\$&");
+  return raw
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\[/g, "(")
+    .replace(/\]/g, ")")
+    .replace(/\\/g, "/");
 }
 
-/** A URL that cannot end a markdown link early or break out of it. */
+const percent = (c: string) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`;
+
+/** A URL for inside `(…)`: nothing in it can end the link early. */
 function linkTarget(url: string): string {
-  return url.trim().replace(/[\s()<>]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
+  return url.trim().replace(/[\s()<>]/g, percent);
+}
+
+/** A URL written on its own, where round brackets are harmless. */
+function bareUrl(url: string): string {
+  return url.trim().replace(/[\s<>]/g, percent);
 }
 
 /**
@@ -219,9 +236,8 @@ export function keepToMarkdown(note: KeepNote, attachmentPaths: ReadonlyMap<stri
 
   if (note.links.length > 0) {
     const lines = note.links.map((link) => {
-      const target = linkTarget(link.url);
       const label = linkText(link.title);
-      return label ? `- [${label}](${target})` : `- ${target}`;
+      return label ? `- [${label}](${linkTarget(link.url)})` : `- ${bareUrl(link.url)}`;
     });
     sections.push(`## Links\n\n${lines.join("\n")}`);
   }

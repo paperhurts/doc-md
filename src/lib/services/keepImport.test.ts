@@ -325,11 +325,42 @@ describe("keepToMarkdown", () => {
         "",
         "## Links",
         "",
-        "- [The \\[long\\] read](https://example.com/long-read)",
-        "- https://example.org/wiki/Tide_%28sea%29",
+        "- [The (long) read](https://example.com/long-read)",
+        "- https://example.org/wiki/Tide_(sea)",
         "",
       ].join("\n"),
     );
+  });
+
+  it("writes link previews so that every view of the app can read them", () => {
+    const parsed = parseKeepNote(
+      JSON.stringify({
+        title: "x",
+        annotations: [
+          { title: "[PDF] Tide tables\n2024", url: "https://example.com/a b(1).pdf" },
+          { title: "", url: " https://example.com/q?x=<1> " },
+        ],
+      }),
+    );
+    if (parsed.kind !== "note") throw new Error("expected a note");
+    const out = splitFrontmatter(keepToMarkdown(parsed.note, new Map())).body;
+    expect(out).toBe(
+      [
+        "## Links",
+        "",
+        // No square brackets inside the label, and nothing in the address that could end the link early
+        "- [(PDF) Tide tables 2024](https://example.com/a%20b%281%29.pdf)",
+        "- https://example.com/q?x=%3C1%3E",
+        "",
+      ].join("\n"),
+    );
+    // The phone's card shows the label, not markdown
+    const card = buildCard("/vault/keep/x.md", keepToMarkdown(parsed.note, new Map()), 0);
+    expect(card.lines.map((l) => l.text)).toEqual([
+      "Links",
+      "• (PDF) Tide tables 2024",
+      "• https://example.com/q?x=%3C1%3E",
+    ]);
   });
 
   it("keeps the exact title in frontmatter when the file name had to differ", () => {

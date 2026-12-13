@@ -531,6 +531,23 @@ mod tests {
     }
 
     #[test]
+    fn answers_have_the_shape_the_page_expects() {
+        // src/lib/services/keepImportRun.ts: PlaceResult = "written" | "same" | "taken"
+        assert_eq!(serde_json::to_string(&Placed::Written).unwrap(), "\"written\"");
+        assert_eq!(serde_json::to_string(&Placed::Same).unwrap(), "\"same\"");
+        assert_eq!(serde_json::to_string(&Placed::Taken).unwrap(), "\"taken\"");
+        // src/lib/services/keepImportBackend.ts: KeepSource
+        let source = KeepSource {
+            folder: "Takeout/Keep".to_string(),
+            files: vec![SourceFile { name: "Note.json".to_string(), size: 2 }],
+        };
+        assert_eq!(
+            serde_json::to_value(&source).unwrap(),
+            serde_json::json!({ "folder": "Takeout/Keep", "files": [{ "name": "Note.json", "size": 2 }] })
+        );
+    }
+
+    #[test]
     fn the_chosen_folder_is_forgotten_when_the_import_closes() {
         let state = KeepImportState::default();
         assert_eq!(state.folder(), Err(NO_FOLDER.to_string()));

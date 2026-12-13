@@ -1,7 +1,7 @@
 # Mobile App Design (Phase 13)
 
 Goal: a doc-md app on Sid's iPhone good enough to **retire Google Keep**. Android follows.
-Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPhone from TestFlight. M2, the Keep-style shell (#73), is done (2026-12-11): it passed in the simulator and on Sid's iPhone (see "As built" below). M3 sync (#21) is built (2026-12-12) and waiting for its test against the real notes repository and on the iPhone (see "Sync engine").
+Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPhone from TestFlight. M2, the Keep-style shell (#73), is done (2026-12-11). M3 sync (#21) is done (2026-12-12): Mac and iPhone stay in step through `paperhurts/dm-notes` (see "Sync engine"). M4, the Google Keep import (#74), is built (2026-12-12) and waiting for the run against Sid's own export (see "Google Keep import from Takeout").
 
 ## Decisions
 
@@ -269,22 +269,53 @@ The shell follows the spec above, with these differences and additions. Code: `s
 
 ## Google Keep import from Takeout (#74)
 
-A one-time desktop job: pick the unzipped `Takeout/Keep/` folder. Sync then carries the notes to the phone.
+A one-time desktop job: **Import from Google Keep…** in the command palette, pick the unzipped `Takeout/Keep/` folder. Sync then carries the notes to the phone, which needs nothing new: it already reads `pinned`, `archived` and `tags`. Steps for a user: README → "Import from Google Keep".
 
 | Keep JSON | doc-md |
 |---|---|
-| `title` / first words / `keep-<created>` | filename in `keep/` (sanitized, deduped with ` 2`) |
-| `textContent` | body |
+| `title` | file name in `keep/`, through `sanitizeTitle`; a taken name gets ` 2`. When the file name had to differ from the title, the exact title is kept as `title: "…"` in frontmatter |
+| no title | `YYYY-MM-DD HHmm` from the created time: the name the app gives its own untitled notes, so the phone shows the card without a title, as Keep did |
+| `textContent` | body, exactly as typed (line endings normalised, no markdown escaping) |
 | `listContent[{text, isChecked}]` | `- [ ] text` / `- [x] text` |
-| `labels[{name}]` | frontmatter `tags:` |
-| `isPinned`, `isArchived` | frontmatter `pinned`, `archived` |
-| `color` | ignored (doc-md uses themes, not per-note colors) |
-| `isTrashed` | skipped (counted in the report) |
-| `attachments[{filePath, mimetype}]` | copied to `attachments/keep/`, embedded `![](…)`; audio is linked |
-| `annotations[{title, url}]` | a `Links` list at the end |
-| `createdTimestampUsec`, `userEditedTimestampUsec` | frontmatter `created`, `updated` |
+| `labels[{name}]` | frontmatter `tags: [a, b]` (through `cleanLabel`) |
+| `isPinned`, `isArchived` | frontmatter `pinned: true`, `archived: true` |
+| `isTrashed` | skipped, counted in the report |
+| `attachments[{filePath, mimetype}]` | copied to `<attachment folder>/keep/` (default `attachments/keep/`); pictures embedded at the top of the note, audio and other files linked |
+| `annotations[{title, url}]` | a `## Links` list at the end |
+| `createdTimestampUsec`, `userEditedTimestampUsec` | frontmatter `created`, `updated` (ISO 8601, UTC), **and the file's modified time is set to the edit time** |
+| `color`, `sharees`, `textContentHtml` / `textHtml` | ignored: themes replace colours (Sid, 2026-09-27); sharees are other people's e-mail addresses; rich formatting is #125 |
 
-Plus `source: google-keep` in frontmatter. The importer never overwrites existing files and ends with a report ("Imported N notes, M images, skipped K trashed"). It's a pure-TS converter with fixture tests. **Takeout's format drifts over time, so the fixtures are checked against 2–3 of Sid's real (non-sensitive) exported notes before this ships.**
+Plus `source: google-keep`.
+
+### As built (2026-12-12)
+
+| Part | Where | Does |
+|---|---|---|
+| Converter | `src/lib/services/keepImport.ts` (pure) | `parseKeepNote`, `keepStem`, `keepToMarkdown`. Lenient reader: a missing or mistyped field is empty, unknown fields are ignored. Frontmatter is built on an empty document with `setTags` / `setFlag` / `setField` and joined to the body with `composeNote`, so a note whose own text starts with `---` can never be read as frontmatter |
+| Run | `src/lib/services/keepImportRun.ts` (pure, file access behind `KeepImportHost`) | `scanExport` reads and parses everything and writes nothing (the preview); `runImport` copies attachments, writes notes, builds the report |
+| Wording | `src/lib/services/keepImportText.ts` | The preview's sentences, the report's rows, the clipboard text |
+| Backend | `src-tauri/src/keep_import.rs` | Five commands: `keep_import_pick` (opens the system folder dialog), `_read`, `_copy`, `_write`, `_close` |
+| Flow | `stores/keepImport.svelte.ts`, `components/KeepImportDialog.svelte` | choose → preview → Import → progress (Stop) → report (Copy report) |
+| Browser / tests | `services/keepImportBackend.ts`, `services/mockKeep.ts` | Outside Tauri the "chosen folder" is the invented export in `src/lib/services/__fixtures__/keep-takeout/` |
+
+**What a run guarantees**
+
+- **Nothing in the vault is replaced.** The backend only creates files. `sync::files::write_new` writes a temporary file and *links* it into place: unlike a rename, a link fails when the name is taken, so there is no moment in which another file could be written over, and no reader sees half a note. (On a volume without hard links it creates the file directly, which keeps the same promise.) A taken name is answered with `taken` and the run tries ` 2`, ` 3`….
+- **A second run adds nothing that is already there.** A file with the same name and exactly the same bytes is answered with `same` and counted as "already in the vault". So a run that was stopped, or that failed half-way, is finished by running it again. A note edited since the import no longer has the same bytes: it is left alone and Keep's version arrives beside it, once.
+- **Every file is accounted for:** read = imported + already there + trashed + not imported + not reached.
+- **A note is never imported without an attachment that is in the export.** If a copy fails, the note is listed as not imported and comes in whole on a later run. An attachment the export itself lacks is different: the note is imported and listed under "imported with something missing". (Takeout is known to write `.jpeg` in the JSON and `.jpg` on disk; the run finds the one file with the same name before the extension.)
+- **After five notes in a row fail to write** (full disk, vault switched), the run stops instead of failing a thousand times.
+- **No note text in the report.** Problems are a file name and a fixed phrase. The JSON parser's own message is never passed on: it quotes the text it stopped at.
+
+**Edit times.** The phone's home grid sorts by each file's modified time, so an import that stamped every note "now" would scramble it. Each note's file time is set to Keep's `userEditedTimestampUsec` (the created time when Keep has none) in the same write that creates the file. Sync needs no change: a push records each file's own time in the commit message and the pulling device sets it (see "Last edited survives a pull"). `keepImportRun.test.ts` takes an import through a sync to a second device and checks that its grid is in Keep's order. In the app, `vaultStore.filesAdded()` refreshes the tree and index without marking anything as edited now.
+
+**What the page can and cannot do** (the three questions from the sync review: where, what, what it builds on):
+
+- *Where it reads:* only the folder a person chose in the system's folder dialog, which Rust opens (`blocking_pick_folder`). No command takes a folder path from the page. Inside the folder: plain files directly in it, by plain name; no sub-paths, links or hidden files. The folder is forgotten when the import ends.
+- *What it gets back:* the text of `.json` files. Attachments are copied by Rust and never pass through the page. Of the folder's path it sees only the last two names (`Takeout/Keep`), so a pasted report does not carry a home folder.
+- *Where it writes:* inside the open vault (`sync::files::inside`: no links, no other spelling, no way out), create-only, main window only, and bound to the vault the import started in, like a sync pass.
+
+**Checked against real data:** the fixtures are invented and follow the documented format. `scripts/keep-check.mjs survey <folder>` prints what a real export is made of as counts and JSON key names only (it flags any key the importer does not know); `verify <folder> <vault>` checks an import against the export without sharing code with the importer. Takeout's format drifts, so run the survey before relying on an old importer.
 
 ## Photos (#75, MVP)
 

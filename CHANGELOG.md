@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Features
+- **Import from Google Keep** (#74) — bring your Keep notes in from a Google Takeout export. On a computer, run **Import from Google Keep…** from the command palette and choose the unzipped `Takeout/Keep` folder; with sync on, the notes reach the phone by themselves.
+  - Checklists become checkboxes, labels become tags, pinned and archived notes stay pinned and archived, pictures are copied to `attachments/keep/` and shown in the note, voice recordings are linked, and link previews become a Links list. Notes in Keep's trash are skipped.
+  - Each note keeps the date it was last edited in Keep, so the newest-first grid on the phone is in the order you know.
+  - The app shows what it found before writing anything, and reports afterwards: imported, pictures, skipped, and any file it could not import, by name.
+  - Nothing in the vault is replaced (a taken name gets a number), and running the import again does not import anything twice.
+  - Not carried over: note colours, who a note was shared with, reminders, and bold / italics / headings inside a note (#125). Steps: README → "Import from Google Keep".
 - **Sync between devices** (#21) — connect a vault to a private GitHub repository that you own (Settings → Sync) and it stays in step on every device: when the app starts, about 20 seconds after you stop editing, whenever the phone app is opened or put away, and on a computer on window focus and about every 5 minutes, also while its window is hidden. "Sync now" does it at once.
   - Connecting shows what it will do first (files to upload, to download, in both) and never deletes or overwrites: a note that exists on both sides with different text is kept twice.
   - Two devices editing different lines of a note are merged, including ticks on neighbouring checklist items. Editing the same line keeps both versions: the other device's is saved beside the note as `Name (conflict from <device> <date> <time>).md`, with a notice and a list in Settings → Sync. An edit always beats a delete.

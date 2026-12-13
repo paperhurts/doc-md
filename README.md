@@ -17,6 +17,7 @@ Notes are stored as **plain markdown files** on disk. No proprietary formats, no
 - **Sticky notes** — Pop any note out as a small always-on-top desktop sticky (📌 Stick button or command palette). Toggle all stickies from the tray; positions persist across restarts. Each sticky keeps the theme that was active when you popped it out — switch themes between pop-outs to build a color-coded desktop mosaic
 - **System tray** — Closing the window minimizes to the tray (setting-gated); tray menu: Show, Toggle sticky notes, Quit
 - **Sync between devices** — Connect a vault to a private GitHub repository and it stays in step on every device, by itself. Edits to different lines of the same note merge; edits to the same line keep both versions as two notes. See [Sync between devices](#sync-between-devices)
+- **Import from Google Keep** — Bring your Keep notes in from a Google Takeout export: checklists, labels, pins, archive, pictures, and each note's own date. See [Import from Google Keep](#import-from-google-keep)
 - **Wiki links** — `[[note-name]]` linking with `[[` autocomplete, Ctrl+Click navigation, and backlinks panel
 - **Full-text search** — MiniSearch-powered instant search with highlighted snippets (Ctrl+Shift+F)
 - **Graph view** — D3 force-directed visualization with current-note highlighting and folder coloring (Ctrl+Shift+G)
@@ -84,7 +85,7 @@ npm test
 cd src-tauri && cargo test --lib
 ```
 
-Running `npm run dev` and opening http://localhost:5420 in a plain browser starts the app in **mock mode**. Add `?mobile=1` (http://localhost:5420/?mobile=1) to get the phone UI instead of the desktop one; a phone-sized window (390×844) shows it as it looks on an iPhone. In mock mode an in-memory demo vault backs all file operations, so the full UI (including kanban, live preview, and image paste) works without Tauri. Sync works there too, against an in-memory stand-in for GitHub: Settings → Sync accepts any repository name and any made-up token of ten characters or more, and nothing leaves the page. This mode powers the screenshot verification in `.verify/` (git-ignored).
+Running `npm run dev` and opening http://localhost:5420 in a plain browser starts the app in **mock mode**. Add `?mobile=1` (http://localhost:5420/?mobile=1) to get the phone UI instead of the desktop one; a phone-sized window (390×844) shows it as it looks on an iPhone. In mock mode an in-memory demo vault backs all file operations, so the full UI (including kanban, live preview, and image paste) works without Tauri. Sync works there too, against an in-memory stand-in for GitHub: Settings → Sync accepts any repository name and any made-up token of ten characters or more, and nothing leaves the page. **Import from Google Keep…** imports an invented sample export (no folder dialog in a browser). This mode powers the screenshot verification in `.verify/` (git-ignored).
 
 ## Project Structure
 
@@ -108,6 +109,7 @@ doc-md/
 │       ├── lib.rs          # App entry, plugin registration
 │       ├── watcher.rs      # File system watcher (desktop only)
 │       ├── sync/           # Vault sync host: keychain, GitHub transport, file bytes
+│       ├── keep_import.rs  # Google Keep import: reads the chosen export folder, creates files
 │       └── commands/       # Tauri command handlers (file I/O, vault)
 ├── PLAN.md                 # 10-phase implementation plan
 ├── PROJECT_STATUS.md       # Current project state
@@ -158,6 +160,41 @@ The token is stored in the operating system's keychain (Keychain on macOS and iO
 - **Disconnect** (Settings → Sync) removes the token from that device. Notes stay where they are, on the device and in the repository. To cut a device off from elsewhere, revoke its token on github.com.
 - Don't also commit to the synced folder by hand with git. Cloning the repository somewhere else to browse its history is fine.
 - Each computer vault has its own connection; the phone has one vault.
+
+## Import from Google Keep
+
+A one-time job on a computer (Windows, macOS or Linux). If the vault syncs, the notes reach your phone with the next sync.
+
+1. Go to [takeout.google.com](https://takeout.google.com). Press **Deselect all**, tick **Keep** only, and create the export. Google sends a link when it is ready.
+2. Download the `.zip` and unzip it. Inside is `Takeout/Keep/`: one `.json` file per note, with pictures and recordings beside them.
+3. In doc-md, open the command palette (Ctrl/⌘ + K) and run **Import from Google Keep…**. Choose the `Keep` folder (choosing `Takeout` works too).
+4. doc-md shows what it found: how many notes, how many attachments, how many are in Keep's trash. Nothing is written until you press **Import**.
+5. When it is done you get a report: notes imported, pictures, skipped from the trash, and any file that could not be imported, by name. **Copy report** puts it on the clipboard.
+
+**What comes over**
+
+| In Keep | In doc-md |
+|---|---|
+| A note | One file in `keep/`, named after its title |
+| A note without a title | Named by the date and time it was created (`2021-03-04 1722`), which the phone shows as an untitled note |
+| A checklist | `- [ ]` / `- [x]` lines: live checkboxes in Preview mode and on the phone |
+| Labels | `tags: [a, b]` in the note's frontmatter |
+| Pinned, archived | `pinned: true`, `archived: true` |
+| Pictures | Copied to `attachments/keep/` (inside your attachment folder from Settings) and shown at the top of the note |
+| Voice recordings | Copied to the same folder and linked, not embedded |
+| Link previews | A **Links** list at the end of the note |
+| Created and last edited | `created:` and `updated:` in the frontmatter, and the file's own date is set to the last edit, so notes sort the way they did in Keep, on every device |
+| Notes in Keep's trash | Skipped, and counted in the report |
+
+Every imported note also gets `source: google-keep`. Not brought over: note colours, who a note was shared with, reminders (Takeout does not export them), and bold, italics and headings inside a note (the text comes over plain; [#125](https://github.com/paperhurts/doc-md/issues/125)).
+
+**Good to know**
+
+- **Nothing in your vault is replaced.** If `keep/` already has a note with that name, the imported one gets a number (`Groceries 2`).
+- **Running it again is safe.** A note that is already there, unchanged, is not imported twice, so an import that was stopped or hit a problem can simply be run again. A note you have edited since is left alone, and Keep's version comes in beside it once.
+- A title that cannot be a file name (`Q3: plan/ideas?`) is tidied for the file name, and the exact title is kept as `title:` in the frontmatter.
+- A picture that a note names but that is not in the export is listed in the report; the note is imported without it.
+- To try it without an export, the repository has an invented one: choose `src/lib/services/__fixtures__/keep-takeout/Keep`.
 
 ## Keyboard Shortcuts
 
