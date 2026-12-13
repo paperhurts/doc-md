@@ -4,7 +4,7 @@
 
 A full-featured, local-first markdown knowledge management app built with **Tauri 2** (Rust desktop shell) and a **Svelte 5** web frontend. Notes are stored as plain markdown files on disk. All indexing, search, and parsing runs in the frontend TypeScript layer.
 
-**Target platforms**: Windows, macOS, iOS, Android (via Tauri 2). Mobile design: `docs/MOBILE.md` (Phase 13).
+**Target platforms**: Windows, macOS, Linux, iOS (via Tauri 2); Android is planned (#79). Mobile design: `docs/MOBILE.md` (Phase 13).
 
 ---
 

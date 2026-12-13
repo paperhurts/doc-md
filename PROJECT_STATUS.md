@@ -57,7 +57,7 @@ Test infrastructure added (#35): Vitest (59 TS tests) + cargo tests (7), browser
 - **Tauri 2** (Rust) — file I/O, FS watcher, window management
 - **Svelte 5** (TypeScript) — UI, all indexing/search/parsing (MiniSearch)
 - **No backend process** — all logic in frontend JS
-- **Target platforms**: Windows, macOS, iOS, Android
+- **Target platforms**: Windows, macOS and Linux (installers with every release), iOS (TestFlight). Android is planned (#79), not built yet.
 
 ## Recent Work (2026-04-03)
 - Code review: 11 issues fixed (PRs #15, #16)
