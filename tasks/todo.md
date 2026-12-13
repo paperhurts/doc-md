@@ -33,7 +33,8 @@ Sid's calls: desktop and phone both automatic; conflicts = notice + list in Sett
 - [x] Final runs: `npm test` 614, `npm run build`, `cargo test --no-default-features` 84, iOS check clean
 - [x] The Mac account name taken out of the handoff's paths, in the files and in the then-unpushed commits (the repository is public)
 - [x] Pushed; PR #119 ("Closes #21", "Closes #115"); note on #79 (Android needs its own way to finish a sync after the app is hidden)
-- [ ] After the merge, Sid: the one-minute put-away check on the TestFlight build (`tasks/user.md`); Windows on #88
+- [x] After the merge, Sid: TestFlight build 0.3.0 (7) installed over the development build; put-away check passed on it (saved 20:11:00.9, in the repository 20:11:06)
+- [ ] Windows, on #88
 
 ## 2026-12-09 → 12-11: M2 mobile shell (#73) + reopen open notes (#84). DONE, pushed as a PR
 

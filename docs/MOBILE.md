@@ -190,7 +190,7 @@ What it takes, and why each part is needed:
 - The page's own `visibilitychange` handler still calls `beforeSuspend()` too (it is all there is on other platforms). The two calls make one save and one pass, unless the second save wrote something the pass under way may have missed.
 - Still true: a pass that iOS does cut short (no time granted, half a minute not enough for a large upload) is safe, and the next pass picks up where it stopped.
 - Checked on the iPhone (2026-12-12, development build): app put away at 17:38:59, the note in the repository at 17:39:02. Only the two native parts together were tried on the device. That each is needed on its own is reasoning from how iOS and WebKit treat the two processes, not something measured; if this is ever simplified, try the simpler form on a phone first.
-- Not yet checked on a TestFlight build, where the page talks to Rust over Tauri's custom protocol (the development build falls back to `postMessage`). The hook does not depend on which, but it has only run one way.
+- Checked on a TestFlight build as well (0.3.0 (7), 2026-12-12), where the page talks to Rust over Tauri's custom protocol instead of the development build's `postMessage` fallback: a note last saved at 20:11:00.9 as the app was put away was in the repository at 20:11:06.
 - Android (#79) will need its own answer; nothing calls the hook there.
 
 ### What does not sync
