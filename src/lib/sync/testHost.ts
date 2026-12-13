@@ -1,0 +1,163 @@
+/**
+ * An in-memory vault that implements `SyncHost` against a `FakeGitHub`:
+ * the "device" in the sync core's tests. Two of them on one `FakeGitHub`
+ * are two devices sharing a notes repo.
+ *
+ * Test support only; the app's real host is `stores/sync.svelte.ts` + Rust.
+ */
+import { base64ToBytes, bytesToBase64, decodeUtf8, gitBlobSha, utf8 } from "./gitBlob";
+import type { FakeGitHub } from "./fakeGitHub";
+import { NetworkError } from "./github";
+import type {
+  ApiResponse,
+  ApplyResult,
+  HttpMethod,
+  LocalChange,
+  LocalFile,
+  RelPath,
+  Sha,
+  SyncHost,
+  SyncState,
+} from "./types";
+
+interface MemoryFile {
+  bytes: Uint8Array;
+  modified: number;
+}
+
+export class MemoryVault implements SyncHost {
+  files = new Map<RelPath, MemoryFile>();
+  state: SyncState | null = null;
+  /** Paths with unsaved text in an editor: changes to them are skipped. */
+  busy = new Set<RelPath>();
+  /** The device's clock, ms. Tests move it by hand. */
+  time = Date.UTC(2026, 11, 11, 12, 0, 0);
+  /** When true, every GitHub call fails as if there were no network. */
+  offline = false;
+  /** Runs before each local change: the place to simulate a save landing mid-sync. */
+  beforeApply: ((change: LocalChange) => void) | null = null;
+  /** Files that exist but cannot be read right now (locked by another program, no permission). */
+  unreadable = new Set<RelPath>();
+  /** Sizes to report from the scan instead of the real ones (a "60 MB" file without 60 MB). */
+  reportedSize = new Map<RelPath, number>();
+  /** Every change made to the vault by sync, in order. */
+  applied: LocalChange[] = [];
+  /** Paths given to `hash`, one entry per call. */
+  hashed: RelPath[][] = [];
+  /** Waits requested through `sleep`, ms. */
+  slept: number[] = [];
+
+  constructor(readonly github: FakeGitHub) {}
+
+  // --------------------------------------------------------- test conveniences
+
+  /** Save a file, as the user (or the app) would. */
+  write(path: RelPath, content: string | Uint8Array, modified = this.time): void {
+    this.files.set(path, { bytes: typeof content === "string" ? utf8(content) : content, modified });
+  }
+
+  remove(path: RelPath): void {
+    this.files.delete(path);
+  }
+
+  text(path: RelPath): string | null {
+    const file = this.files.get(path);
+    return file ? decodeUtf8(file.bytes) : null;
+  }
+
+  modified(path: RelPath): number | undefined {
+    return this.files.get(path)?.modified;
+  }
+
+  paths(): RelPath[] {
+    return [...this.files.keys()].sort();
+  }
+
+  private shaOf(path: RelPath): Sha | null {
+    const file = this.files.get(path);
+    return file ? gitBlobSha(file.bytes) : null;
+  }
+
+  // ------------------------------------------------------------------ SyncHost
+
+  async api(method: HttpMethod, path: string, body?: unknown, etag?: string | null): Promise<ApiResponse> {
+    if (this.offline) throw new NetworkError();
+    try {
+      return this.github.handle(method, path, body, etag);
+    } catch (e) {
+      // A test's `intercept` threw: the connection dropped mid-request
+      throw new NetworkError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  async scan(): Promise<LocalFile[]> {
+    return [...this.files].map(([path, file]) => ({
+      path,
+      size: this.reportedSize.get(path) ?? file.bytes.length,
+      modified: file.modified,
+    }));
+  }
+
+  async hash(paths: RelPath[]): Promise<Record<RelPath, Sha | null>> {
+    this.hashed.push([...paths]);
+    const entries: [RelPath, Sha | null][] = [];
+    for (const path of paths) {
+      const sha = this.shaOf(path);
+      if (sha) entries.push([path, this.unreadable.has(path) ? null : sha]);
+    }
+    return Object.fromEntries(entries);
+  }
+
+  async readText(path: RelPath): Promise<string | null> {
+    if (this.unreadable.has(path)) throw new Error(`Read error: ${path} is in use`);
+    return this.text(path);
+  }
+
+  async uploadBlob(path: RelPath): Promise<{ sha: Sha } | { error: ApiResponse } | { missing: true }> {
+    const file = this.files.get(path);
+    if (!file) return { missing: true };
+    const res = await this.api("POST", "git/blobs", {
+      content: bytesToBase64(file.bytes),
+      encoding: "base64",
+    });
+    if (res.status !== 201) return { error: res };
+    return { sha: (JSON.parse(res.body) as { sha: Sha }).sha };
+  }
+
+  async applyLocal(change: LocalChange): Promise<ApplyResult> {
+    this.beforeApply?.(change);
+    // Like the real backend: a file that cannot be read cannot be checked, so it is not replaced
+    if (this.unreadable.has(change.path)) return "skipped";
+    if (this.busy.has(change.path)) return "skipped";
+    if (this.shaOf(change.path) !== change.expect) return "skipped";
+
+    if (change.kind === "delete") {
+      this.files.delete(change.path);
+    } else if (change.kind === "writeText") {
+      this.write(change.path, change.text, change.modified ?? this.time);
+    } else {
+      const res = await this.api("GET", `git/blobs/${change.sha}`);
+      if (res.status !== 200) throw new Error(`download failed: ${res.status}`);
+      const body = JSON.parse(res.body) as { content: string };
+      this.write(change.path, base64ToBytes(body.content), change.modified ?? this.time);
+    }
+    this.applied.push(change);
+    return "applied";
+  }
+
+  async loadState(): Promise<SyncState | null> {
+    return this.state ? (JSON.parse(JSON.stringify(this.state)) as SyncState) : null;
+  }
+
+  async saveState(state: SyncState): Promise<void> {
+    this.state = JSON.parse(JSON.stringify(state)) as SyncState;
+  }
+
+  now(): number {
+    return this.time;
+  }
+
+  async sleep(ms: number): Promise<void> {
+    this.slept.push(ms);
+  }
+}

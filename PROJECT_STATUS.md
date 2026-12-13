@@ -1,12 +1,14 @@
 # Project Status
 
-**Last updated**: 2026-12-11 (M2 done: the Keep-style phone shell passed Sid's iPhone test)
+**Last updated**: 2026-12-12 (M3 sync built; the round trip against the real notes repository passed on the Mac; the iPhone test is next)
 **Release**: v0.3.0 **PUBLISHED** 2026-08-12 (7 artifacts, all platforms, unsigned — #43 on hold). Took 3 tag attempts; release CI hardened: ubuntu-24.04 runner (libspa needs newer pipewire than 22.04; Linux artifacts need glibc ≥ 2.39), macOS 10.15 deployment target (whisper std::filesystem), Apple signing env gated on non-empty credentials (empty GitHub secret = empty env var = tauri-cli tries to sign). Windows attempt-1 failure was only a transient WiX download.
 
 ## Current State
 - **Ports (#80, 2026-09-27):** HMR websocket moved off Tauri's default 1421 to **5422**; `vite preview` pinned to **4420** (strictPort). With dev on 5420, doc-md stays in its 5420 block of the machine port registry (`%APPDATA%\server-start\config.toml`).
 
-**Now: Phase 13 (mobile, #71). M2 (#73) and #84 are DONE (2026-12-11).** The Keep-style phone shell passed in browser mock mode, in the iOS 27.2 simulator, and in Sid's test on her iPhone (dev build from the Mac, 2026-12-11). It ships with the PR from `issue-73-mobile-shell`, which also carries `main` as of 2026-12-11 (#91, #96, #97, #106 fixes). **To get it on the phone without the Mac:** after the PR merges, GitHub → Actions → iOS (TestFlight) → Run workflow on `main`. Next: **M3 sync (#21)**. Phone autocorrect is on by default: the Return-in-checklist problem seen in the simulator (#98) does not happen with the on-screen keyboard on Sid's iPhone. **#88** (Windows re-test after Tauri 2.13) is still open and now also covers this branch's desktop changes. See "Recent Work (2026-12-09, M2 phone shell)".
+**Now: Phase 13 (mobile, #71). M3 sync (#21) is DONE (2026-12-12), merged with PR #119.** It passed on real devices: the Mac, Sid's iPhone, and the two together (both directions, a same-line conflict, a note written on the phone and put away at once, the Mac with its window hidden). Still to check: the put-away fix on a TestFlight build (one minute, `tasks/user.md`) and Windows (#88). Next in the plan: M4, the Google Keep import (#74). See "Recent Work (2026-12-11 → 12, M3 sync)".
+
+**Before that: M2 (#73) and #84 are DONE (2026-12-11).** The Keep-style phone shell passed in browser mock mode, in the iOS 27.2 simulator, and in Sid's test on her iPhone (dev build from the Mac, 2026-12-11). It ships with the PR from `issue-73-mobile-shell`, which also carries `main` as of 2026-12-11 (#91, #96, #97, #106 fixes). **To get it on the phone without the Mac:** after the PR merges, GitHub → Actions → iOS (TestFlight) → Run workflow on `main`. Next: **M3 sync (#21)**. Phone autocorrect is on by default: the Return-in-checklist problem seen in the simulator (#98) does not happen with the on-screen keyboard on Sid's iPhone. **#88** (Windows re-test after Tauri 2.13) is still open and now also covers this branch's desktop changes. See "Recent Work (2026-12-09, M2 phone shell)".
 
 Phases 1-9 complete; Phase 10 (Plugin System) not started. v0.2.0 shipped the July 2026 wave (user-tested 2026-07-18):
 - Preview-edit view mode (#36) — CM6 live preview, 3 view modes, Ctrl+Shift+E
@@ -31,7 +33,7 @@ Test infrastructure added (#35): Vitest (59 TS tests) + cargo tests (7), browser
 | 8. Command Palette | **COMPLETE** | — |
 | 9. Polish | **COMPLETE** | — |
 | 10. Plugin System | **NOT STARTED** | — |
-| 13. Mobile (iOS first) | **IN PROGRESS** | M1 done (TestFlight, 2026-12-10); M2 shell #73 + #84 done (2026-12-11); next M3 sync #21, then M4–M6. See #71 + docs/MOBILE.md |
+| 13. Mobile (iOS first) | **IN PROGRESS** | M1 done (TestFlight, 2026-12-10); M2 shell #73 + #84 done (2026-12-11); M3 sync #21 built (2026-12-12), real-repo test passed on the Mac, iPhone test open; then M4–M6. See #71 + docs/MOBILE.md |
 
 ## What's been built
 - **File management**: Open vault, file tree with icons, create/rename/delete notes, FS watcher for live external changes
@@ -349,13 +351,99 @@ Sid found it while testing #97. On branch `issue-106-palette-keys`, **stacked on
 - `SearchModal.svelte` and `DialogHost.svelte` bind their key handler in the same two places. Left alone: closing or cancelling twice has no visible effect. Noted on #106.
 - A spare checkout made by mistake for this fix (`.claude/worktrees/issue-106-palette-keys`, no commits) was deleted on 2026-12-10 with Sid's OK.
 
+## Recent Work (2026-12-11 → 12, M3 sync)
+Plan approved by Sid: `~/.claude/plans/cuddly-stirring-hummingbird-of-265dc8bf-d15c-4b1f-b24a-5817c63a2396.md`. Branch `issue-21-github-sync` in the worktree `.claude/worktrees/issue-21-github-sync`. **Merged as PR #119 on 2026-12-12**: Sid's handoff test passed on the Mac and the iPhone, she said to push, and once CI had passed she said to merge. The main checkout was serving Sid's two dev apps, so this work never switched its branch.
+
+**Sid's calls (2026-12-11):** desktop and phone both sync, both automatic; conflicts show a notice plus a list in Settings → Sync; first connect combines both sides after a preview; "last edited" order survives a pull because edit times travel with each sync commit.
+
+**Built** (how and why: `docs/MOBILE.md` → "Sync engine"; where things are: `docs/TECHNICAL_CONTEXT.md` → "Vault sync"):
+- **Sync core, pure TypeScript** (`src/lib/sync/`): the base / local / remote table, line-level three-way merge with conflict copies, edit beats delete, ignore and path rules, restart when another device pushed first, state that only records agreement. A fake GitHub (`fakeGitHub.ts`) backs the tests and browser mock mode.
+- **Rust host** (`src-tauri/src/sync/`): token in the OS keychain (`keyring-core` + a store per platform), GitHub transport, vault scan, blob SHAs, guarded atomic writes, blob upload and download, per-vault connection and state files outside the vault.
+- **In the app:** `stores/sync.svelte.ts` (triggers, connect flow, status), `vaultStore.applySynced` (a pull can never race a save), phone screen `MobileSync.svelte` + a "Sync now" row in the menu, desktop section `SyncSettings.svelte` + a status chip in the top bar, a conflict notice on both.
+- **Private repo `paperhurts/dm-notes` created** (empty, so the first connect exercises the empty-repository path).
+
+**Different from the September design, with reasons** (table in `docs/MOBILE.md`): hashing and file bytes in Rust (no `crypto.subtle` over plain http on the phone's dev build); notes pushed inline in the tree request (a big first push stays within GitHub's limits); `keyring-core` + per-platform stores (`keyring` v4 has no iOS mode); conflict copies named after the device the other version came from.
+
+**Security review.** The automated review of the Rust commits found three real gaps in a row, all fixed with tests before going on: tree and commit bodies were unchecked (dot-paths such as `.github/`, links, submodules); a commit could name any existing tree; an earlier head could be built on. `github_api` now checks where a call goes, what a write contains, and that it follows from the current branch head. Lesson recorded.
+
+**Two independent reviews before any real sync (2026-12-12), all findings fixed with tests** (commit `6ac315c`):
+- *Data loss.* **Critical:** a branch answering "not found" (repository deleted or renamed, token access lost) was read as an empty repository, and a pass would have deleted every unchanged local note while saying "Synced". Now a vanished branch stops the pass, and a head that does not build on the last synced commit (force push, recreated repository) drops the base so nothing is deleted. Also: a pass could carry on against another vault after a desktop vault switch (every command now names its vault); sticky notes put old text back over pulled changes (a sticky now follows the file and merges on save, #115); a failed write was reported as "Synced".
+- *Security.* The repository and branch were in a file the webview could rewrite (they are in the keychain entry with the token now); connecting needed no person (it now asks through a system dialog); 8.3 short names and case variants reached dot-folders on Windows (a path must be spelled as on disk). Two findings are about the app at large, not sync, and are filed: #116 (sticky and capture windows share the main window's permissions) and #117 (`set_current_vault` accepts any folder the webview names).
+
+**Found in my own re-read, fixed with a failing test first** (each would have deleted files from the repository): a file that exists but cannot be read was taken for deleted; a file pulled more than 20 folders deep, or through a symlinked folder, would not be seen by the next scan and so read as deleted. The rule is now written down in `docs/MOBILE.md`: a pull only writes where the next scan will look.
+
+**Verified:**
+- `npm test`: 614 tests in 44 files (235 new: 166 for the sync core and its wording, 41 for the sync store, 14 for the two screens, 6 for the background hook, 5 for sticky saves, 3 for device names). `npm run build`.
+- `cargo test --no-default-features`: 84 tests (58 new). `cargo check --target aarch64-apple-ios`: clean.
+- Two live checks, run by hand (`cargo test --no-default-features live_ -- --ignored`): GitHub refuses a made-up token through the real transport, and the macOS keychain keeps, replaces and forgets a throwaway value.
+- Browser mock mode on port 5425, phone (390×844) and desktop: connect, preview, first sync, conflict notice and list, an edit from "the other device", Sync now, disconnect. 8 screenshots in `.verify/m3-*`.
+- The desktop dev app builds and starts from the worktree as a separate "sync test" copy with a scratch vault.
+
+**Real round trip on the Mac: PASSED (2026-12-12, 13:00–13:11).** Sid started the "doc-md (sync test)" app (desktop dev build from the worktree, scratch vault `.verify/sync-test-vault`), made a fine-grained token and connected to `paperhurts/dm-notes`; I checked everything else from the shell with `gh api` (its own login) and the file system. The token went from the app's field to the keychain; I never saw it.
+
+| Check | Result |
+|---|---|
+| First connect to the empty repository | Set-up commit with `.gitattributes`, then one "Sync from Mac" commit with all 7 files |
+| Exact bytes | Every file's blob SHA in the repository equals the file on disk: CRLF line endings, a byte-order mark, an accented and emoji file name, a file with no final newline, an empty file, a PNG |
+| Edit times | The commit message carries each file's time and version; `Welcome.md` kept "Dec 1 10:30" |
+| Local edit (made by another program) → repository | A commit about 15 s later, byte-identical |
+| Edit in the repository → vault | Arrived on the next pass (24 s), byte-identical, file time = the commit's time, no commit of our own for a pure pull |
+| Both sides, different lines | Merged (a tick here, a sentence changed there), pushed, no conflict copy |
+| Both sides, the same line | The note keeps this Mac's line; `Groceries (conflict from another device 2026-12-12 1310).md` holds the repository's; both pushed |
+| Delete here / delete there | Both carried over |
+| Binary file added here / there | Blob upload and download, byte-identical |
+| Keychain | One entry, service "doc-md sync", account = the vault id; state file in app data, `settled: true` |
+| Device name | Sid set it to "HK-21" in Settings; later commits read "Sync from HK-21" |
+
+After all of it, every synced file is byte-identical on both sides.
+
+**Real round trip, iPhone ↔ Mac: PASSED with the app open (2026-12-12, 13:34 and 16:47–16:54).** Sid on her iPhone (dev build from the worktree) and the "doc-md (sync test)" Mac app, both connected to `paperhurts/dm-notes`. I checked the repository with `gh api`, the Mac's files and sync state on disk, and the phone's sync state and in-app log copied off the device with `xcrun devicectl`.
+
+| Check | Result |
+|---|---|
+| First connect on the phone (repository emptied of test files first) | "Sync from iPhone", 13:34:24: her 5 notes pushed with their edit times of the night before. The iOS keychain, the system "Connect?" dialog and the Rust transport all work on the device |
+| Phone → Mac | The 5 notes on the Mac byte-identical, each with the phone's edit time, and no commit of the Mac's own. A new phone note (16:38) reached the Mac at 16:48, byte-identical, edit time 16:38:03 |
+| Mac → phone | An edit made on the Mac at 16:36 pushed 20 s later; the phone's sync state matched the repository on every note after its next pass |
+| The same line edited on both, phone in airplane mode | The phone kept its text, wrote `… (conflict from HK-21 2026-12-12 1653).md` holding exactly the version the Mac had pushed, and pushed both; the Mac pulled both. Sid saw the notice |
+| End state | Repository, Mac and phone agree on all 7 notes |
+
+**Found in that test: a note written and put away at once stayed on the phone** until the app was next opened (16:38 written, 16:47 pushed, only because Sid reopened it). The phone's log shows the cause: the pass that starts as the app is hidden never finished. iOS freezes a hidden app's page about a second after it is hidden, and a pass is a chain of page-driven steps. "iOS may cut it short, which is safe" was true and useless: this is the main way a phone is used.
+
+**Fixed (tests first) and checked on the iPhone (2026-12-12, 17:38):** when iOS says the app entered the background, the native side (`src-tauri/src/background.rs`) takes a background task (the half minute iOS grants to finish work) and calls a hook in the page with `callAsyncJavaScript`, which keeps the page's process running until the hook's promise settles. The hook (`services/background.ts`, registered by the sync store) saves what was typed and runs a pass (`syncStore.beforeSuspend()`). On the device: Sid wrote a note and put the app away at 17:38:59; the note was in the repository at 17:39:02, and the phone's sync state had moved on while the app stayed in the background. The same steps with the build before left the note on the phone. Why each part is needed: `docs/MOBILE.md` → "Finishing after the app is put away".
+
+**Also found and fixed that day: a hidden desktop window stopped syncing by itself.** A note pushed by the phone at 13:34 was not on the Mac at 13:41 and arrived at 16:29, once Sid was back at it. Measured in the evening before changing anything (every pass rewrites the sync state file, so its modified time shows when passes run): with the window only behind another app, three 5-minute timers fired on time; hidden with ⌘H, none of the three that were due fired. Page timers stop in a hidden window. Now a thread in Rust (`src-tauri/src/sync/heartbeat.rs`) tells the main window once a minute that a minute has passed, and `syncStore.heartbeat()` starts whatever has come due (an edit older than 20 s, or 5 minutes since the last pass). With that, still hidden: a pass at 17:53:24, five minutes after the one before, and a commit made in the repository meanwhile was fetched; and in a clean run with the app's own log switched on for the occasion, hidden throughout, passes at 18:08:56 and 18:13:57 and nothing in between. That log also showed the first version waiting six minutes instead of five (fixed, with a test). Tests first (7). Table and reasoning: `docs/MOBILE.md` → "A clock that does not live in the page".
+
+**Not verified yet:**
+- **The put-away fix on a TestFlight build.** It passed on the development build, where the page reaches Rust through Tauri's `postMessage` fallback; a release build uses the custom protocol. One-minute check for Sid after the merge, in `tasks/user.md`.
+- **The Mac asleep or its lid closed:** nothing runs then, by design; the pass on wake comes from the window getting focus or the first heartbeat.
+- **Windows** (Credential Manager, backslash paths, whether a hidden window's timers stop there too): compiles in CI only; added to #88.
+
+**#21 acceptance criteria:**
+- [x] Sync core unit tests: every row of the table, clean merge, conflict copy, edit-vs-delete, the 422 race, first connect ×3 (`engine.test.ts`, `plan.test.ts`, `merge3.test.ts`)
+- [x] Token in the OS keychain, no access from JS (Rust tests, `sync.test.ts`, the review above)
+- [x] Desktop: connect to `dm-notes`; edits appear as commits; remote edits appear locally (Mac, 2026-12-12, table above; Windows is #88)
+- [x] iPhone ↔ desktop with no manual steps (2026-12-12): a note written on the phone and put away at once was in the repository 3 s later and on the Mac, its window in the background, 56 s after that
+- [x] Simulated conflict on two real devices (iPhone in airplane mode against the Mac, 2026-12-12, table above)
+- [x] docs/COLLABORATION.md + README updated (set-up: repository, token, connect)
+
+**Filed:** #111 rename on one device + edit on another gives two notes, #112 pull-to-refresh on the phone, #113 side-by-side conflict screen, #114 GitHub device-flow sign-in, #115 sticky windows can save over a pulled change (fixed on this branch; the real sticky window is unchecked), #116 separate permissions for sticky and capture windows, #117 `set_current_vault` accepts any folder. Notes on #88 (Windows sync test) and #79 (Android keystore).
+
+**Changed since Sid chose the first-connect flow:** connecting now shows one extra, small system dialog ("Connect this vault to paperhurts/dm-notes?") before the in-app preview. It is there so that nothing running inside the app can choose where the notes go. Sid has clicked through it on the Mac and on the iPhone (2026-12-12) and has not said anything about it.
+
 ## Open Issues
+- #111 — Sync: a note renamed on one device and edited on the other ends up as two notes
+- #112 — Phone: pull down on the home grid to sync
+- #113 — Sync conflicts: a screen to compare both versions and pick
+- #114 — Sync: sign in with GitHub (device flow) instead of pasting a token
+- #115 — Sticky-note windows can save over a change that sync just pulled (fixed on `issue-21-github-sync`; closes with its PR)
+- #116 — Sticky and capture windows share the main window's permissions
+- #117 — `set_current_vault` accepts any folder the webview names
 - #92 — Mobile: tap a wikilink to open the note, and show backlinks
 - #93 — Write notes atomically (temp file + rename)
 - #94 — One frontmatter detector instead of four
 - #98 — Phone editor, hardware keyboard only: with autocorrect on, Return adds a blank line in lists (the on-screen keyboard is fine; autocorrect is on by default)
 - #95 — Keep each tab's undo history, cursor and scroll position when switching tabs (follow-up to #91; do after `issue-73-mobile-shell` merges)
-- #21 — M3: Vault sync via private GitHub repo (GitHub API sync engine; design in docs/MOBILE.md)
+- #21 — M3: Vault sync via private GitHub repo. Built on `issue-21-github-sync` (2026-12-12); open until the real-repository test on the Mac and the iPhone test pass
 - #43 — Code signing + notarization for release builds (workflow wired; awaiting Azure/Apple credentials, see docs/SIGNING.md)
 - #46 — Accessibility audit of the app (screen reader support)
 - #57 — Per-theme default font scale (user wants to hand-tune values)

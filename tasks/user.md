@@ -1,3 +1,76 @@
+# M3 sync (#21): merged as PR #119; two short checks left for you
+
+Branch `issue-21-github-sync`, in the worktree `.claude/worktrees/issue-21-github-sync`. Your normal doc-md and your vault are untouched. **The commands in this file start from your doc-md folder** (the main checkout); I ran each of them with the full path to that folder in front.
+
+What works without you (all done): the frontend and Rust tests (counts in `PROJECT_STATUS.md`), the build, the iOS compile check, the phone and desktop screens by hand in the browser (screenshots in `.verify/m3-*`), GitHub refusing a made-up token through the real transport, and the macOS keychain keeping and forgetting a throwaway value.
+
+What only you can do: paste a real token. I never see it; it goes from the app's own field to the keychain.
+
+## Part 1: the Mac: DONE, passed 2026-12-12
+
+You connected at 13:00; I ran the round trip from the shell until 13:11. Everything passed: first connect to the empty repository, exact bytes for every file (CRLF, byte-order mark, emoji name, PNG), a local edit becoming a commit in about 15 seconds, an edit in the repository arriving in 24 seconds with its own time, two sides editing different lines (merged) and the same line (both kept), deletes and binary files both ways. The table is in `PROJECT_STATUS.md`. The steps you followed are kept below for the record.
+
+**The test runs in a window titled "doc-md (sync test)".** It is a separate copy of the desktop app, started from the sync branch, with its own scratch vault of 7 small files (`.verify/sync-test-vault`). It is not your real app and does not see your notes.
+
+I had it open on the evening of 2026-12-11; it was quit (together with your own desktop dev app) around 00:20, and I did not open it again uninvited. **To start it, tell me "start the test app"**, or run the command at the end of this part yourself. It takes about a minute to appear.
+
+1. **Create the token.** github.com → your picture → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token.
+   - Name: anything, for example `doc-md Mac test`. Expiration: your choice.
+   - Repository access: **Only select repositories** → `paperhurts/dm-notes`. (I created that repository: private, empty.)
+   - Permissions → Repository permissions → **Contents: Read and write**. Nothing else. ("Metadata: Read-only" is added by GitHub itself.)
+   - Generate, and copy the token (`github_pat_…`). **Do not paste it into this chat.**
+2. **In the "doc-md (sync test)" window:** press ⌘ + `,` (Settings) and scroll to **Sync**. Repository: `paperhurts/dm-notes`. Access token: paste. Press **Connect**.
+   - First a small system dialog: "**Connect to GitHub** — Connect this vault to paperhurts/dm-notes? …" Press **Connect**. (It is the operating system's dialog on purpose: where your notes go is decided by you, never by anything running inside the app.)
+   - Then, in the app: "**Connect to paperhurts/dm-notes** … paperhurts/dm-notes is empty. This computer has 6 notes and 1 other file … 7 files will be uploaded. **Nothing is deleted.**" with the buttons Cancel and **Upload and sync**.
+   - If macOS asks whether doc-md may use the keychain: **Always Allow**.
+   - If it shows a red message instead, tell me the message; it is written to say what is wrong (token refused, repository not found, token cannot write, repository is public).
+3. Press **Upload and sync**. Expected: the section now reads "**Synced just now**" with `paperhurts/dm-notes` under it, and the top bar shows "Synced just now" next to the vault name.
+4. **Tell me "connected".** I then run the round trip from here and report: the files and bytes in the repository, a local edit becoming a commit, an edit made in the repository arriving in the scratch vault with its time, two devices editing different lines (merged) and the same line (both kept), a delete, and awkward files (CRLF, a byte-order mark, an emoji name, a PNG).
+
+**To start the test app yourself** (from a terminal; I ran exactly this):
+
+```bash
+cd .claude/worktrees/issue-21-github-sync && npx tauri dev --config '{"identifier":"com.docmd.app.synctest","build":{"devUrl":"http://localhost:5425","beforeDevCommand":"npx vite --port 5425 --strictPort"},"app":{"windows":[{"title":"doc-md (sync test)","width":1200,"height":800,"resizable":true,"fullscreen":false,"disableInputAccessoryView":true}]}}' -- --no-default-features
+```
+
+## Part 2: the iPhone: DONE, passed 2026-12-12
+
+You connected the phone at 13:34 and ran the checks at 16:47–16:54 and 17:38. I confirmed each from the repository, the Mac's files and the phone's own sync state.
+
+| Check | Result |
+|---|---|
+| Connect on the phone | Your 5 notes uploaded with their edit times |
+| Phone → Mac | Notes arrive byte-identical, in the order of their edit times |
+| Mac → phone | Your Mac edit was on the phone after its next sync |
+| The same line edited on both (airplane mode) | The phone kept its text; "… (conflict from HK-21 2026-12-12 1653)" holds the Mac's; you saw the notice |
+| **Write a note and put the phone away at once** | First try (16:38): **failed**, the note waited until you reopened the app. Fixed. Second try (17:38:59): in the repository 3 seconds later, on the Mac 56 seconds after that, without you touching either |
+
+**If the phone app shows a blank screen or will not open:** it is a development build and loads its screens from this Mac. It works only while the Mac is on, on the same Wi-Fi, and the dev server is running. To start the server again (I ran this with the Mac's address written out, `192.168.0.204`, which is what the bracketed part prints on your home Wi-Fi):
+
+```bash
+cd .claude/worktrees/issue-21-github-sync && TAURI_DEV_HOST=$(ipconfig getifaddr en0) npx vite
+```
+
+That only works on the Wi-Fi the build was made on (the Mac's address is built into it). On another network, or after a change to the Rust side, build again with the phone plugged in and **unlocked until the app opens**, after stopping any earlier `tauri ios dev` (it holds port 5420):
+
+```bash
+cd .claude/worktrees/issue-21-github-sync && npx tauri ios dev HK-16
+```
+
+The TestFlight build after the merge has none of these ties.
+
+## After both parts
+
+- Pushed on your go-ahead (2026-12-12, 17:43) as **PR #119**, which closes #21 and #115, and merged on your word at 19:43 once CI had passed.
+- **To get sync on the phone without the Mac:** GitHub → Actions → **iOS (TestFlight)** → Run workflow on `main`. About 20 minutes plus Apple's processing. Your notes are in the repository either way: if the phone ever comes up without them or without its connection, connect again in ☰ → Settings → GitHub sync and they come back.
+- **Two things the test used on the Mac, neither needed after the merge.** The "doc-md (sync test)" app is a separate copy of the desktop app (start command at the end of Part 1); your real doc-md is not involved. The dev server is what the phone's development build loads its screens from (command under Part 2); the phone app opens only while it runs. Each stops when its terminal is closed, and nothing is lost when it does: the notes are on the devices and in the repository. The phone keeps the development build until you install from TestFlight.
+- **One check for the TestFlight build after the merge** (one minute): write a note on the phone, put it away at once, and look for it on another device or on github.com without opening the phone again. It passed on the development build; the TestFlight build talks to its Rust side a different way, and this has not run there yet.
+- **Windows** cannot be tested from here: connect your real vault there once the PR is merged; the steps are the same as part 1, and I added the Windows-specific points to #88.
+- The test left commits in `paperhurts/dm-notes`. It is private, and the history does no harm, but if you would rather start clean, delete the repository on github.com and create it again before you connect your real vaults.
+- To remove what this test put on the Mac: the scratch vault is `.verify/sync-test-vault` in the worktree; the test app's settings are `~/Library/Application Support/com.docmd.app.synctest`; and Disconnect in the test app removes the token from the keychain.
+
+---
+
 # M2, the Keep-style phone UI (#73, #84): done, your iPhone test passed 2026-12-11
 
 Pushed as a PR from `issue-73-mobile-shell`. The test steps you ran are in this file's history at commit `70c18a8`.

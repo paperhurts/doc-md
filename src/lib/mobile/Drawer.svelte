@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { FolderInfo } from "../services/vaultTree";
   import type { HomeFilter } from "./homeFilter";
+  import { syncStore } from "../stores/sync.svelte";
   import Icon from "./Icon.svelte";
 
   let {
@@ -89,6 +90,20 @@
         {/if}
       </nav>
 
+      {#if syncStore.active}
+        <button
+          type="button"
+          class="sheet-row drawer-sync"
+          disabled={syncStore.syncing}
+          onclick={() => syncStore.syncNow()}
+        >
+          <Icon name="sync" />
+          <span class="drawer-sync-text">
+            <span>Sync now</span>
+            <span class="drawer-sync-status" data-tone={syncStore.summary.tone}>{syncStore.summary.label}</span>
+          </span>
+        </button>
+      {/if}
       <button type="button" class="sheet-row drawer-settings" onclick={onsettings}>
         <Icon name="settings" /><span class="sheet-row-text">Settings</span>
       </button>
@@ -157,6 +172,31 @@
   .drawer-settings {
     flex-shrink: 0;
     border-top: 1px solid var(--border);
+  }
+
+  .drawer-sync {
+    flex-shrink: 0;
+    border-top: 1px solid var(--border);
+  }
+  .drawer-sync:disabled {
+    opacity: 0.6;
+  }
+  /* Settings sits right under it: one divider between the two is enough */
+  .drawer-sync + .drawer-settings {
+    border-top: none;
+  }
+  .drawer-sync-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 1px;
+  }
+  .drawer-sync-status {
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+  .drawer-sync-status[data-tone="error"] {
+    color: var(--error, #ef4444);
   }
 
   @keyframes drawer-in {

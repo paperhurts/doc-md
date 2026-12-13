@@ -4,9 +4,20 @@
   import { settingsStore } from "../stores/settings.svelte";
   import { dialogStore } from "../stores/dialogs.svelte";
   import { getDebugLog, debugLogText, clearDebugLog } from "../services/debugLog";
+  import { syncStore } from "../stores/sync.svelte";
   import Icon from "./Icon.svelte";
+  import MobileSync from "./MobileSync.svelte";
 
-  let { onclose }: { onclose: () => void } = $props();
+  let {
+    onclose,
+    startOnSync = false,
+  }: {
+    onclose: () => void;
+    /** Open straight on the Sync screen (from the conflict notice or the menu). */
+    startOnSync?: boolean;
+  } = $props();
+
+  let syncOpen = $state(startOnSync);
 
   let logOpen = $state(false);
   let logText = $state("");
@@ -137,12 +148,20 @@
 
       <h3>Sync</h3>
       <div class="group">
-        <div class="sheet-row">
+        <button type="button" class="sheet-row" onclick={() => (syncOpen = true)}>
           <span class="row-main">
             <span class="row-name">GitHub sync</span>
-            <span class="row-note">Not in this build yet. Notes live on this phone (Files → On My iPhone → doc-md).</span>
+            <span class="row-note" data-testid="sync-row-status">
+              {syncStore.summary.label}{syncStore.active ? ` · ${syncStore.status.repo}` : ""}
+            </span>
+            {#if syncStore.conflictCopies.length}
+              <span class="row-note">
+                {syncStore.conflictCopies.length}
+                {syncStore.conflictCopies.length === 1 ? "conflict copy" : "conflict copies"} to look at
+              </span>
+            {/if}
           </span>
-        </div>
+        </button>
       </div>
 
       <h3>Help</h3>
@@ -179,6 +198,10 @@
     ></textarea>
   {/if}
 </div>
+
+{#if syncOpen}
+  <MobileSync onclose={() => (syncOpen = false)} onopennote={onclose} />
+{/if}
 
 <style>
   .settings {

@@ -41,6 +41,13 @@
     redo: ["M21 7v6h-6", "M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"],
     "keyboard-hide": ["M6 9l6 6 6-6"],
     check: ["M20 6L9 17l-5-5"],
+    sync: [
+      "M23 4v6h-6",
+      "M1 20v-6h6",
+      "M3.51 9a9 9 0 0 1 14.85-3.36L23 10",
+      "M1 14l4.64 4.36A9 9 0 0 0 20.49 15",
+    ],
+    alert: ["M12 3l10 18H2z", "M12 10v5", "M12 18v.01"],
   } as const;
 
   export type IconName = keyof typeof ICONS;

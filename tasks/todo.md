@@ -1,5 +1,32 @@
 # Session scratchpad
 
+## 2026-12-11 → 12-12: M3 vault sync through a private GitHub repo (#21). DONE, merged as PR #119
+
+Plan (approved by Sid 2026-12-11): `~/.claude/plans/cuddly-stirring-hummingbird-of-265dc8bf-d15c-4b1f-b24a-5817c63a2396.md`.
+Branch `issue-21-github-sync` in the worktree `.claude/worktrees/issue-21-github-sync`.
+
+Sid's calls: desktop and phone both automatic; conflicts = notice + list in Settings → Sync; first connect combines after a preview; edit times travel with each sync commit.
+
+- [x] 0. Plan approved; `paperhurts/dm-notes` created (private, empty); worktree; `node-diff3` 4.0.0 added; decisions on #21; follow-ups filed (#111 rename detection, #112 pull-to-refresh, #113 resolve screen, #114 device-flow sign-in, #115 sticky windows vs pulls); notes on #88 and #79
+- [x] 1. Sync core + fake GitHub, pure TS (`src/lib/sync/`): 130 tests (every table row, merge, conflict copy, edit-vs-delete, 422 retry, first connect ×4, ignore rules, crash-resume, rate limit, edit times). 509 vitest, build green
+- [x] 2. Rust host (`src-tauri/src/sync/`): keychain (`keyring-core` + per-platform stores), `github_api` allow-list, scan / hash / guarded atomic writes / blob up- and download, connection + state files. 60 cargo tests (`--no-default-features`, 34 new); `cargo check --target aarch64-apple-ios` clean
+- [x] 3. Wiring + UI: `stores/sync.svelte.ts` (triggers, connect flow), `vaultStore.applySynced` / `refreshAfterSync` / change + ready hooks, `services/syncBackend.ts` + `mockSync.ts`, phone `MobileSync.svelte` + menu row + notice, desktop `SyncSettings.svelte` + header chip + notice. 575 vitest. Checked by hand in the browser on port 5425, phone (390×844) and desktop: connect, preview, first sync, conflict notice and list, a scripted edit from "the Mac", Sync now, disconnect; 8 screenshots in `.verify/m3-*`
+- [x] Commit security review, three findings, all fixed in Rust with tests: tree/commit/ref bodies are checked (no dot-paths, links or submodules); writes must follow from the current branch head as GitHub reported it in this run (`github::Session`)
+- [x] Own re-read: unreadable file taken for deleted; pulls deeper than the scan or through a symlinked folder. Fixed, tests first (db80aa7, 0eac008)
+- [x] Docs: MOBILE (Sync engine as built), README (Sync between devices), TECHNICAL_CONTEXT, COLLABORATION, PLAN, CHANGELOG, PROJECT_STATUS, lessons, `tasks/user.md`
+- [x] Live checks: GitHub refuses a made-up token through the real transport; the macOS keychain keeps and forgets a value. The "doc-md (sync test)" app runs from the worktree with the scratch vault `.verify/sync-test-vault`
+- [x] Two independent reviews (data loss, security): all findings fixed with tests (6ac315c). Critical: a 404 on the branch read as an empty repository would have deleted local notes. Filed #116, #117; #115 fixed
+- [x] 4. Real round trip against `paperhurts/dm-notes` from the Mac desktop dev build: PASSED 2026-12-12 13:00–13:11 (Sid connected; first connect to the empty repo, exact bytes, edits both ways, merge, conflict copy, deletes, binaries; table in PROJECT_STATUS.md)
+- [x] Test files removed again (Sid's OK, 13:18): 8 files deleted from the scratch vault, sync removed them from `dm-notes` (only `.gitattributes` left). iOS Rust library pre-built in the worktree
+- [x] 5. iPhone, by Sid (2026-12-12): first connect 13:34; phone → Mac, Mac → phone and a same-line conflict in airplane mode 16:47–16:54, each confirmed from the repository, the Mac's files and the phone's sync state
+- [x] Found on the phone: a note written and put away at once stayed on the phone (iOS freezes the hidden page mid-pass). Fixed, tests first: `src-tauri/src/background.rs` (background task + `callAsyncJavaScript`), `services/background.ts`, `syncStore.beforeSuspend()`. On the device at 17:38:59 → in the repository at 17:39:02 → on the Mac at 17:39:58
+- [x] Sid's go-ahead to push and open the PR once the last two items are done (17:43: "sure")
+- [x] Mac with its window hidden: measured first (behind another app: every timer on time; hidden: none of three), then fixed with a clock in Rust (`sync/heartbeat.rs` → `syncStore.heartbeat()`), tests first; hidden runs at 17:48 → 17:53 and 18:08 → 18:13 on schedule
+- [x] Final runs: `npm test` 614, `npm run build`, `cargo test --no-default-features` 84, iOS check clean
+- [x] The Mac account name taken out of the handoff's paths, in the files and in the then-unpushed commits (the repository is public)
+- [x] Pushed; PR #119 ("Closes #21", "Closes #115"); note on #79 (Android needs its own way to finish a sync after the app is hidden)
+- [ ] After the merge, Sid: the one-minute put-away check on the TestFlight build (`tasks/user.md`); Windows on #88
+
 ## 2026-12-09 → 12-11: M2 mobile shell (#73) + reopen open notes (#84). DONE, pushed as a PR
 
 Plan (approved by Sid 2026-12-09): `~/.claude/plans/jolly-churning-bentley-of-af44620e-d5c3-4565-90c2-30b83263278c.md`.

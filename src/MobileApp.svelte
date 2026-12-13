@@ -11,7 +11,9 @@
   import MobileNote from "./lib/mobile/MobileNote.svelte";
   import MobileSettings from "./lib/mobile/MobileSettings.svelte";
   import DialogHost from "./lib/components/DialogHost.svelte";
+  import SyncNotice from "./lib/components/SyncNotice.svelte";
   import { vaultStore } from "./lib/stores/vault.svelte";
+  import { syncStore } from "./lib/stores/sync.svelte";
   import { themeStore } from "./lib/stores/theme.svelte";
   import { settingsStore, type AppSettings } from "./lib/stores/settings.svelte";
 
@@ -25,6 +27,8 @@
     untrack(() => {
       themeStore.init();
       settingsStore.init(PHONE_DEFAULTS);
+      // Before the vault opens, so sync hears about it
+      syncStore.start();
       void vaultStore.init();
     });
   });
@@ -32,10 +36,17 @@
   // There is no file watcher on the phone, and iOS may suspend or kill the
   // app any time it is in the background. So: write everything the moment
   // the app is hidden, and catch up with the disk when it comes back.
+  // Sync follows both: a pass when the app is shown (what did the other
+  // devices do?), and one when it is hidden, so a note jotted down and
+  // pocketed still reaches the repository. On iOS the page is frozen about
+  // a second after it is hidden, so there the native side asks for time and
+  // runs the same step through a hook (services/background.ts); the two
+  // calls become one pass. If iOS cuts it short anyway, that is safe: the
+  // next pass picks up wherever it stopped.
   $effect(() => {
     const onVisibility = () => {
-      if (document.hidden) void vaultStore.flushAll();
-      else void vaultStore.refreshFromDisk();
+      if (document.hidden) void syncStore.beforeSuspend();
+      else void vaultStore.refreshFromDisk().then(() => syncStore.request());
     };
     const onPageHide = () => void vaultStore.flushAll();
     document.addEventListener("visibilitychange", onVisibility);
@@ -48,6 +59,13 @@
 
   const note = $derived(vaultStore.activeFile);
   let settingsOpen = $state(false);
+  /** Open Settings straight on its Sync screen (from the conflict notice). */
+  let settingsOnSync = $state(false);
+
+  function openSettings(onSync = false) {
+    settingsOnSync = onSync;
+    settingsOpen = true;
+  }
 
   /** The open note's editor focus function, handed up by MobileNote. */
   let focusEditor: ((atEnd?: boolean) => void) | null = null;
@@ -106,7 +124,7 @@
   <!-- Home stays mounted under an open note, so its scroll position and
        filters are as you left them when you come back -->
   <div class="m-layer" class:m-layer-covered={!!note || settingsOpen} inert={!!note || settingsOpen}>
-    <MobileHome onnew={newNote} onsettings={() => (settingsOpen = true)} />
+    <MobileHome onnew={newNote} onsettings={() => openSettings()} />
   </div>
 
   {#if note}
@@ -118,7 +136,13 @@
   {/if}
 
   {#if settingsOpen}
-    <MobileSettings onclose={() => (settingsOpen = false)} />
+    <MobileSettings startOnSync={settingsOnSync} onclose={() => (settingsOpen = false)} />
+  {/if}
+
+  {#if !note && !settingsOpen}
+    <div class="m-notice">
+      <SyncNotice onshow={() => openSettings(true)} />
+    </div>
   {/if}
 
   <div class="m-statusbar" class:m-statusbar-contrast={statusBarContrast}></div>
@@ -134,5 +158,14 @@
   /* Hidden, not removed: display:none would throw away the scroll position */
   .m-layer-covered {
     visibility: hidden;
+  }
+
+  /* The conflict notice floats over the home grid, clear of the bottom bar */
+  .m-notice {
+    position: absolute;
+    left: calc(12px + env(safe-area-inset-left));
+    right: calc(12px + env(safe-area-inset-right));
+    bottom: calc(84px + env(safe-area-inset-bottom));
+    z-index: 15;
   }
 </style>

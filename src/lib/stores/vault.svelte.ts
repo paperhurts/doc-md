@@ -33,6 +33,10 @@ import { sanitizeTitle, timestampName, uniqueFileName } from "../services/noteNa
 import { isBlankNote } from "../services/noteCards";
 import { childNames, collectNotes, findEntry, type NoteFile } from "../services/vaultTree";
 import { loadSession, saveSession } from "../services/session";
+import { syncDelete, syncDownloadBlob, syncWriteText } from "../services/syncBackend";
+import { toAbsolute } from "../services/paths";
+import { toError } from "../sync/github";
+import type { ApplyResult, LocalChange } from "../sync/types";
 import type { VaultEntry, Backlink, NoteName } from "../types";
 
 interface VaultConfig {
@@ -92,6 +96,10 @@ class VaultStore {
   private restoringSession = false;
   /** False until the first index build is done; refreshFromDisk waits for it. */
   private ready = false;
+  /** Called after anything in the vault changed on this device (sync pushes a while later). */
+  private changeListeners = new Set<() => void>();
+  /** Called once a vault is open and indexed, at start-up and after a vault switch. */
+  private readyListeners = new Set<() => void>();
 
   get activeFile(): OpenFile | undefined {
     return this.openFiles.find((f) => f.path === this.activeFilePath);
@@ -125,6 +133,7 @@ class VaultStore {
         this.ready = true;
         this.refreshBacklinks();
         await this.startFileWatcher();
+        this.announceReady();
       }
     } catch (e) {
       console.error("[vault] init error:", e);
@@ -145,8 +154,44 @@ class VaultStore {
       this.ready = true;
       this.refreshBacklinks();
       await this.startFileWatcher();
+      this.announceReady();
     } catch (e) {
       console.error("Failed to open vault:", e);
+    }
+  }
+
+  // -------------------------------------------------------------- listeners
+
+  /** Run `listener` whenever a vault is open and indexed (now, if one already is). Returns an unsubscribe. */
+  onVaultReady(listener: () => void): () => void {
+    this.readyListeners.add(listener);
+    if (this.vault && this.ready) listener();
+    return () => this.readyListeners.delete(listener);
+  }
+
+  /** Run `listener` after any change to the vault made on this device. Returns an unsubscribe. */
+  onLocalChange(listener: () => void): () => void {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+
+  private announceReady() {
+    for (const listener of [...this.readyListeners]) {
+      try {
+        listener();
+      } catch (e) {
+        console.error("[vault] ready listener failed:", e);
+      }
+    }
+  }
+
+  private announceChange() {
+    for (const listener of [...this.changeListeners]) {
+      try {
+        listener();
+      } catch (e) {
+        console.error("[vault] change listener failed:", e);
+      }
     }
   }
 
@@ -269,6 +314,7 @@ class VaultStore {
   /** Update the indexes for a note we just wrote. */
   private async reindex(path: string, content: string) {
     this.localEdits[path] = Date.now();
+    this.announceChange();
     try {
       await linkIndex.indexFile(path, content);
       searchIndex.updateFile(path, basename(path), content);
@@ -358,6 +404,7 @@ class VaultStore {
     }
     this.refreshBacklinks();
     this.persistSession();
+    this.announceChange();
     return true;
   }
 
@@ -410,6 +457,7 @@ class VaultStore {
     }
     this.refreshBacklinks();
     this.persistSession();
+    this.announceChange();
     return true;
   }
 
@@ -472,6 +520,8 @@ class VaultStore {
     this.fsPendingKinds.clear();
 
     if (allPaths.length === 0) return;
+    // Another program (or a sticky note, or a pasted image) changed the vault
+    this.announceChange();
 
     const mdPaths = allPaths.filter(
       (p) => p.endsWith(".md") || p.endsWith(".markdown"),
@@ -554,6 +604,79 @@ class VaultStore {
     this.persistSession();
   }
 
+  // ------------------------------------------------------------------- sync
+
+  /**
+   * Make one change that sync wants in the vault (a pulled note, a pulled
+   * delete, a merge result), without ever costing the user text:
+   *
+   * - it runs on the write queue, so no save of ours can land in the middle;
+   * - a note with unsaved text is left alone (`skipped`);
+   * - the file is only replaced or deleted if it is still the version the
+   *   sync pass saw (checked by the backend, right before it writes);
+   * - an open note without unsaved text is given the new text *before* the
+   *   file is written, so anything typed from that moment sits on top of it.
+   *
+   * A skipped change is simply looked at again on the next pass.
+   */
+  applySynced(change: LocalChange): Promise<ApplyResult> {
+    const vault = this.vault;
+    if (!vault) return Promise.resolve("skipped");
+    const path = toAbsolute(vault.path, change.path);
+
+    return this.enqueue(async (): Promise<ApplyResult> => {
+      // A draft is not on disk; it finds itself a free name when it is saved
+      const open = this.openFiles.find((f) => !f.draft && pathKey(f.path) === pathKey(path));
+      if (open && (open.dirty || this.saveTimers.has(open.path))) return "skipped";
+
+      if (change.kind === "delete") {
+        return (await syncDelete(change.path, change.expect)) ? "applied" : "skipped";
+      }
+
+      if (change.kind === "download") {
+        const result = await syncDownloadBlob(change.sha, change.path, change.modified, change.expect);
+        if (result.kind === "refused") throw toError(result.response, "download a file");
+        return result.kind;
+      }
+
+      const before = open ? { content: open.content, lastSynced: open.lastSynced } : null;
+      if (open) {
+        open.content = change.text;
+        open.lastSynced = change.text;
+      }
+      let written = false;
+      try {
+        written = await syncWriteText(change.path, change.text, change.modified, change.expect);
+      } finally {
+        if (!written && open && before) {
+          // Not written. Typing done meanwhile stays (it is unsaved text now);
+          // otherwise the note goes back to what it showed
+          open.lastSynced = before.lastSynced;
+          if (open.content === change.text) open.content = before.content;
+          else open.dirty = true;
+        }
+      }
+      return written ? "applied" : "skipped";
+    });
+  }
+
+  /**
+   * Bring the tree, the index and open notes in line with what a sync pass
+   * wrote (`written`) and deleted (`removed`), both vault-relative.
+   */
+  async refreshAfterSync(written: string[], removed: string[]) {
+    const vault = this.vault;
+    if (!vault || (written.length === 0 && removed.length === 0)) return;
+    for (const rel of [...written, ...removed]) {
+      const path = toAbsolute(vault.path, rel);
+      // The file's own time is the truth again (a pulled note keeps the time
+      // it was edited on the other device), and its text must be re-read
+      delete this.localEdits[path];
+      linkIndex.markStale(path);
+    }
+    await this.refreshFromDisk();
+  }
+
   // ------------------------------------------------------------------ notes
 
   /**
@@ -575,6 +698,7 @@ class VaultStore {
         getTemplateVars(noteStem(filePath)),
       );
       await writeFile(filePath, content);
+      this.announceChange();
       await this.refreshTree();
       await this.openFile(filePath, basename(filePath));
       return filePath;
@@ -647,6 +771,7 @@ class VaultStore {
       const sep = this.vault.path.includes("\\") ? "\\" : "/";
       await createDirectory(`${this.vault.path}${sep}${folder}`);
       await writeFile(filePath, applyTemplate(DAILY_NOTE_TEMPLATE, getTemplateVars(title)));
+      this.announceChange();
       await this.refreshTree();
     }
     return { filePath, fileName };
@@ -677,6 +802,7 @@ class VaultStore {
     }
     const content = await readFile(path);
     await writeFile(path, content + text);
+    this.announceChange();
   }
 
   /** Append to today's daily note (auto-created). Never opens or shows UI —
