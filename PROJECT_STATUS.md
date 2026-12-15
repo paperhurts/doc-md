@@ -1,12 +1,13 @@
 # Project Status
 
-**Last updated**: 2026-12-12 (M3 sync merged as PR #119 after passing on the Mac and the iPhone; Ctrl/Cmd+I italic fixed by PR #109, the first outside contribution)
+**Last updated**: 2026-12-15 (Windows pass #88 done: sections A to E all passed on the Windows PC; one new bug filed, #129)
 **Release**: v0.3.0 **PUBLISHED** 2026-08-12 (7 artifacts, all platforms, unsigned — #43 on hold). Took 3 tag attempts; release CI hardened: ubuntu-24.04 runner (libspa needs newer pipewire than 22.04; Linux artifacts need glibc ≥ 2.39), macOS 10.15 deployment target (whisper std::filesystem), Apple signing env gated on non-empty credentials (empty GitHub secret = empty env var = tauri-cli tries to sign). Windows attempt-1 failure was only a transient WiX download.
 
 ## Current State
+- **Windows pass (#88, 2026-12-13 → 15): DONE, everything passed.** `main` at `61a35f4` on Windows 11: tests and builds, the Tauri 2.13 list, the M2 desktop changes, the editor keys and sync's Windows-only parts. Found on the way: #129 (Esc in the command palette does not give focus back to the editor). See "Recent Work (2026-12-13 → 15, Windows pass)".
 - **Ports (#80, 2026-09-27):** HMR websocket moved off Tauri's default 1421 to **5422**; `vite preview` pinned to **4420** (strictPort). With dev on 5420, doc-md stays in its 5420 block of the machine port registry (`%APPDATA%\server-start\config.toml`).
 
-**Now: Phase 13 (mobile, #71). M3 sync (#21) is DONE (2026-12-12), merged with PR #119.** It passed on real devices: the Mac, Sid's iPhone, and the two together (both directions, a same-line conflict, a note written on the phone and put away at once, the Mac with its window hidden). The TestFlight build made from the merge, 0.3.0 (7), is on Sid's phone and passed the put-away check the same evening. Still to check: Windows (#88). Next in the plan: M4, the Google Keep import (#74). See "Recent Work (2026-12-11 → 12, M3 sync)".
+**Now: Phase 13 (mobile, #71). M3 sync (#21) is DONE (2026-12-12), merged with PR #119.** It passed on real devices: the Mac, Sid's iPhone, and the two together (both directions, a same-line conflict, a note written on the phone and put away at once, the Mac with its window hidden). The TestFlight build made from the merge, 0.3.0 (7), is on Sid's phone and passed the put-away check the same evening. Windows passed on 2026-12-15 (#88). Next in the plan: M4, the Google Keep import (#74). See "Recent Work (2026-12-11 → 12, M3 sync)".
 
 **Also 2026-12-12: #100 (Ctrl/Cmd+I did not italicise) is fixed, merged as PR #109.** It is the first pull request from outside (paarthjawalkar, from a fork): `createFormattingKeymap()` in `src/lib/editor/toolbar.ts` is wrapped in `Prec.high`, so the app's formatting keys run before CodeMirror's `defaultKeymap` (`Mod-i` = select parent syntax), with `formattingShortcut.test.ts` (2 tests). Reviewed before merging: the diff is those two files only; the test fails on `main` without the fix and passes with it; `npm test` 616 tests in 45 files, `npm run build` clean; in browser mock mode on macOS, Cmd+I wrapped and unwrapped a selected word and Cmd+B still worked. Not tried in the native app or on Windows. `main` had moved since the PR was opened, so `main` was merged into the PR branch (one import line conflicted) before it went in.
 
@@ -275,7 +276,7 @@ Plan approved by Sid: `~/.claude/plans/jolly-churning-bentley-of-af44620e-d5c3-4
 **Not verified yet:**
 - **Hardware keyboards on iOS** (#98): the double line break was only ever seen with hardware key presses in the simulator.
 - **Themes:** only Midnight and Hot Dog Stand were looked at; the other five share the same variables.
-- **Windows** (#88).
+- **Windows** (#88): passed 2026-12-15.
 
 **Found in review:** #91, a data-loss bug on desktop that predates this branch: Undo right after switching tabs puts the previous tab's text into the current note and auto-save writes it. Confirmed in mock mode. Not fixed here (separate branch).
 
@@ -419,12 +420,12 @@ After all of it, every synced file is byte-identical on both sides.
 
 **Not verified yet:**
 - **The Mac asleep or its lid closed:** nothing runs then, by design; the pass on wake comes from the window getting focus or the first heartbeat.
-- **Windows** (Credential Manager, backslash paths, whether a hidden window's timers stop there too): compiles in CI only; added to #88.
+- **Windows** (Credential Manager, backslash paths, whether a hidden window's timers stop there too): compiles in CI only; added to #88. **Passed on Windows 2026-12-15.**
 
 **#21 acceptance criteria:**
 - [x] Sync core unit tests: every row of the table, clean merge, conflict copy, edit-vs-delete, the 422 race, first connect ×3 (`engine.test.ts`, `plan.test.ts`, `merge3.test.ts`)
 - [x] Token in the OS keychain, no access from JS (Rust tests, `sync.test.ts`, the review above)
-- [x] Desktop: connect to `dm-notes`; edits appear as commits; remote edits appear locally (Mac, 2026-12-12, table above; Windows is #88)
+- [x] Desktop: connect to `dm-notes`; edits appear as commits; remote edits appear locally (Mac, 2026-12-12, table above; Windows passed 2026-12-15, #88)
 - [x] iPhone ↔ desktop with no manual steps (2026-12-12): a note written on the phone and put away at once was in the repository 3 s later and on the Mac, its window in the background, 56 s after that
 - [x] Simulated conflict on two real devices (iPhone in airplane mode against the Mac, 2026-12-12, table above)
 - [x] docs/COLLABORATION.md + README updated (set-up: repository, token, connect)
@@ -432,6 +433,28 @@ After all of it, every synced file is byte-identical on both sides.
 **Filed:** #111 rename on one device + edit on another gives two notes, #112 pull-to-refresh on the phone, #113 side-by-side conflict screen, #114 GitHub device-flow sign-in, #115 sticky windows can save over a pulled change (fixed on this branch; the real sticky window is unchecked), #116 separate permissions for sticky and capture windows, #117 `set_current_vault` accepts any folder. Notes on #88 (Windows sync test) and #79 (Android keystore).
 
 **Changed since Sid chose the first-connect flow:** connecting now shows one extra, small system dialog ("Connect this vault to paperhurts/dm-notes?") before the in-app preview. It is there so that nothing running inside the app can choose where the notes go. Sid has clicked through it on the Mac and on the iPhone (2026-12-12) and has not said anything about it.
+
+## Recent Work (2026-12-13 → 15, Windows pass #88)
+First run of anything after v0.3.0 on Windows. `main` at `61a35f4`, Windows 11, app started with `npx tauri dev` (Tauri CLI 2.13.0, full build with Whisper). The checklist is the 2026-12-13 comment on #88; every box is ticked there.
+
+| Section | Result |
+|---|---|
+| A. Without a person | `npm ci` clean; `npm test` 616 passed in 45 files; `npm run build` clean; `cargo test` 89 passed, 2 ignored (the two `live_` tests, not run); the app builds and opens |
+| B. Tauri 2.13 | Tray menu and close-to-tray, file watcher, stickies and their themes, screenshot hotkey and crop, transcription (mic), UI zoom, image paste: all passed by hand. `npx tauri build` made the MSI (8.80 MiB) and the NSIS setup (6.41 MiB); neither was installed or run |
+| C. M2 desktop changes | Tabs back after quit and restart; "New note" on a taken name made `Alpha 2`; rename onto a taken name refused, also when only the case differs; auto-save and a tab switch mid-edit lost nothing (checked on disk) |
+| D. Editor keys | Ctrl+I / Ctrl+B wrap and unwrap; Ctrl+D made `daily/2026-12-14.md` and left the other note byte-identical; Ctrl+K changed no text; Ctrl+Z after a tab switch left the second note alone |
+| E. Sync, Windows-only parts | Scratch vault (`.verify/win-pass-vault`) and a throwaway private repository, `paperhurts/dm-notes-wintest`; the real vault and `dm-notes` were not touched. System dialog, then the upload summary; Credential Manager entry `<vault id>.doc-md sync` present, gone after Disconnect, notes left byte-identical; subfolder paths with forward slashes both ways; CRLF byte for byte both ways (git blob hashes equal); `bad:name?.md` left alone in the repository and not written to disk; with the window in the tray, a repository edit arrived in 4 min 44 s |
+
+**Filed:** #129, Esc in the command palette leaves the editor without focus or a cursor (D3 itself passed).
+
+**Seen, not filed:**
+- The global `cargo tauri` on the Windows PC is still 2.10.1; the repository pins 2.13.0 (`npx tauri` / `npm run tauri`). `cargo tauri dev`, as the README and server-start use it, runs the old CLI there until `cargo install tauri-cli --version 2.13.0`.
+- The first two commits of one connect were named differently: "Sync from Windows", then "Sync from Minerva".
+- `npm ci` reports 12 advisories (8 high); not looked into.
+
+**Not checked on Windows:** stickies coming back after a restart (they had been closed before the quit; #58 covers their themes), the two ignored `live_` Rust tests, the installers actually installing, and the real vault connected to `dm-notes`.
+
+**Left on the PC and on GitHub:** the scratch vault `.verify/win-pass-vault` (git-ignored), the repository `paperhurts/dm-notes-wintest`, and Sid's fine-grained token for it (no longer stored on the PC).
 
 ## Open Issues
 - #111 — Sync: a note renamed on one device and edited on the other ends up as two notes
@@ -451,7 +474,7 @@ After all of it, every synced file is byte-identical on both sides.
 - #46 — Accessibility audit of the app (screen reader support)
 - #57 — Per-theme default font scale (user wants to hand-tune values)
 - #58 — Make per-sticky themes restart-proof
-- #88 — Re-test the Windows desktop app after the Tauri 2.13 upgrade (now also covers the M2 branch's desktop changes: auto-save queue, rename/create guards, tabs reopening)
+- #129 — Closing the command palette with Esc does not return focus to the editor (found in the Windows pass)
 - #71 — Epic: Mobile app (iOS first) to replace Google Keep. Sub-issues: #72 M1 foundation (done 2026-12-10), #73 M2 shell (built 2026-12-09), #21 M3 sync, #74 M4 Keep import, #75 M5 photos, #76 M6 share extension, #77 widget, #78 reminders, #79 Android
 - #101 — App shortcuts also run CodeMirror's own binding for the same key (Ctrl/Cmd+D, Ctrl/Cmd+Shift+G)
 - #102 — Shortcut hints: ⌘ on macOS everywhere, and two hints that are wrong

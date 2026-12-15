@@ -1,3 +1,21 @@
+# Windows pass (#88): done 2026-12-15, everything passed
+
+You ran sections B to E by hand on the Windows PC; I ran section A and checked the files, the repository and Credential Manager from the shell. Every box on #88 is ticked. The table is in `PROJECT_STATUS.md` → "Recent Work (2026-12-13 → 15, Windows pass #88)". One bug came out of it: **#129**, Esc in the command palette leaves the note without a cursor.
+
+## Left for you, none of it urgent
+- **Delete the test token** on github.com → Settings → Developer settings → Fine-grained tokens. It only reaches `paperhurts/dm-notes-wintest`, and the PC no longer stores it.
+- **The throwaway repository** `paperhurts/dm-notes-wintest` (private) and **the scratch vault** `.verify\win-pass-vault` are still there. Say the word and I delete them, or delete them yourself.
+- **Your real vault on Windows is not connected.** To connect it: open it in doc-md, Ctrl + `,` → Sync, repository `paperhurts/dm-notes`, a token for that repository, Connect. The app says what it will upload and download before it does anything.
+- **`cargo tauri` on this PC is 2.10.1**, older than the project's 2.13.0. Either run the app with `npx tauri dev`, or update once:
+
+```powershell
+cargo install tauri-cli --version 2.13.0 --locked
+```
+
+- **The installers** from this pass are in `src-tauri\target\release\bundle\` (`msi\doc-md_0.3.0_x64_en-US.msi`, `nsis\doc-md_0.3.0_x64-setup.exe`). They built; nobody installed them.
+
+---
+
 # M3 sync (#21): merged as PR #119 and on your phone; Windows is the one check left
 
 Branch `issue-21-github-sync`, in the worktree `.claude/worktrees/issue-21-github-sync`. Your normal doc-md and your vault are untouched. **The commands in this file start from your doc-md folder** (the main checkout); I ran each of them with the full path to that folder in front.
@@ -65,7 +83,7 @@ The TestFlight build after the merge has none of these ties.
 - **To get sync on the phone without the Mac:** GitHub → Actions → **iOS (TestFlight)** → Run workflow on `main`. About 20 minutes plus Apple's processing. Your notes are in the repository either way: if the phone ever comes up without them or without its connection, connect again in ☰ → Settings → GitHub sync and they come back.
 - **Two things the test used on the Mac, neither needed after the merge.** The "doc-md (sync test)" app is a separate copy of the desktop app (start command at the end of Part 1); your real doc-md is not involved. The dev server is what the phone's development build loads its screens from (command under Part 2); the phone app opens only while it runs. Each stops when its terminal is closed, and nothing is lost when it does: the notes are on the devices and in the repository. The phone keeps the development build until you install from TestFlight.
 - **The TestFlight build passed the put-away check** (2026-12-12): build 0.3.0 (7) went on over the development build with your notes and connection intact, and a note you wrote and put away at 20:11:00 was in the repository at 20:11:06. The phone no longer needs the Mac.
-- **Windows** cannot be tested from here: connect your real vault there once the PR is merged; the steps are the same as part 1, and I added the Windows-specific points to #88.
+- **Windows** passed on 2026-12-15 with a scratch vault and a throwaway repository (#88, top of this file). Your real vault there is still to connect.
 - The test left commits in `paperhurts/dm-notes`. It is private, and the history does no harm, but if you would rather start clean, delete the repository on github.com and create it again before you connect your real vaults.
 - To remove what this test put on the Mac: the scratch vault is `.verify/sync-test-vault` in the worktree; the test app's settings are `~/Library/Application Support/com.docmd.app.synctest`; and Disconnect in the test app removes the token from the keychain.
 
@@ -92,7 +110,7 @@ After the PR merges: GitHub → Actions → **iOS (TestFlight)** → Run workflo
 
 ## Still open, when you have a moment
 - **Autocorrect in notes is on**, as you asked, since Return in checklists behaved on your phone. If it ever adds blank lines with an external keyboard, the switch is in ☰ → Settings (that case is #98).
-- **#88, Windows re-test** (about 10 minutes next time you're on the PC): `git pull`, `npm ci`, `cargo tauri dev`, then the #88 checklist. It now also covers this work's desktop changes: tabs reopening after a restart, "New note" never replacing an existing note, renames onto a taken name being refused.
+- **#88, Windows re-test:** done 2026-12-15, everything passed (top of this file).
 - **TestFlight builds expire after 90 days.** The current one, `0.3.0.7`, was uploaded on Dec 12, 2026, so it runs out around Mar 12, 2027 (TestFlight shows the exact date); a new build resets the clock.
 
 ## What's next (your pick)
