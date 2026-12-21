@@ -1,9 +1,10 @@
 # Project Status
 
-**Last updated**: 2026-12-15 (Windows pass #88 done: sections A to E all passed on the Windows PC; one new bug filed, #129)
+**Last updated**: 2026-12-21 (Windows pass follow-ups: seven issues fixed on four local branches, tested together, waiting for Sid's hands-on test before they are pushed)
 **Release**: v0.3.0 **PUBLISHED** 2026-08-12 (7 artifacts, all platforms, unsigned — #43 on hold). Took 3 tag attempts; release CI hardened: ubuntu-24.04 runner (libspa needs newer pipewire than 22.04; Linux artifacts need glibc ≥ 2.39), macOS 10.15 deployment target (whisper std::filesystem), Apple signing env gated on non-empty credentials (empty GitHub secret = empty env var = tauri-cli tries to sign). Windows attempt-1 failure was only a transient WiX download.
 
 ## Current State
+- **Windows pass follow-ups (2026-12-21): fixed, NOT PUSHED.** Keyboard focus in everything that opens over the app (#129, #131, #132), app shortcuts that also ran the editor's command (#101), one-line `$$…$$` formulas (#135), `npm audit` clean (#133), Tauri 2.13 leftovers on Windows (#134). Four branches, merged together on the local branch `test-windows-followups` for testing: 664 frontend tests, build clean. Test steps: `tasks/user.md`. See "Recent Work (2026-12-21, Windows pass follow-ups)".
 - **Windows pass (#88, 2026-12-13 → 15): DONE, everything passed.** `main` at `61a35f4` on Windows 11: tests and builds, the Tauri 2.13 list, the M2 desktop changes, the editor keys and sync's Windows-only parts. Found on the way: #129 (Esc in the command palette does not give focus back to the editor). See "Recent Work (2026-12-13 → 15, Windows pass)".
 - **Ports (#80, 2026-09-27):** HMR websocket moved off Tauri's default 1421 to **5422**; `vite preview` pinned to **4420** (strictPort). With dev on 5420, doc-md stays in its 5420 block of the machine port registry (`%APPDATA%\server-start\config.toml`).
 
@@ -456,6 +457,38 @@ First run of anything after v0.3.0 on Windows. `main` at `61a35f4`, Windows 11, 
 
 **Left on the PC and on GitHub:** the scratch vault `.verify/win-pass-vault` (git-ignored), the repository `paperhurts/dm-notes-wintest`, and Sid's fine-grained token for it (no longer stored on the PC).
 
+## Recent Work (2026-12-21, Windows pass follow-ups)
+Started as "fix #129"; Sid's instruction on the way: file everything you find, and fix it as you find it. All of it is on local branches, tested, **not pushed** (waiting for the hands-on test).
+
+| Branch | Issues | What changed |
+|---|---|---|
+| `issue-129-palette-focus` | #129, #131, #132, #101 | Keyboard focus in the command palette, search, Settings, the graph and the in-app dialogs; the editor no longer also runs its own command for Ctrl+D and Ctrl+Shift+G |
+| `issue-135-single-line-block-math` | #135 | `$$…$$` on one line is a block formula |
+| `issue-133-npm-advisories` | #133 | `npm audit fix`, and KaTeX 0.16 → 0.19.1; `npm audit` reports 0 |
+| `issue-134-tauri-213-windows` | #134 | README and TECHNICAL_CONTEXT use `npx tauri`; `windows-schema.json` as Tauri 2.13 writes it |
+
+**Focus (#129, #131, #132).** #129 was the palette: Esc left the note without a cursor. Looking at the other overlays in a real browser showed the same family everywhere: search and prompts dropped focus the same way; Settings (Ctrl+,), the graph and confirm/alert dialogs never took focus, so typing went into the note behind them and Esc did not close Settings; a prompt handled every key twice and so also answered a dialog queued behind it (#132, the same cause as #106). Fixing only the palette would have made it worse: the palette would hand focus back to the note, and "Settings" or "Graph view" chosen from it would then sit over a live cursor.
+- `src/lib/services/focusReturn.ts`, `rememberFocus()`: called by an overlay as it opens, returns the function that gives focus back as it closes. It focuses a CodeMirror editor through `view.focus()` (which restores the cursor), carries what was remembered across one overlay opening another, and sends the cursor to the note now showing when the one that had focus was replaced ("Open file…" on a tab that is already open).
+- Settings, the graph and confirm/alert dialogs focus their own panel (`tabindex="-1"`, `role="dialog"`). The phone is not changed (`DialogHost` skips this when `isMobile()`).
+- Written up in `docs/TECHNICAL_CONTEXT.md` → "Overlays and keyboard focus".
+
+**Shortcuts (#101).** `appShortcutGuard` in `src/lib/editor/setup.ts`, next to the Mac-only guard from #97, claims `Mod-d` and `Shift-Mod-g` on every platform. Chosen over the capture-phase listener the issue suggested: two lines, no change to how every other key travels.
+
+**Math (#135).** Found while checking KaTeX 0.19: the app's own block rule only knew the three-line form. `src/lib/editor/markdown.ts` now ends a block at the first line that ends with `$$`, which may be the opening line; `$$…$$` inside a paragraph is a display formula.
+
+**Dependencies (#133).** vite 8.0 → 8.4.5, vitest 4.1.12, undici 7.30.5, svelte 5.55 → 5.63.0, devalue 6.0.4, markdown-it 14.3.4, linkify-it 5.0.4, katex 0.19.1. KaTeX's breaking change is the names of its own CSS classes, which ship with its stylesheet; the app styles only `.math-block`.
+
+**Tauri leftovers (#134).** The Windows PC's global `cargo tauri` is now 2.13.0 (`cargo install tauri-cli --version 2.13.0 --locked`), so the machine's server-start entry runs the right CLI too.
+
+**Checked:**
+- Tests, written first and seen failing: 39 for focus and shortcuts, 9 for math. Frontend total with all four branches together: **664** in 50 files; `npm run build` clean; `tsc --noEmit` reports only #104's error (the `.at()` one in `CommandPalette.keys.test.ts` is gone).
+- In a real browser (mock mode, Chromium, real key presses), on each branch and again on all four together: every overlay opened from a note and closed with Esc puts the cursor back where it was; keys pressed while Settings or the graph is open do not reach the note; palette → Settings / Open file… / New note; a delete confirmation answered with Enter; Ctrl+D opens the daily note with nothing selected; Ctrl+Shift+G opens no find box; inline, one-line and three-line formulas render with KaTeX 0.19.
+- **Not checked:** the native app on Windows (WebView2) and macOS; Rust is untouched, so `cargo test` was not run again.
+
+**Looked into, not a bug:** the two commit names in the Windows pass ("Sync from Windows", then "Sync from Minerva"). Settings → Sync has a "Name of this computer" field; the second commit carries the name typed there after connecting. Nothing in the app reads the host name.
+
+**A trap in browser checks:** the Browser pane's "type" action puts focus back on the element that was last clicked before it types, so it cannot show where the keyboard really is. Single key presses do. A shifted shortcut has to be sent with the capital letter (`ctrl+shift+F`); sent as `ctrl+shift+f` it arrives as key `f` and triggers CodeMirror's Ctrl+F.
+
 ## Open Issues
 - #111 — Sync: a note renamed on one device and edited on the other ends up as two notes
 - #112 — Phone: pull down on the home grid to sync
@@ -474,9 +507,14 @@ First run of anything after v0.3.0 on Windows. `main` at `61a35f4`, Windows 11, 
 - #46 — Accessibility audit of the app (screen reader support)
 - #57 — Per-theme default font scale (user wants to hand-tune values)
 - #58 — Make per-sticky themes restart-proof
-- #129 — Closing the command palette with Esc does not return focus to the editor (found in the Windows pass)
+- #129 — Closing the command palette with Esc does not return focus to the editor (found in the Windows pass) (**fixed on `issue-129-palette-focus`, not pushed**)
+- #131 — Settings, the graph, search and in-app dialogs mishandle keyboard focus (**fixed on `issue-129-palette-focus`, not pushed**)
+- #132 — A key pressed in a prompt dialog also answers the dialog waiting behind it (**fixed on `issue-129-palette-focus`, not pushed**)
+- #133 — npm audit: 13 advisories (**fixed on `issue-133-npm-advisories`, not pushed**)
+- #134 — Tauri 2.13 leftovers on Windows: CLI in the docs, `windows-schema.json` (**fixed on `issue-134-tauri-213-windows`, not pushed**)
+- #135 — Preview: `$$…$$` on one line is not a block (**fixed on `issue-135-single-line-block-math`, not pushed**)
 - #71 — Epic: Mobile app (iOS first) to replace Google Keep. Sub-issues: #72 M1 foundation (done 2026-12-10), #73 M2 shell (built 2026-12-09), #21 M3 sync, #74 M4 Keep import, #75 M5 photos, #76 M6 share extension, #77 widget, #78 reminders, #79 Android
-- #101 — App shortcuts also run CodeMirror's own binding for the same key (Ctrl/Cmd+D, Ctrl/Cmd+Shift+G)
+- #101 — App shortcuts also run CodeMirror's own binding for the same key (Ctrl/Cmd+D, Ctrl/Cmd+Shift+G) (**fixed on `issue-129-palette-focus`, not pushed**)
 - #102 — Shortcut hints: ⌘ on macOS everywhere, and two hints that are wrong
 - #103 — Zoom badge flashes "100%" on any settings change
 - #104 — Search ignores its result limit (and the one `tsc` error)

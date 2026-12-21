@@ -1,5 +1,19 @@
 # Session scratchpad
 
+## 2026-12-21: Windows pass follow-ups. FIXED LOCALLY, waiting for Sid's test before pushing
+
+- [x] #129 palette gives focus back: failing test first, fix, 8 tests
+- [x] #131 search, Settings, graph, dialogs take focus and give it back (filed; found in the browser)
+- [x] #132 a prompt's key no longer answers the dialog behind it (filed; found by a test)
+- [x] #101 Ctrl+D / Ctrl+Shift+G no longer also run the editor's command
+- [x] #135 one-line `$$…$$` is a block (filed; found while checking KaTeX 0.19)
+- [x] #133 `npm audit` clean, KaTeX 0.19.1 (filed)
+- [x] #134 docs use `npx tauri`, `windows-schema.json` regenerated, the PC's global CLI updated to 2.13.0 (filed)
+- [x] All four branches together on `test-windows-followups`: 664 tests, build, browser check
+- [ ] Sid: hands-on test in the native app (`tasks/user.md`)
+- [ ] Push the four branches, one PR each; close #101, #129, #131–#135 with them
+- [ ] After the merges: delete `test-windows-followups` and the worktrees under `.claude/worktrees/` (on Sid's word)
+
 ## 2026-12-12: outside PR #109 for #100 (Ctrl/Cmd+I italic). DONE, merged as PR #109
 
 - [x] Reviewed the diff (2 files, no workflow, dependency or config changes; two commits, one file each)

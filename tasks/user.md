@@ -1,3 +1,51 @@
+# Windows pass follow-ups (2026-12-21): fixed, waiting for your test before anything is pushed
+
+You asked me to fix #129 and then to file and fix everything I found. Seven issues are fixed on four local branches. Nothing is pushed. The checkout in your doc-md folder is on a local branch, `test-windows-followups`, that holds all four together, so one run of the app tests everything.
+
+| Issue | What was wrong | Now |
+|---|---|---|
+| #129 | Esc in the command palette left the note without a cursor | The cursor is back where it was |
+| #131 | The same in search and in "name this note"; **Settings (Ctrl+,) and the graph left the cursor in the note behind them, so typing changed that note**, and Esc did not close Settings; Enter and Esc did nothing in "Delete …?" | Each of them takes the keyboard while it is open and gives it back when it closes |
+| #132 | A key in "name this note" was handled twice and also answered a dialog waiting behind it | Handled once |
+| #101 | Ctrl+D selected a word before opening the daily note; Ctrl+Shift+G opened the editor's find box behind the graph | Neither happens |
+| #135 | A formula written on one line as `$$…$$` showed with a `$` on each side | It is a block formula |
+| #133 | `npm audit`: 13 advisories (1 critical, in the dev server) | 0; KaTeX went from 0.16 to 0.19 |
+| #134 | The docs started the app with a `cargo tauri` that was older than the project's on this PC; one generated file was stale | Docs use `npx tauri`; the file is regenerated; this PC's `cargo tauri` is now 2.13.0 |
+
+Not a bug after all: the two commit names from the pass ("Sync from Windows", then "Sync from Minerva"). Settings → Sync has a "Name of this computer" field, and the second commit carries what was typed there.
+
+## What I checked, and what only you can
+Checked: 664 frontend tests (48 of them new, written first and seen failing), the build, and every step below in a real browser with the demo vault. **Not checked: the native Windows app.** That is the test below; about five minutes.
+
+## The test
+
+**Start the app** (tell me "start the test app", or run this in your doc-md folder; about a minute):
+
+```powershell
+npx tauri dev
+```
+
+It opens whatever vault doc-md last had open, which is the scratch vault from the Windows pass (`.verify\win-pass-vault`). Stay in it: step 7 deletes a note.
+
+1. **Palette.** Open a note and click in the middle of a line. Press Ctrl+K, then Esc. Expected: the cursor is blinking where you clicked. Type a letter: it appears there.
+2. **Settings.** Press Ctrl+`,`. Type a few letters. Expected: nothing changes in the note behind the panel. Press Esc. Expected: Settings closes and the cursor is back in the note.
+3. **Search.** Ctrl+Shift+F, then Esc. Expected: the cursor is back in the note.
+4. **Graph.** Ctrl+Shift+G. Type a few letters, then Esc. Expected: the graph closes, the cursor is back, the note is unchanged, and there is no find box at the bottom of the editor.
+5. **From the palette.** Ctrl+K → type `settings` → Enter → Esc. Expected: cursor back in the note. Then Ctrl+K → `open` → Enter → pick another note → Enter. Expected: that note opens and you can type in it at once. Do it once more, picking a note that is already open in a tab: same.
+6. **New note.** Ctrl+K → `new note` → Enter → Esc. Expected: cursor back in the note. Again, but type a name and press Enter. Expected: the new note opens and you can type in it at once.
+7. **Delete.** Right-click that new note in the file tree → Delete. Press Enter. Expected: it is deleted. (Esc would have cancelled.)
+8. **Daily note.** Click inside a word, press Ctrl+D. Expected: today's note opens with nothing selected.
+9. **Math.** In any note, in Split view, type `$$a^2$$` on a line of its own. Expected: a centred formula in the preview, no `$` signs. Add a blank line and then a formula over three lines (`$$`, `b^2`, `$$`). Expected: two formulas.
+
+If a step fails, tell me the step number and what you saw.
+
+## After the test
+- **Say "push"** and I push the four branches and open one pull request each (`issue-129-palette-focus`, `issue-135-single-line-block-math`, `issue-133-npm-advisories`, `issue-134-tauri-213-windows`). Merging is yours to call, as always.
+- Quit the test app from the tray before I change branches; a dev app does not survive that.
+- Still left from the Windows pass, each needing your word: the throwaway repository `paperhurts/dm-notes-wintest`, the scratch vault, the merged worktree `.claude\worktrees\issue-88-windows-pass`, and the test token on GitHub (yours to delete).
+
+---
+
 # Windows pass (#88): done 2026-12-15, everything passed
 
 You ran sections B to E by hand on the Windows PC; I ran section A and checked the files, the repository and Credential Manager from the shell. Every box on #88 is ticked. The table is in `PROJECT_STATUS.md` → "Recent Work (2026-12-13 → 15, Windows pass #88)". One bug came out of it: **#129**, Esc in the command palette leaves the note without a cursor.
@@ -6,7 +54,7 @@ You ran sections B to E by hand on the Windows PC; I ran section A and checked t
 - **Delete the test token** on github.com → Settings → Developer settings → Fine-grained tokens. It only reaches `paperhurts/dm-notes-wintest`, and the PC no longer stores it.
 - **The throwaway repository** `paperhurts/dm-notes-wintest` (private) and **the scratch vault** `.verify\win-pass-vault` are still there. Say the word and I delete them, or delete them yourself.
 - **Your real vault on Windows is not connected.** To connect it: open it in doc-md, Ctrl + `,` → Sync, repository `paperhurts/dm-notes`, a token for that repository, Connect. The app says what it will upload and download before it does anything.
-- **`cargo tauri` on this PC is 2.10.1**, older than the project's 2.13.0. Either run the app with `npx tauri dev`, or update once:
+- **`cargo tauri` on this PC was 2.10.1**, older than the project's 2.13.0. Done on 2026-12-21 (#134); the command was:
 
 ```powershell
 cargo install tauri-cli --version 2.13.0 --locked
