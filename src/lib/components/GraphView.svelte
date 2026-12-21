@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import * as d3 from "d3";
   import type { GraphData, GraphNode, GraphEdge } from "../types";
   import { linkIndex } from "../services/indexer";
   import { vaultStore } from "../stores/vault.svelte";
+  import { rememberFocus } from "../services/focusReturn";
 
   interface Props {
     onclose: () => void;
@@ -14,6 +15,16 @@
   let svg: d3.Selection<SVGSVGElement, unknown, null, undefined> | undefined;
   let simulation: d3.Simulation<d3.SimulationNodeDatum, undefined> | undefined;
   let graphError = $state<string | null>(null);
+  let rootEl = $state<HTMLDivElement>();
+
+  // The graph covers the whole window, so it takes keyboard focus while it is
+  // open (#131): focus left in the note meant that typing changed a note
+  // nobody could see. When it closes, focus goes back to whatever had it.
+  onMount(() => {
+    const giveFocusBack = rememberFocus();
+    rootEl?.focus({ preventScroll: true });
+    return () => giveFocusBack(rootEl);
+  });
 
   interface SimNode extends d3.SimulationNodeDatum {
     id: string;
@@ -220,7 +231,12 @@
 <svelte:window onkeydown={handleKeydown} />
 
 <div
-  class="fixed inset-0 z-50 flex flex-col"
+  bind:this={rootEl}
+  tabindex="-1"
+  role="dialog"
+  aria-modal="true"
+  aria-label="Graph view"
+  class="fixed inset-0 z-50 flex flex-col outline-none"
   style="background-color: var(--bg-primary);"
 >
   <div

@@ -15,6 +15,11 @@
 - **Open notes come back after a restart** (#84) — the desktop app reopens the tabs you had open, with the same one active; the phone reopens the note you were in when iOS reloads the app.
 
 ### Fixes
+- **Closing the command palette, search, Settings, the graph or a dialog puts the cursor back in the note** (#129, #131). After Esc the note used to have no cursor, and typing went nowhere until you clicked into it again. The same holds after a command from the palette, and after opening a note from the palette, search or the graph: the cursor is in that note.
+- **Settings and the graph take the keyboard while they are open** (#131). Opened with Ctrl+, from a note, Settings used to leave the cursor in the note behind it: typing changed that note, and Esc did not close Settings.
+- **Confirm and alert dialogs answer to Enter (OK) and Esc (Cancel)** (#131). The keys used to go to whatever was behind the dialog.
+- **A key pressed in a "name this note" dialog no longer also answers a dialog waiting behind it** (#132).
+- **Ctrl+D no longer selects the word under the cursor before opening the daily note, and Ctrl+Shift+G no longer opens the editor's find box behind the graph** (#101). The editor ran its own command for those two keys as well as the app's.
 - **Ctrl+I (Cmd+I on a Mac) now italicises the selected text** (#100). The key used to grow the selection to the whole line and leave the text unchanged. Pressing it again removes the `_…_` markers. Contributed by paarthjawalkar (PR #109).
 - **Undo right after switching tabs no longer replaces the note with the previous tab's text** (#91). Before, pressing Ctrl+Z in a tab you had just switched to brought back the other tab's text, and auto-save wrote it over the note. Each open note now has its own editor, so Undo only undoes edits made in the note you are looking at. A tab's undo history starts fresh each time you switch to it.
 - **Undo no longer reverts changes that came from outside the editor** (#91): another program changing the open file, or transcript lines being added. Undoing one of those used to save the older text over the file. Your own edits from before such a change can still be undone.

@@ -1,9 +1,14 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { dialogStore } from "../stores/dialogs.svelte";
+  import { rememberFocus } from "../services/focusReturn";
+  import { isMobile } from "../services/platform";
 
   const req = $derived(dialogStore.current);
   let value = $state("");
   let inputEl = $state<HTMLInputElement | null>(null);
+  let panelEl = $state<HTMLDivElement>();
+  let backdropEl = $state<HTMLDivElement>();
 
   // Reset the input each time a new request becomes active
   $effect(() => {
@@ -13,6 +18,23 @@
         setTimeout(() => inputEl?.focus(), 30);
       }
     }
+  });
+
+  // A dialog takes keyboard focus while it is up, and gives it back to
+  // whatever had it when it goes (#131). A prompt focuses its text box (the
+  // timer above). A confirm or an alert has no text box, so the dialog itself
+  // is focused: without that, Enter and Esc never reached it, and typing went
+  // into the note behind it. `req` is the only trigger; a queued request that
+  // takes over runs this again.
+  //
+  // Desktop only. On the phone a focus made outside a tap does not raise the
+  // keyboard, so handing focus back to a note would leave it focused with no
+  // keyboard; the phone keeps the behaviour it was tested with.
+  $effect(() => {
+    if (!req || isMobile()) return;
+    const giveFocusBack = rememberFocus();
+    if (req.kind !== "prompt") untrack(() => panelEl)?.focus({ preventScroll: true });
+    return () => giveFocusBack(backdropEl);
   });
 
   function ok() {
@@ -32,8 +54,13 @@
 </script>
 
 {#if req}
+  <!-- Keys are handled HERE only. The text box must not bind handleKeydown as
+       well: its keys bubble up to this element, so a second binding handles
+       every key twice, and the second time answers the dialog that was
+       waiting behind this one (#132). -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
+    bind:this={backdropEl}
     class="fixed inset-0 z-[60] flex items-start justify-center pt-32"
     style="background: var(--modal-backdrop);"
     onclick={() => dialogStore.cancel()}
@@ -42,7 +69,9 @@
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
-      class="w-full max-w-sm p-4 shadow-2xl"
+      bind:this={panelEl}
+      tabindex="-1"
+      class="w-full max-w-sm p-4 shadow-2xl outline-none"
       style="background-color: var(--bg-secondary); border: 1px solid var(--border-strong); border-radius: var(--radius-lg);"
       role="dialog"
       aria-modal="true"
@@ -54,7 +83,6 @@
         <input
           bind:this={inputEl}
           bind:value
-          onkeydown={handleKeydown}
           type="text"
           placeholder={req.placeholder}
           class="mb-3 w-full rounded px-3 py-2 text-sm outline-none"

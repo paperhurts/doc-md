@@ -2,6 +2,7 @@
   import { vaultStore } from "../stores/vault.svelte";
   import { searchIndex } from "../services/search";
   import type { SearchResult } from "../types";
+  import { rememberFocus } from "../services/focusReturn";
 
   let { open = false, onclose }: { open: boolean; onclose: () => void } = $props();
 
@@ -11,6 +12,7 @@
   let searchError = $state<string | null>(null);
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
   let inputEl: HTMLInputElement;
+  let backdropEl = $state<HTMLDivElement>();
 
   $effect(() => {
     if (open && inputEl) {
@@ -18,6 +20,16 @@
       results = [];
       setTimeout(() => inputEl?.focus(), 50);
     }
+  });
+
+  // Search takes keyboard focus while it is open; when it closes, focus goes
+  // back to whatever had it (#131). `open` is the only trigger: what had focus
+  // is read once, as search opens and before the timer above moves focus to
+  // the text box; the cleanup runs on close.
+  $effect(() => {
+    if (!open) return;
+    const giveFocusBack = rememberFocus();
+    return () => giveFocusBack(backdropEl);
   });
 
   function handleInput() {
@@ -60,6 +72,7 @@
 {#if open}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
+    bind:this={backdropEl}
     class="fixed inset-0 z-50 flex items-start justify-center pt-24"
     style="background: var(--modal-backdrop);"
     onclick={onclose}

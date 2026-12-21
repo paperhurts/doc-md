@@ -186,7 +186,10 @@ The token is stored in the operating system's keychain (Keychain on macOS and iO
 | Ctrl+= / Ctrl+- | Zoom the UI in / out (also Ctrl+Scroll; browser-style, persisted) |
 | Ctrl+0 | Reset UI zoom to 100% |
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo your edits in the current note |
-| Escape | Close modals, cancel rename |
+| Escape | Close the command palette, search, Settings, the graph or a dialog; cancel a rename |
+| Enter / Escape in a dialog | OK / Cancel |
+
+The command palette, search, Settings, the graph and dialogs take the keyboard while they are open, so nothing you type reaches the note behind them. When one closes, the cursor is back where it was in the note; after opening a note from the palette, search or the graph, it is in that note.
 
 Undo belongs to the note you are in: it never reaches into another tab, and its history starts fresh each time you switch to a tab. Changes that did not come from your typing (another program changing the file, transcript lines) are not undone.
 

@@ -8,6 +8,7 @@
   import { triggerCapture } from "../services/screenshot";
   import { dialogStore } from "../stores/dialogs.svelte";
   import { isMobile } from "../services/platform";
+  import { rememberFocus } from "../services/focusReturn";
 
   let {
     open = false,
@@ -27,7 +28,8 @@
   let selectedIndex = $state(0);
   let inputEl: HTMLInputElement;
   let listEl: HTMLDivElement;
-  let mode = $state<"commands" | "files" | "templates" | "themes">("commands");
+  let backdropEl = $state<HTMLDivElement>();
+  let mode =$state<"commands" | "files" | "templates" | "themes">("commands");
   let templates = $state<{ name: string; path: string }[]>([]);
 
   interface Command {
@@ -127,6 +129,17 @@
     }
   });
 
+  // The palette takes keyboard focus while it is open. When it closes, by
+  // Esc, a click outside, a command or Ctrl+K again, focus goes back to
+  // whatever had it, so typing carries on in the note (#129). `open` is the
+  // only trigger: what had focus is read once, as the palette opens and before
+  // the timer above moves focus to the text box; the cleanup runs on close.
+  $effect(() => {
+    if (!open) return;
+    const giveFocusBack = rememberFocus();
+    return () => giveFocusBack(backdropEl);
+  });
+
   /**
    * Scroll the list so the highlighted row is visible (#106). The list shows
    * about eight rows; without this the arrows walk the highlight out of sight.
@@ -182,6 +195,7 @@
        every key twice (arrows moved two rows, Enter ran two commands: #106). -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
+    bind:this={backdropEl}
     class="fixed inset-0 z-50 flex items-start justify-center pt-20"
     style="background: var(--modal-backdrop);"
     onclick={onclose}
