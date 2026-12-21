@@ -438,7 +438,7 @@ After all of it, every synced file is byte-identical on both sides.
 ## Recent Work (2026-12-12, M4 Keep import)
 Plan approved by Sid: `~/.claude/plans/tranquil-puzzling-frost-of-6c5363ca-f5f0-4cea-a33f-dc53830f6f83.md`. Branch `issue-74-keep-import` in the worktree `.claude/worktrees/exciting-rosalind-015603`, cut from `main` at `61a35f4`. **Not pushed**: the handoff test comes first (`tasks/user.md`, top section).
 
-**2026-12-13, Sid's decision: a note with nothing in it is skipped.** No title, no text, no checklist item with text, no attachment, no link (`isEmptyKeepNote`): imported, it would be a blank card. The preview says how many will be skipped and the report has a row "Skipped (empty)". A note with only a title is imported. Tests first (nine new: the rule, the run, the wording); a title-only fixture was added. `npm test`: 752 tests on `issue-126-preview-fixes` (the import branch plus the Split-view fixes); `npm run build` passes. Rust is unchanged.
+**2026-12-13, Sid's decision: a note with nothing in it is skipped.** No title, no text, no checklist item with text, no attachment, no link (`isEmptyKeepNote`): imported, it would be a blank card. The preview says how many will be skipped and the report has a row "Skipped (empty)". A note with only a title is imported. Tests first (nine new: the rule, the run, the wording); a title-only fixture was added. `npm test`: 730 tests on `issue-74-keep-import`, 752 on `issue-126-preview-fixes` (the import branch plus the Split-view fixes); `npm run build` passes on both. Rust is unchanged.
 
 **Decided in the plan (Sid approved it as written):**
 
