@@ -278,7 +278,7 @@ Closing the main window minimizes it to the system tray instead of quitting (tog
 ### Math
 KaTeX math is supported:
 - Inline: `$E = mc^2$`
-- Block: `$$\int_0^1 x^2 dx$$` (on its own lines)
+- Block: `$$\int_0^1 x^2 dx$$` on a line of its own, or spread over several lines with `$$` on the first and the last
 
 ## Themes
 

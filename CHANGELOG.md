@@ -27,6 +27,7 @@
 - **Renaming a note onto another note's name is refused** instead of replacing that note.
 - **Closing a tab right after typing no longer drops the last edit.** Edits still waiting on the auto-save delay are written when the tab closes, and before a rename.
 - Renaming in the file tree keeps the vault's own path separator.
+- **A formula written on one line as `$$…$$` is a block formula** (#135). It used to show as an inline formula with a `$` on each side, and a three-line block further down the note was merged with it into one formula that could not be read.
 
 ### Infrastructure
 - Sync (#21): new Rust dependencies `keyring-core` with one keychain store per platform, `sha1`, and `ureq` on every platform (it was desktop-only, for the transcription model download); new npm dependency `node-diff3` (three-way merge).
