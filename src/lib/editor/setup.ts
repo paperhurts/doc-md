@@ -51,6 +51,24 @@ export const macAppShortcutGuard: readonly KeyBinding[] = [
   { mac: "Shift-Ctrl-e", run: claimForApp },
 ];
 
+/**
+ * The same guard for every platform (#101): app shortcuts whose key
+ * CodeMirror also binds with Mod (Ctrl on Windows and Linux, Cmd on macOS).
+ * Without it the editor ran its own command first and the app ran its
+ * shortcut as well.
+ *
+ * Must come before `defaultKeymap` and `searchKeymap`. When a window shortcut
+ * is added, check its key against those two and add it here if it is bound.
+ */
+export const appShortcutGuard: readonly KeyBinding[] = [
+  // Daily note. CodeMirror: select the next occurrence of the word under the
+  // cursor; that selection was then carried into the daily note.
+  { key: "Mod-d", run: claimForApp },
+  // Graph view. CodeMirror: find previous, which opens the find box (behind
+  // the graph) and moves focus into it.
+  { key: "Shift-Mod-g", run: claimForApp },
+];
+
 export function createEditorExtensions(
   onUpdate?: (content: string) => void,
   onNavigate?: (noteName: string) => void,
@@ -74,6 +92,7 @@ export function createEditorExtensions(
     wikilinkAutocomplete,
     keymap.of([
       ...macAppShortcutGuard,
+      ...appShortcutGuard,
       ...defaultKeymap,
       ...historyKeymap,
       ...closeBracketsKeymap,
