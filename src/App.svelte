@@ -136,7 +136,8 @@
       >
         Search
       </button>
-      {#if syncStore.status.repo && !syncStore.pending}
+      <!-- Also while the keychain is unread: sync is not running, and only this says so (#158) -->
+      {#if (syncStore.status.repo || syncStore.status.keychain !== "ok") && !syncStore.pending}
         <button
           class="rounded px-2 py-0.5 text-xs hover:opacity-80"
           style="color: {syncStore.summary.tone === 'error'
@@ -145,7 +146,7 @@
               ? 'var(--warning, #d97706)'
               : 'var(--text-secondary)'}; border: 1px solid var(--border);"
           onclick={() => (settingsOpen = true)}
-          title={syncStore.summary.detail ?? `Sync with ${syncStore.status.repo}`}
+          title={syncStore.summary.detail ?? (syncStore.status.repo ? `Sync with ${syncStore.status.repo}` : "Sync")}
           data-testid="sync-chip"
         >
           {syncStore.summary.label}

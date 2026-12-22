@@ -62,12 +62,13 @@ describe("describeSync", () => {
     });
   });
 
-  it("a saved connection that cannot be read asks for attention", () => {
+  it("a saved connection that is damaged asks for attention", () => {
     const summary = describeSync(
       snapshot({
         connected: false,
         repo: null,
-        problem: "The saved connection in the keychain cannot be read. Disconnect and connect again.",
+        problem:
+          "The saved connection in the keychain is damaged and cannot be used. To sync this vault, connect again: that starts over as a first connect, which deletes nothing.",
       }),
     );
     expect(summary.tone).toBe("error");

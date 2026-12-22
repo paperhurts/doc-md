@@ -18,8 +18,14 @@ export interface SyncSummary {
 export interface SyncSnapshot {
   connected: boolean;
   repo: string | null;
-  /** Why an existing connection cannot be used. */
+  /** Why there is no usable connection (the keychain's reason, or a damaged entry). */
   problem: string | null;
+  /**
+   * What the keychain said when asked for the connection; "ok" when left
+   * out. "failed" and "waiting" mean the connection is not known, which is
+   * not the same as not connected (#158).
+   */
+  keychain?: "ok" | "failed" | "waiting";
   syncing: boolean;
   /** When the last pass that reached GitHub and finished ended, ms; null if never. */
   lastOkAt: number | null;
@@ -68,7 +74,15 @@ export function describeSync(snapshot: SyncSnapshot): SyncSummary {
   const { lastResult } = snapshot;
 
   if (!snapshot.connected) {
-    // A saved connection that can no longer be read
+    // The keychain was not read: nothing is known about the connection, and
+    // a saved one is still there. Never "Not connected".
+    if (snapshot.keychain === "waiting") {
+      return { label: "Waiting for the keychain", tone: "warn", detail: snapshot.problem ?? undefined };
+    }
+    if (snapshot.keychain === "failed") {
+      return { label: "Keychain could not be read", tone: "error", detail: snapshot.problem ?? undefined };
+    }
+    // A saved connection that is damaged
     if (snapshot.problem) return { label: "Needs attention", tone: "error", detail: snapshot.problem };
     return { label: "Not connected", tone: "off" };
   }

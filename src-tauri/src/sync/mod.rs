@@ -34,12 +34,38 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
-use tauri::Manager;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
+use tauri::{Emitter, Manager};
 
 const NOT_CONNECTED: &str = "This vault is not connected to a repository.";
 
 const VAULT_CHANGED: &str = "Another vault was opened in the meantime. Nothing more was done to this one.";
+
+/// Carries the answer of a keychain read to the main window, when
+/// `sync_status` had stopped waiting for it and answered "waiting".
+pub const STATUS_EVENT: &str = "sync-status";
+
+/// How long `sync_status` waits for the keychain before it answers
+/// "waiting" and lets the read finish behind it.
+///
+/// A read that needs no permission takes milliseconds. One that does takes
+/// as long as a person takes to answer the system's prompt, and a webview
+/// request held open for a minute is given up on and sent again (seen on
+/// macOS, #158): that asked the keychain a second time, behind the first
+/// prompt.
+const STATUS_PATIENCE: Duration = Duration::from_secs(3);
+
+const WAITING: &str =
+    "The keychain has not answered yet. If your computer is asking for permission to use it, answer that prompt.";
+
+const DAMAGED: &str = "The saved connection in the keychain is damaged and cannot be used. To sync this vault, connect again: that starts over as a first connect, which deletes nothing.";
+
+/// A lock that is still usable after a thread panicked while holding it:
+/// what these mutexes guard is consistent between any two statements.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// Which repository and branch a vault syncs with.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -77,6 +103,94 @@ impl Stored {
     }
 }
 
+/// Why a vault's connection is not known.
+///
+/// None of these means "not connected". Whatever was saved for the vault is
+/// still in the keychain, and its sync state is still on disk (#158).
+#[derive(Debug, Clone, PartialEq)]
+enum Unread {
+    /// The keychain could not be read: the computer was asleep, its
+    /// permission prompt was closed or denied, it is locked, it could not be
+    /// opened. Holds the reason as a sentence for the user. Asking again
+    /// later may well answer.
+    Failed(String),
+    /// The read has not ended, most likely because the system is asking the
+    /// user for permission.
+    Waiting,
+    /// There is an entry, and it is not one this app wrote.
+    Damaged,
+}
+
+impl Unread {
+    /// For a sync command that cannot go on without the connection.
+    fn message(self) -> String {
+        match self {
+            Unread::Failed(reason) => {
+                format!("The saved connection could not be read from the keychain. {}", reason)
+            }
+            Unread::Waiting => WAITING.to_string(),
+            Unread::Damaged => DAMAGED.to_string(),
+        }
+    }
+}
+
+type ReadAnswer = Result<Option<Stored>, Unread>;
+
+/// What this run of the app has read from the keychain.
+#[derive(Default)]
+struct Known {
+    /// vault id → its keychain entry, so the keychain is asked once per run.
+    entries: HashMap<String, Stored>,
+    /// Counts connects and disconnects. A read that was under way during
+    /// one of them must not put back what it saw before it.
+    changes: u64,
+}
+
+/// One read of a vault's keychain entry. Everybody who asks while it is
+/// under way waits for this one: the keychain may be showing a permission
+/// prompt, and a second read would put a second prompt behind it.
+#[derive(Default)]
+struct Reading {
+    state: Mutex<ReadingState>,
+    ended: Condvar,
+}
+
+#[derive(Default)]
+struct ReadingState {
+    answer: Option<ReadAnswer>,
+    /// Somebody stopped waiting and was told "waiting": the answer has to be
+    /// sent after them.
+    left: bool,
+}
+
+impl Reading {
+    /// The read's answer. With a `patience`, `Unread::Waiting` if it has not
+    /// come by then.
+    fn wait(&self, patience: Option<Duration>) -> ReadAnswer {
+        let deadline = patience.map(|patience| Instant::now() + patience);
+        let mut state = lock(&self.state);
+        loop {
+            if let Some(answer) = &state.answer {
+                return answer.clone();
+            }
+            state = match deadline {
+                None => self.ended.wait(state).unwrap_or_else(|poisoned| poisoned.into_inner()),
+                Some(deadline) => {
+                    let now = Instant::now();
+                    if now >= deadline {
+                        state.left = true;
+                        return Err(Unread::Waiting);
+                    }
+                    self.ended
+                        .wait_timeout(state, deadline - now)
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .0
+                }
+            };
+        }
+    }
+}
+
 /// Managed state for sync: where its files live, the HTTP client, and the
 /// keychain.
 pub struct SyncHost {
@@ -87,10 +201,16 @@ pub struct SyncHost {
     /// Opens the keychain. A field so that tests can hand in a store of their own.
     open: Box<dyn Fn() -> Result<Arc<dyn TokenStore>, String> + Send + Sync>,
     /// Opened on first use: opening can fail (no Secret Service on a Linux
-    /// session), and that should surface when connecting, not at start-up.
-    keychain: OnceLock<Result<Arc<dyn TokenStore>, String>>,
-    /// vault id → its keychain entry, so the keychain is asked once per run.
-    stored: Mutex<HashMap<String, Stored>>,
+    /// session), and that should surface when sync is used, not at start-up.
+    /// An open that failed is not kept: it is tried again the next time the
+    /// keychain is needed, so a service that starts after the app is found.
+    keychain: OnceLock<Arc<dyn TokenStore>>,
+    known: Mutex<Known>,
+    /// vault id → the read of its keychain entry that is under way.
+    readings: Mutex<HashMap<String, Arc<Reading>>>,
+    /// Hears the answer of a read that a `sync_status` call had stopped
+    /// waiting for.
+    late: Box<dyn Fn(SyncStatus) + Send + Sync>,
     /// vault id → what GitHub has said about its repository during this run
     /// (`github::Session`): writes from the webview must follow from it.
     sessions: Mutex<HashMap<String, github::Session>>,
@@ -103,12 +223,18 @@ impl SyncHost {
             .app_data_dir()
             .unwrap_or_else(|_| PathBuf::from("."))
             .join("sync");
+        let window = app.clone();
         Self {
             data_dir,
             agent: github::agent(),
             open: Box::new(|| Keychain::open().map(|k| Arc::new(k) as Arc<dyn TokenStore>)),
             keychain: OnceLock::new(),
-            stored: Mutex::new(HashMap::new()),
+            known: Mutex::new(Known::default()),
+            readings: Mutex::new(HashMap::new()),
+            // Only the main window syncs. No window any more: nobody to tell
+            late: Box::new(move |status| {
+                let _ = window.emit_to("main", STATUS_EVENT, status);
+            }),
             sessions: Mutex::new(HashMap::new()),
         }
     }
@@ -116,31 +242,41 @@ impl SyncHost {
     /// A host whose keychain is `store`.
     #[cfg(test)]
     fn for_tests(data_dir: PathBuf, store: Arc<dyn TokenStore>) -> Self {
-        Self::for_tests_opening(data_dir, Box::new(move || Ok(store.clone())))
+        Self::for_tests_with(data_dir, Box::new(move || Ok(store.clone())), Box::new(|_| {}))
     }
 
-    /// A host that opens its keychain with `open`, which may fail.
+    /// A host that opens its keychain with `open`, which may fail, and tells
+    /// `late` what a read answered after a status call stopped waiting for it.
     #[cfg(test)]
-    fn for_tests_opening(
+    fn for_tests_with(
         data_dir: PathBuf,
         open: Box<dyn Fn() -> Result<Arc<dyn TokenStore>, String> + Send + Sync>,
+        late: Box<dyn Fn(SyncStatus) + Send + Sync>,
     ) -> Self {
         Self {
             data_dir,
             agent: github::agent(),
             open,
             keychain: OnceLock::new(),
-            stored: Mutex::new(HashMap::new()),
+            known: Mutex::new(Known::default()),
+            readings: Mutex::new(HashMap::new()),
+            late,
             sessions: Mutex::new(HashMap::new()),
         }
     }
 
+    /// Forget what was read from the keychain, as a new run of the app has.
+    #[cfg(test)]
+    fn new_run(&self) {
+        lock(&self.known).entries.clear();
+    }
+
     fn store(&self) -> Result<&dyn TokenStore, String> {
-        self.keychain
-            .get_or_init(|| (self.open)())
-            .as_ref()
-            .map(|store| store.as_ref())
-            .map_err(|e| e.clone())
+        if let Some(store) = self.keychain.get() {
+            return Ok(store.as_ref());
+        }
+        let opened = (self.open)()?;
+        Ok(self.keychain.get_or_init(|| opened).as_ref())
     }
 
     fn state_path(&self, vault_id: &str) -> PathBuf {
@@ -148,25 +284,95 @@ impl SyncHost {
     }
 
     /// The vault's keychain entry, from memory or the keychain. `Ok(None)`
-    /// when the vault is not connected.
-    fn stored(&self, vault_id: &str) -> Result<Option<Stored>, String> {
-        let unavailable = |_| "Sync state is unavailable".to_string();
-        if let Some(stored) = self.stored.lock().map_err(unavailable)?.get(vault_id) {
-            return Ok(Some(stored.clone()));
-        }
-        let Some(secret) = self.store()?.get(vault_id)? else {
-            return Ok(None);
+    /// when the vault has no saved connection.
+    ///
+    /// The keychain is asked on a thread of its own, and one read per vault
+    /// is under way at most: whoever asks meanwhile waits for that one. With
+    /// a `patience` the wait ends after that long with `Unread::Waiting`;
+    /// the read carries on, and `late` hears its answer.
+    fn stored(self: &Arc<Self>, vault_id: &str, patience: Option<Duration>) -> ReadAnswer {
+        let (reading, new) = {
+            let mut readings = lock(&self.readings);
+            // Looked up under the lock a read ends under: an entry that a
+            // read has just fetched is found here and not asked for again
+            // (asking again can mean a second permission prompt)
+            if let Some(stored) = lock(&self.known).entries.get(vault_id) {
+                return Ok(Some(stored.clone()));
+            }
+            match readings.get(vault_id) {
+                Some(reading) => (reading.clone(), false),
+                None => {
+                    let reading = Arc::new(Reading::default());
+                    readings.insert(vault_id.to_string(), reading.clone());
+                    (reading, true)
+                }
+            }
         };
-        let stored = Stored::parse(&secret).ok_or_else(|| {
-            "The saved connection in the keychain cannot be read. Disconnect and connect again.".to_string()
-        })?;
-        self.stored.lock().map_err(unavailable)?.insert(vault_id.to_string(), stored.clone());
-        Ok(Some(stored))
+        if new {
+            self.start_reading(vault_id, &reading);
+        }
+        reading.wait(patience)
     }
 
-    /// The vault's repository and branch, if it is connected.
-    fn connection(&self, vault_id: &str) -> Option<Connection> {
-        self.stored(vault_id).ok().flatten().map(|stored| stored.connection)
+    /// Ask the keychain on a thread of its own: it may wait for a person
+    /// for minutes, and nothing else should wait with it.
+    fn start_reading(self: &Arc<Self>, vault_id: &str, reading: &Arc<Reading>) {
+        let (host, vault, mine) = (self.clone(), vault_id.to_string(), reading.clone());
+        let spawned = std::thread::Builder::new().name("sync-keychain".into()).spawn(move || {
+            let answer = host.read_keychain(&vault);
+            host.end_reading(&vault, &mine, answer);
+        });
+        if let Err(e) = spawned {
+            let failed = Unread::Failed(format!("The keychain could not be asked ({}).", e));
+            self.end_reading(vault_id, reading, Err(failed));
+        }
+    }
+
+    /// Ask the keychain for a vault's entry, on the calling thread, and keep
+    /// what it answers in memory.
+    fn read_keychain(&self, vault_id: &str) -> ReadAnswer {
+        loop {
+            let seen = lock(&self.known).changes;
+            let answer = match self.store().and_then(|store| store.get(vault_id)) {
+                Err(reason) => Err(Unread::Failed(reason)),
+                Ok(None) => Ok(None),
+                // What came out of the keychain is only used if it still reads as ours
+                Ok(Some(secret)) => Stored::parse(&secret).map(Some).ok_or(Unread::Damaged),
+            };
+            let mut known = lock(&self.known);
+            if known.changes != seen {
+                // The vault was connected or disconnected while the keychain
+                // was being asked: what was read may be gone. Ask again.
+                continue;
+            }
+            if let Ok(Some(stored)) = &answer {
+                known.entries.insert(vault_id.to_string(), stored.clone());
+            }
+            return answer;
+        }
+    }
+
+    /// A read has its answer: hand it to everyone who waited for it, and
+    /// send it after anyone who stopped waiting.
+    fn end_reading(&self, vault_id: &str, reading: &Reading, answer: ReadAnswer) {
+        let status = SyncStatus::of(vault_id, &answer);
+        // Out of the list first. Whoever asks from here on finds the entry in
+        // memory (a read that got one has put it there) or starts a new read.
+        lock(&self.readings).remove(vault_id);
+        let left = {
+            let mut state = lock(&reading.state);
+            state.answer = Some(answer);
+            state.left
+        };
+        reading.ended.notify_all();
+        if left {
+            (self.late)(status);
+        }
+    }
+
+    /// The vault's repository and branch. `Ok(None)` when it has no saved connection.
+    fn connection(self: &Arc<Self>, vault_id: &str) -> Result<Option<Connection>, Unread> {
+        Ok(self.stored(vault_id, None)?.map(|stored| stored.connection))
     }
 
     /// Remember a checked connection in the keychain. Any earlier sync state
@@ -178,9 +384,9 @@ impl SyncHost {
         self.store()?.set(vault_id, &secret)?;
         remove_if_present(&self.state_path(vault_id))?;
         self.forget_session(vault_id);
-        if let Ok(mut cache) = self.stored.lock() {
-            cache.insert(vault_id.to_string(), stored);
-        }
+        let mut known = lock(&self.known);
+        known.entries.insert(vault_id.to_string(), stored);
+        known.changes += 1;
         Ok(())
     }
 
@@ -194,12 +400,16 @@ impl SyncHost {
     /// Forget a vault's connection: the keychain entry and the sync state.
     /// The notes themselves are not touched, here or in the repository.
     fn forget_connection(&self, vault_id: &str) -> Result<(), String> {
-        if let Ok(mut cache) = self.stored.lock() {
-            cache.remove(vault_id);
-        }
+        lock(&self.known).entries.remove(vault_id);
         self.forget_session(vault_id);
         remove_if_present(&self.state_path(vault_id))?;
-        self.store()?.delete(vault_id)
+        let deleted = self.store().and_then(|store| store.delete(vault_id));
+        // Once more, and counted: a read that was under way may have put
+        // back what it saw before the entry was deleted
+        let mut known = lock(&self.known);
+        known.entries.remove(vault_id);
+        known.changes += 1;
+        deleted
     }
 
     fn load_state(&self, vault_id: &str) -> Result<Option<String>, String> {
@@ -216,7 +426,7 @@ impl SyncHost {
 
     /// Send a request for a connected vault. `path` is relative to its repository.
     fn request(
-        &self,
+        self: &Arc<Self>,
         vault_id: &str,
         method: &str,
         path: &str,
@@ -224,7 +434,7 @@ impl SyncHost {
         etag: Option<&str>,
         accept: &str,
     ) -> Result<ureq::Response, String> {
-        let stored = self.stored(vault_id)?.ok_or(NOT_CONNECTED)?;
+        let stored = self.stored(vault_id, None).map_err(Unread::message)?.ok_or(NOT_CONNECTED)?;
         let (owner, name) = github::parse_repo(&stored.connection.repo)?;
         let url = github::repo_url(&owner, &name, path);
         github::send(&self.agent, &stored.token, method, &url, body, etag, accept)
@@ -297,7 +507,7 @@ where
 // ------------------------------------------------------- connect / disconnect
 
 /// What the webview may know about a vault's connection. Never the token.
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncStatus {
     /// Names the open vault. Every other sync command must be given it back,
@@ -306,18 +516,56 @@ pub struct SyncStatus {
     connected: bool,
     repo: Option<String>,
     branch: Option<String>,
-    /// Set when the keychain entry exists but cannot be used.
+    /// Why there is no usable connection, as a sentence for the user: the
+    /// reason the keychain could not be read, or that its entry is damaged.
     problem: Option<String>,
     keychain: KeychainRead,
 }
 
 /// What the keychain said when it was asked for a vault's connection.
+///
+/// `Failed` and `Waiting` say nothing about the connection: if one was
+/// saved, it is still there. The page must not show them as "not connected"
+/// or offer its Connect form, because connecting again starts over as a
+/// first connect and drops the sync state (#158).
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum KeychainRead {
+    /// It answered: connected, no saved connection, or a damaged one.
     Ok,
+    /// It could not be read. `problem` has the reason.
     Failed,
+    /// It has not answered yet. The answer follows as a `sync-status` event.
     Waiting,
+}
+
+impl SyncStatus {
+    fn of(vault_id: &str, answer: &ReadAnswer) -> Self {
+        let none = SyncStatus {
+            vault_id: vault_id.to_string(),
+            connected: false,
+            repo: None,
+            branch: None,
+            problem: None,
+            keychain: KeychainRead::Ok,
+        };
+        match answer {
+            Ok(Some(stored)) => SyncStatus {
+                connected: true,
+                repo: Some(stored.connection.repo.clone()),
+                branch: Some(stored.connection.branch.clone()),
+                ..none
+            },
+            Ok(None) => none,
+            Err(Unread::Damaged) => SyncStatus { problem: Some(DAMAGED.to_string()), ..none },
+            Err(Unread::Failed(reason)) => {
+                SyncStatus { problem: Some(reason.clone()), keychain: KeychainRead::Failed, ..none }
+            }
+            Err(Unread::Waiting) => {
+                SyncStatus { problem: Some(WAITING.to_string()), keychain: KeychainRead::Waiting, ..none }
+            }
+        }
+    }
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -427,34 +675,10 @@ fn connect(
     Ok(ConnectInfo { repo: connection.repo, branch: connection.branch, warning })
 }
 
-fn status(host: &SyncHost, vault_id: &str) -> SyncStatus {
-    let vault_id = vault_id.to_string();
-    match host.stored(&vault_id) {
-        Ok(Some(stored)) => SyncStatus {
-            vault_id,
-            connected: true,
-            repo: Some(stored.connection.repo),
-            branch: Some(stored.connection.branch),
-            problem: None,
-            keychain: KeychainRead::Ok,
-        },
-        Ok(None) => SyncStatus {
-            vault_id,
-            connected: false,
-            repo: None,
-            branch: None,
-            problem: None,
-            keychain: KeychainRead::Ok,
-        },
-        Err(problem) => SyncStatus {
-            vault_id,
-            connected: false,
-            repo: None,
-            branch: None,
-            problem: Some(problem),
-            keychain: KeychainRead::Ok,
-        },
-    }
+/// What is known about a vault's connection, waiting for the keychain for
+/// `patience` at most (see `SyncHost::stored`).
+fn status(host: &Arc<SyncHost>, vault_id: &str, patience: Option<Duration>) -> SyncStatus {
+    SyncStatus::of(vault_id, &host.stored(vault_id, patience))
 }
 
 /// Check a token against a repository and, if it can read and write it and
@@ -503,6 +727,9 @@ pub async fn sync_disconnect(
     blocking(move || host.forget_connection(&vault.id)).await
 }
 
+/// The open vault's connection. Answers within a few seconds whatever the
+/// keychain does: a read that takes longer is reported as "waiting", and its
+/// answer follows as a `sync-status` event to the main window.
 #[tauri::command]
 pub async fn sync_status(
     window: tauri::Window,
@@ -512,7 +739,7 @@ pub async fn sync_status(
     main_window_only(&window)?;
     let vault = current_vault(&vault_state).await?;
     let host = host.inner().clone();
-    blocking(move || Ok(status(&host, &vault.id))).await
+    blocking(move || Ok(status(&host, &vault.id, Some(STATUS_PATIENCE)))).await
 }
 
 // ------------------------------------------------------------------- network
@@ -535,7 +762,7 @@ pub async fn github_api(
     let vault = bound_vault(&vault_state, &vault).await?;
     let host = host.inner().clone();
     blocking(move || {
-        let connection = host.connection(&vault.id).ok_or(NOT_CONNECTED)?;
+        let connection = host.connection(&vault.id).map_err(Unread::message)?.ok_or(NOT_CONNECTED)?;
         let sessions_gone = |_| "Sync state is unavailable".to_string();
         // Is this a step of a sync pass, given what GitHub has answered so far?
         let checked = host
@@ -823,16 +1050,46 @@ mod tests {
         dir
     }
 
-    fn test_host(tag: &str) -> (SyncHost, PathBuf) {
+    fn test_host(tag: &str) -> (Arc<SyncHost>, PathBuf) {
         let dir = test_dir(tag);
-        (SyncHost::for_tests(dir.clone(), Arc::new(MemoryStore::default())), dir)
+        (Arc::new(SyncHost::for_tests(dir.clone(), Arc::new(MemoryStore::default()))), dir)
     }
 
+    /// What the page was told after a status call had stopped waiting.
+    type Heard = Arc<Mutex<Vec<SyncStatus>>>;
+
     /// A host on a keychain that can be made to fail or to keep its answer back.
-    fn moody_host(tag: &str) -> (SyncHost, Arc<MoodyStore>, PathBuf) {
+    fn moody_host(tag: &str) -> (Arc<SyncHost>, Arc<MoodyStore>, PathBuf, Heard) {
         let dir = test_dir(tag);
         let store = Arc::new(MoodyStore::default());
-        (SyncHost::for_tests(dir.clone(), store.clone()), store, dir)
+        let heard = Heard::default();
+        let (opened, told) = (store.clone(), heard.clone());
+        let host = SyncHost::for_tests_with(
+            dir.clone(),
+            Box::new(move || Ok(opened.clone() as Arc<dyn TokenStore>)),
+            Box::new(move |status| told.lock().unwrap().push(status)),
+        );
+        (Arc::new(host), store, dir, heard)
+    }
+
+    /// The status once the keychain has answered, however long that takes.
+    fn status(host: &Arc<SyncHost>, vault_id: &str) -> SyncStatus {
+        super::status(host, vault_id, None)
+    }
+
+    /// Plenty for a read that is not held back; a held one outlasts it.
+    const SOON: Option<Duration> = Some(Duration::from_millis(50));
+
+    /// Wait for something another thread is about to do.
+    fn eventually<T>(mut look: impl FnMut() -> Option<T>) -> T {
+        let limit = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(found) = look() {
+                return found;
+            }
+            assert!(Instant::now() < limit, "waited 10 seconds for nothing");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// What macOS made of a read while the Mac was asleep (2026-12-22).
@@ -859,7 +1116,7 @@ mod tests {
                 keychain: KeychainRead::Ok,
             }
         );
-        assert!(host.stored("v1").unwrap().is_none());
+        assert!(host.stored("v1", None).unwrap().is_none());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -876,7 +1133,7 @@ mod tests {
         assert!(!serde_json::to_string(&status).unwrap().contains(TOKEN));
         // ...and nothing about the connection is in a file: only the keychain has it
         assert!(!dir.exists() || fs::read_dir(&dir).unwrap().next().is_none());
-        assert_eq!(host.stored("v1").unwrap().unwrap().token, TOKEN);
+        assert_eq!(host.stored("v1", None).unwrap().unwrap().token, TOKEN);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -885,7 +1142,7 @@ mod tests {
         let (host, dir) = test_host("two-vaults");
         host.save_connection("v1", &connection(), TOKEN).unwrap();
         assert!(!status(&host, "v2").connected);
-        assert!(host.stored("v2").unwrap().is_none());
+        assert!(host.stored("v2", None).unwrap().is_none());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -911,7 +1168,7 @@ mod tests {
         host.forget_connection("v1").unwrap();
 
         assert!(!status(&host, "v1").connected);
-        assert!(host.stored("v1").unwrap().is_none());
+        assert!(host.stored("v1", None).unwrap().is_none());
         assert_eq!(host.store().unwrap().get("v1").unwrap(), None);
         assert_eq!(host.load_state("v1").unwrap(), None);
         // Doing it twice is fine
@@ -925,7 +1182,7 @@ mod tests {
         host.save_connection("v1", &connection(), TOKEN).unwrap();
         // Removed from the keychain behind the app's back, and a new run
         host.store().unwrap().delete("v1").unwrap();
-        host.stored.lock().unwrap().clear();
+        host.new_run();
 
         let status = status(&host, "v1");
         assert!(!status.connected);
@@ -945,12 +1202,12 @@ mod tests {
             fs::write(dir.join(name), r#"{"repo":"someone/else","branch":"release"}"#).unwrap();
         }
         // A new run, so nothing is answered from memory
-        host.stored.lock().unwrap().clear();
+        host.new_run();
 
         let status = status(&host, "v1");
         assert_eq!(status.repo.as_deref(), Some("paperhurts/dm-notes"));
         assert_eq!(status.branch.as_deref(), Some("main"));
-        assert_eq!(host.connection("v1"), Some(connection()));
+        assert_eq!(host.connection("v1"), Ok(Some(connection())));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -965,11 +1222,15 @@ mod tests {
             r#"{"repo":"paperhurts/dm-notes","branch":"main"}"#,
         ] {
             host.store().unwrap().set("v1", bad).unwrap();
-            host.stored.lock().unwrap().clear();
+            host.new_run();
             let status = status(&host, "v1");
             assert!(!status.connected, "{bad}");
-            assert!(status.problem.unwrap().contains("connect again"));
-            assert!(host.connection("v1").is_none());
+            // The keychain did answer. Here connecting again is the way out, and it says what that means
+            assert_eq!(status.keychain, KeychainRead::Ok);
+            let problem = status.problem.unwrap();
+            assert!(problem.contains("connect again"));
+            assert!(problem.contains("starts over as a first connect"));
+            assert_eq!(host.connection("v1"), Err(Unread::Damaged));
         }
         let _ = fs::remove_dir_all(&dir);
     }
@@ -982,11 +1243,11 @@ mod tests {
 
     #[test]
     fn a_keychain_that_cannot_be_read_is_not_a_vault_without_a_connection() {
-        let (host, store, dir) = moody_host("unread");
+        let (host, store, dir, heard) = moody_host("unread");
         host.save_connection("v1", &connection(), TOKEN).unwrap();
         host.save_state("v1", r#"{"version":1,"base":{"a.md":"abc"}}"#).unwrap();
         // A new run of the app, and the Mac is asleep
-        host.stored.lock().unwrap().clear();
+        host.new_run();
         store.fail_next(ASLEEP);
 
         let status = status(&host, "v1");
@@ -1003,6 +1264,13 @@ mod tests {
             }
         );
         assert!(serde_json::to_string(&status).unwrap().contains(r#""keychain":"failed""#));
+        // The answer went to the one who asked; nobody had stopped waiting for it
+        assert!(heard.lock().unwrap().is_empty());
+        // A pass that tried anyway is told the same, not "not connected"
+        store.fail_next(ASLEEP);
+        let refused = host.request("v1", "GET", "", None, None, github::ACCEPT_JSON).err().unwrap();
+        assert!(refused.contains("could not be read from the keychain"), "{refused}");
+        assert!(refused.contains("The Mac was asleep"), "{refused}");
         // Nothing was given up on: the entry and the sync state are where they were
         assert!(store.get("v1").unwrap().unwrap().contains("paperhurts/dm-notes"));
         assert_eq!(host.load_state("v1").unwrap().as_deref(), Some(r#"{"version":1,"base":{"a.md":"abc"}}"#));
@@ -1011,11 +1279,11 @@ mod tests {
 
     #[test]
     fn a_read_that_fails_once_and_then_answers_brings_the_connection_back() {
-        let (host, store, dir) = moody_host("fails-once");
+        let (host, store, dir, _) = moody_host("fails-once");
         host.save_connection("v1", &connection(), TOKEN).unwrap();
         let state = r#"{"version":1,"base":{"a.md":"abc"}}"#;
         host.save_state("v1", state).unwrap();
-        host.stored.lock().unwrap().clear();
+        host.new_run();
         store.fail_next(ASLEEP);
 
         let first = status(&host, "v1");
@@ -1045,7 +1313,7 @@ mod tests {
             .unwrap();
         let tries = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let (opened, counter) = (store.clone(), tries.clone());
-        let host = SyncHost::for_tests_opening(
+        let host = Arc::new(SyncHost::for_tests_with(
             dir.clone(),
             Box::new(move || {
                 if counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
@@ -1053,7 +1321,8 @@ mod tests {
                 }
                 Ok(opened.clone() as Arc<dyn TokenStore>)
             }),
-        );
+            Box::new(|_| {}),
+        ));
 
         let first = status(&host, "v1");
         assert_eq!(first.keychain, KeychainRead::Failed);
@@ -1065,6 +1334,117 @@ mod tests {
         // Once open, it stays open
         let _ = status(&host, "v1");
         assert_eq!(tries.load(std::sync::atomic::Ordering::SeqCst), 2);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_read_that_outlasts_the_request_is_answered_as_waiting_and_heard_later() {
+        let (host, store, dir, heard) = moody_host("waiting");
+        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        host.new_run();
+        // macOS is showing its permission prompt, and nobody has answered it
+        store.hold();
+
+        let asked = Instant::now();
+        let first = super::status(&host, "v1", SOON);
+        assert!(asked.elapsed() < Duration::from_secs(5), "the request was held open");
+        assert_eq!(
+            first,
+            SyncStatus {
+                vault_id: "v1".to_string(),
+                connected: false,
+                repo: None,
+                branch: None,
+                problem: Some(WAITING.to_string()),
+                keychain: KeychainRead::Waiting,
+            }
+        );
+        assert!(serde_json::to_string(&first).unwrap().contains(r#""keychain":"waiting""#));
+
+        // Asked again (the webview sending its request once more, "Try
+        // again"): the same read is waited for. A second read would put a
+        // second prompt behind the first.
+        store.wait_until_held();
+        assert_eq!(super::status(&host, "v1", SOON).keychain, KeychainRead::Waiting);
+        assert_eq!(store.reads(), 1);
+        assert!(heard.lock().unwrap().is_empty());
+
+        // The prompt is answered: the page is told, once, and without the token
+        store.answer();
+        let told = eventually(|| heard.lock().unwrap().first().cloned());
+        assert!(told.connected);
+        assert_eq!(told.repo.as_deref(), Some("paperhurts/dm-notes"));
+        assert_eq!(told.keychain, KeychainRead::Ok);
+        assert!(!serde_json::to_string(&told).unwrap().contains(TOKEN));
+        assert!(status(&host, "v1").connected);
+        assert_eq!(store.reads(), 1);
+        assert_eq!(heard.lock().unwrap().len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_prompt_that_is_denied_after_the_request_gave_up_is_heard_as_a_failure() {
+        let (host, store, dir, heard) = moody_host("denied-late");
+        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        host.save_state("v1", "{}").unwrap();
+        host.new_run();
+        let denied = "The keychain did not hand it over: its permission prompt was denied.";
+        store.fail_next(denied);
+        store.hold();
+
+        assert_eq!(super::status(&host, "v1", SOON).keychain, KeychainRead::Waiting);
+        store.answer();
+
+        let told = eventually(|| heard.lock().unwrap().first().cloned());
+        assert!(!told.connected);
+        assert_eq!(told.keychain, KeychainRead::Failed);
+        assert_eq!(told.problem.as_deref(), Some(denied));
+        // Nothing asks again by itself, and nothing was given up on
+        assert_eq!(store.reads(), 1);
+        assert_eq!(host.load_state("v1").unwrap().as_deref(), Some("{}"));
+        // Asked again, it answers
+        assert!(status(&host, "v1").connected);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_connection_made_while_a_read_was_under_way_is_the_one_that_is_kept() {
+        let (host, store, dir, _) = moody_host("connect-during-read");
+        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        host.new_run();
+        store.hold();
+        assert_eq!(super::status(&host, "v1", SOON).keychain, KeychainRead::Waiting);
+        // The read has fetched the old entry and is held back with it
+        store.wait_until_held();
+
+        let other = Connection { repo: "paperhurts/other-notes".to_string(), branch: "main".to_string() };
+        host.save_connection("v1", &other, TOKEN).unwrap();
+        store.answer();
+        eventually(|| lock(&host.readings).is_empty().then_some(()));
+
+        // The token must not go to the repository it was read for before
+        assert_eq!(host.connection("v1"), Ok(Some(other)));
+        assert_eq!(status(&host, "v1").repo.as_deref(), Some("paperhurts/other-notes"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_disconnect_while_a_read_was_under_way_stays_a_disconnect() {
+        let (host, store, dir, _) = moody_host("disconnect-during-read");
+        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        host.new_run();
+        store.hold();
+        assert_eq!(super::status(&host, "v1", SOON).keychain, KeychainRead::Waiting);
+        store.wait_until_held();
+
+        host.forget_connection("v1").unwrap();
+        store.answer();
+        eventually(|| lock(&host.readings).is_empty().then_some(()));
+
+        // What the read had fetched before the delete is not used
+        assert!(lock(&host.known).entries.is_empty());
+        assert!(!status(&host, "v1").connected);
+        assert_eq!(store.get("v1").unwrap(), None);
         let _ = fs::remove_dir_all(&dir);
     }
 

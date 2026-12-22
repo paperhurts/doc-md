@@ -60,11 +60,23 @@ export const INTERVAL_MS = 5 * 60_000;
 export const FOCUS_GAP_MS = 30_000;
 /** Desktop: the app's own clock, one event a minute from Rust (`sync/heartbeat.rs`). */
 export const HEARTBEAT_EVENT = "sync-heartbeat";
+/**
+ * The backend's late answer about the connection: a keychain read that
+ * outlasted `syncStatus` (a permission prompt was open) has ended.
+ */
+export const STATUS_EVENT = "sync-status";
 /** How often the page's own timer asks the same question as the heartbeat. */
 const CLOCK_MS = 60_000;
 
 const PREFS_KEY = "doc-md-sync";
-const DISCONNECTED: SyncStatusInfo = { vaultId: "", connected: false, repo: null, branch: null, problem: null };
+const DISCONNECTED: SyncStatusInfo = {
+  vaultId: "",
+  connected: false,
+  repo: null,
+  branch: null,
+  problem: null,
+  keychain: "ok",
+};
 
 /** A conflict copy that is still in the vault. */
 export interface ConflictCopy {
@@ -173,6 +185,8 @@ class SyncStore {
   connectError = $state<string | null>(null);
   /** Why files could not be written during the last pass (one reason per file). */
   writeProblems = $state<string[]>([]);
+  /** True while the backend is being asked for the connection ("Try again" shows it). */
+  asking = $state(false);
   /** Bumped every minute so "Synced 2 min ago" keeps counting. */
   private tick = $state(0);
 
@@ -189,6 +203,7 @@ class SyncStore {
       connected: this.active,
       repo: this.pending ? null : this.status.repo,
       problem: this.status.problem,
+      keychain: this.status.keychain,
       syncing: this.syncing,
       lastOkAt: this.lastOkAt,
       lastResult: this.lastResult,
@@ -222,6 +237,12 @@ class SyncStore {
   private started = false;
   /** The work of picking up a newly opened vault's connection. */
   private following: Promise<void> = Promise.resolve();
+  /** The question to the backend about the connection that is under way, and what follows from its answer. */
+  private loading: Promise<void> | null = null;
+  /** When the backend last answered about the connection. */
+  private statusAt = 0;
+  /** A late answer from the keychain that came in while a question was under way. */
+  private heard: SyncStatusInfo | null = null;
   private running: Promise<void> | null = null;
   private again = false;
   private editTimer: ReturnType<typeof setTimeout> | undefined;
@@ -279,6 +300,11 @@ class SyncStore {
         console.warn("[sync] no heartbeat from the app:", messageOf(e)),
       );
     }
+    // A keychain read that was still waiting for a person when `syncStatus`
+    // answered has ended (desktop and phone)
+    void listenEvent<SyncStatusInfo>(STATUS_EVENT, (status) => this.hearStatus(status)).catch((e) =>
+      console.warn("[sync] no late answers from the keychain:", messageOf(e)),
+    );
   }
 
   /** A vault is open (start-up, or a switch on desktop): load its connection and sync. */
@@ -289,6 +315,8 @@ class SyncStore {
     // commands are refused from here on (they name that vault); let it end
     // before anything about the new vault is loaded.
     while (this.running) await this.running.catch(() => {});
+    // The same for a question about the old vault's connection
+    while (this.loading) await this.loading.catch(() => {});
     this.writeProblems = [];
     this.lastResult = null;
     this.notice = [];
@@ -298,24 +326,102 @@ class SyncStore {
     this.notBefore = 0;
     this.lastOkAt = this.prefs().lastOkAt ?? null;
 
-    await this.refreshStatus();
+    await this.loadConnection();
+  }
+
+  /**
+   * Ask the backend for the open vault's connection and act on the answer.
+   * One question at a time: whoever asks while one is under way gets that
+   * one. (The backend would not read the keychain twice either, but its
+   * answer and the window's focus event arrive in no fixed order, and the
+   * focus event must not ask again behind an answer that is on its way.)
+   */
+  private loadConnection(): Promise<void> {
+    if (this.loading) return this.loading;
+    const loading = this.refreshStatus()
+      .then(() => this.followStatus())
+      .finally(() => {
+        if (this.loading === loading) this.loading = null;
+      });
+    this.loading = loading;
+    return loading;
+  }
+
+  /** The backend has answered about the connection: carry on from there. */
+  private async followStatus() {
     if (this.status.connected && this.prefs().unconfirmed) {
       // The app closed on the first-connect preview: nothing was agreed to
       await this.disconnect();
       return;
     }
-    void this.request();
+    await this.request();
   }
 
   private async refreshStatus() {
+    this.asking = true;
+    this.heard = null;
     try {
-      this.status = await syncStatus();
+      const status = await syncStatus();
+      // "Still waiting", while the read's own answer arrived meanwhile
+      // (`hearStatus`): the two travel separately, and that one is newer
+      this.adopt(status.keychain === "waiting" && this.heard ? this.heard : status);
     } catch (e) {
+      // "Could not ask" is not "not connected": the Connect form must not
+      // come up for a vault whose connection is merely out of reach (#158)
       console.warn("[sync] status unavailable:", messageOf(e));
-      this.status = { ...DISCONNECTED };
+      this.adopt({
+        ...DISCONNECTED,
+        vaultId: this.status.vaultId,
+        keychain: "failed",
+        problem: `doc-md could not look up this vault's connection (${messageOf(e)}).`,
+      });
+    } finally {
+      this.asking = false;
     }
+  }
+
+  private adopt(status: SyncStatusInfo) {
+    this.status = status;
+    this.statusAt = Date.now();
     // Every command from here on is meant for this vault and no other
-    bindSyncVault(this.status.vaultId);
+    bindSyncVault(status.vaultId);
+  }
+
+  /** The backend's late answer: the keychain read it was waiting for has ended. */
+  private hearStatus(status: SyncStatusInfo) {
+    if (status.vaultId !== this.status.vaultId) return; // Another vault is open by now
+    if (this.asking) {
+      // A question is on its way back and may still say "waiting": it decides
+      this.heard = status;
+      return;
+    }
+    if (this.status.keychain !== "waiting") return;
+    this.adopt(status);
+    const followed = this.followStatus().catch((e) =>
+      console.error("[sync] could not carry on after the keychain answered:", messageOf(e)),
+    );
+    this.following = Promise.all([this.following, followed]).then(() => {});
+  }
+
+  /**
+   * "Try again": ask the keychain for the connection now. While an earlier
+   * question is still open (a permission prompt nobody has answered), this
+   * waits for that one instead of opening a second prompt.
+   */
+  async retryKeychain(): Promise<void> {
+    if (this.status.keychain === "ok") return;
+    await this.loadConnection();
+  }
+
+  /**
+   * The keychain could not be read the last time: ask again, unasked, if
+   * that was at least `gap` ago. The gap is counted from the answer, so a
+   * permission prompt that was just closed (which gives the window its
+   * focus back) is not followed by the next one.
+   */
+  private askAgain(gap: number): Promise<void> {
+    if (Date.now() - this.statusAt < gap) return Promise.resolve();
+    return this.loadConnection();
   }
 
   private config(): SyncConfig | null {
@@ -380,6 +486,13 @@ class SyncStore {
    */
   async connect(repo: string, token: string): Promise<boolean> {
     if (this.connecting) return false;
+    if (this.status.keychain !== "ok") {
+      // A connection may well be saved; connecting over it would start again
+      // as a first connect and drop the sync state
+      this.connectError =
+        "The keychain has not been read yet, so this vault may already be connected. Use Try again first.";
+      return false;
+    }
     this.connecting = true;
     this.connectError = null;
     let stored = false;
@@ -474,10 +587,13 @@ class SyncStore {
   heartbeat() {
     const now = Date.now();
     const editIsDue = this.changedAt !== null && now - this.changedAt >= EDIT_DELAY_MS;
+    // A keychain that could not be read is asked again on the same five
+    // minutes as a look at the repository, counted from its last answer
+    const last = this.status.keychain === "failed" ? this.statusAt : this.lastPassAt;
     // Half a tick of slack: a pass the clock started begins a few
     // milliseconds after its tick, and "4 min 59.98 s" would otherwise
     // wait a sixth minute, every time
-    const lookIsDue = now - this.lastPassAt >= INTERVAL_MS - CLOCK_MS / 2;
+    const lookIsDue = now - last >= INTERVAL_MS - CLOCK_MS / 2;
     if (editIsDue || lookIsDue) void this.request();
   }
 
@@ -508,6 +624,10 @@ class SyncStore {
    * (or the pass gave up).
    */
   request(): Promise<void> {
+    // The connection is not known because the keychain could not be read:
+    // ask it again first (window focus, the clock, the phone app being
+    // shown all come through here). A pass follows by itself if it answers.
+    if (this.status.keychain === "failed") return this.askAgain(FOCUS_GAP_MS);
     if (!this.status.connected || this.pending || this.blocked) return Promise.resolve();
     if (Date.now() < this.notBefore) return Promise.resolve();
     if (this.running) {
@@ -599,6 +719,10 @@ class SyncStore {
     this.pending = null;
     this.connecting = false;
     this.connectError = null;
+    this.asking = false;
+    this.loading = null;
+    this.statusAt = 0;
+    this.heard = null;
     this.running = null;
     this.again = false;
     this.blocked = false;
@@ -612,7 +736,8 @@ class SyncStore {
   /** Resolves once the vault's connection is loaded and no pass is running. */
   async idle(): Promise<void> {
     await this.following;
-    while (this.running) await this.running;
+    while (this.loading || this.running) await (this.loading ?? this.running);
+    await this.following;
   }
 }
 
