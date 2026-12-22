@@ -56,11 +56,28 @@ jobs:
 
   # Compile-checks the iOS target, so desktop-only code (tray, vault watcher,
   # screenshot capture, transcription) can't leak into the phone build
-  # unnoticed. The build job above only compiles the desktop side.
+  # unnoticed. The build job above only compiles the desktop side. Also
+  # tests and compiles the iOS share extension (Swift).
   ios-check:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+
+      # The share extension (#76) is Swift, which nothing else in CI compiles
+      # before a TestFlight build. First, because both take seconds.
+      #
+      # Its inbox writer has tests of its own. They read the same invented
+      # items as the TypeScript tests of the reader
+      # (src/lib/services/__fixtures__/share-inbox), so the two sides of the
+      # format cannot drift apart.
+      - name: Test the share extension's inbox writer
+        run: swift test --package-path src-tauri/ios-share/ShareInboxKit
+
+      # The extension itself: only its own target, for the simulator SDK,
+      # without signing. No Rust is involved.
+      - name: Build the share extension
+        working-directory: src-tauri/gen/apple
+        run: xcodebuild build -project doc-md.xcodeproj -target doc-md-share -sdk iphonesimulator -configuration debug CODE_SIGNING_ALLOWED=NO
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
