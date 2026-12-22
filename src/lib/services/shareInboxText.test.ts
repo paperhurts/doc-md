@@ -39,7 +39,15 @@ describe("Settings", () => {
 
 describe("why an item was set aside", () => {
   it("has a phrase for every reason", () => {
-    const problems: ShareProblem[] = ["unreadable", "version", "empty", "missing-picture", "too-large", "picture"];
+    const problems: ShareProblem[] = [
+      "unreadable",
+      "version",
+      "empty",
+      "missing-picture",
+      "too-large",
+      "picture",
+      "stuck",
+    ];
     const phrases = problems.map(shareProblemText);
     expect(phrases.every((phrase) => phrase.length > 0)).toBe(true);
     expect(new Set(phrases).size).toBe(problems.length);

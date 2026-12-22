@@ -142,6 +142,10 @@ describe("a web address", () => {
     ["  http://example.com/a  ", "http://example.com/a"],
     ["https://example.org/a path/with (brackets)?q=1&r=<2>", "https://example.org/a%20path/with%20%28brackets%29?q=1&r=%3C2%3E"],
     ["HTTPS://EXAMPLE.COM/Path", "https://example.com/Path"],
+    // Found in review: these were refused, or left able to end the markdown around them
+    ["https://example.com/?a[0]=1&b[]=2", "https://example.com/?a%5B0%5D=1&b%5B%5D=2"],
+    ["https://example.com/?q=`x`", "https://example.com/?q=%60x%60"],
+    ["https://example.com/?p=a\\b", "https://example.com/?p=a%5Cb"],
   ])("%s is written as %s", (raw, written) => {
     expect(webAddress(raw)).toBe(written);
   });
@@ -161,8 +165,17 @@ describe("the text of a note", () => {
 
   it("an address with nothing else stands by itself, and cannot break out of the line", () => {
     const note = noteOf("link-bare");
-    expect(note).toBe("https://example.org/a%20path/with%20%28brackets%29?q=1&r=%3C2%3E\n");
+    expect(note).toBe("<https://example.org/a%20path/with%20%28brackets%29?q=1&r=%3C2%3E>\n");
     expect(hrefs(note)).toEqual(["https://example.org/a%20path/with%20%28brackets%29?q=1&r=%3C2%3E"]);
+    // A card on the phone shows the address, not the marks around it
+    expect(plainText(note)).toBe("https://example.org/a%20path/with%20%28brackets%29?q=1&r=%3C2%3E");
+  });
+
+  it("an address full of characters markdown gives meaning to is still one whole link", () => {
+    const parsed = { ...item("link-bare"), urls: ["https://example.com/_a_/*b*/__c__?x=~~y~~"] };
+    const note = shareNoteText(parsed, []);
+    expect(hrefs(note)).toEqual(["https://example.com/_a_/*b*/__c__?x=~~y~~"]);
+    expect(dom(note).querySelector("em, strong, s, del")).toBeNull();
   });
 
   it("words typed over the title are kept, and so is the title", () => {
@@ -206,6 +219,24 @@ describe("the text of a note", () => {
     expect(dom(note).querySelector("b, script, img")).toBeNull();
   });
 
+  // Found in review: an address in angle brackets, or a pair of backticks,
+  // binds more tightly than the label's brackets and broke the link apart
+  it.each([
+    ["Sale <https://evil.example/login> now"],
+    ["Run `rm -rf` safely"],
+    ["One ` backtick"],
+    ["<b>bold</b> <script>alert(1)</script>"],
+    ["![img](https://evil.example/x.png) [y](https://evil.example/)"],
+  ])("a title cannot bring a link, an image or code of its own: %s", (title) => {
+    const parsed = { ...item("link-with-title"), text: title, sourceText: title, urls: ["https://real.example/?q=`x`"] };
+    const note = shareNoteText(parsed, []);
+    expect(hrefs(note)).toEqual(["https://real.example/?q=%60x%60"]);
+    const rendered = dom(note);
+    expect(rendered.querySelector("code, img, b, script")).toBeNull();
+    // The whole title is the link's text, nothing of it is left outside
+    expect(rendered.textContent?.trim()).toBe(rendered.querySelector("a")?.textContent?.trim());
+  });
+
   it("a title cannot end its own label with a backslash", () => {
     const parsed = { ...item("link-with-title"), text: "C:\\temp\\", sourceText: "C:\\temp\\" };
     expect(hrefs(shareNoteText(parsed, []))).toEqual(["https://example.com/"]);
@@ -221,27 +252,44 @@ describe("the text of a note", () => {
 
   it("an address that is not a web address is never a link", () => {
     const note = noteOf("address-not-web");
-    expect(note).toBe("javascript:alert(1)\n\nfile:///etc/passwd\n");
+    expect(note).toBe("`javascript:alert(1)`\n\n`file:///etc/passwd`\n");
     expect(hrefs(note)).toEqual([]);
+  });
+
+  // Found in review: the first version of this test only used schemes the
+  // renderer refuses anyway; these are ones it would happily link
+  it.each([["mailto:a@example.com"], ["ftp://example.com/file"], ["tel:+15550100"], ["//example.com/x"], ["www.example.com"], ["odd`tick`s:here"]])(
+    "an attached address that is not http or https is shown as it is, not linked: %s",
+    (address) => {
+      const note = shareNoteText({ ...item("link-bare"), urls: [address] }, []);
+      expect(hrefs(note)).toEqual([]);
+      expect(dom(note).querySelector("code")?.textContent).toBe(address);
+    },
+  );
+
+  it("shared text is kept as it was: markdown in it stays markdown, as if it had been pasted", () => {
+    const text = "**Agenda**\n- [ ] one\n- [x] two\n\nSee [the plan](https://example.com/plan).";
+    const note = shareNoteText({ ...item("text"), text, sourceText: text, texts: [] }, []);
+    expect(note).toBe(`${text}\n`);
   });
 
   it("several links are listed bare: a single title names none of them", () => {
     const parsed = { ...item("link-with-title"), urls: ["https://example.com/a", "https://example.com/b"] };
-    expect(shareNoteText(parsed, [])).toBe("Example Domain\n\nhttps://example.com/a\n\nhttps://example.com/b\n");
+expect(shareNoteText(parsed, [])).toBe("Example Domain\n\n<https://example.com/a>\n\n<https://example.com/b>\n");
   });
 
   it("a long or many-lined text beside a link is text, not a title", () => {
     const lines = { ...item("link-with-title"), text: "One\nTwo", sourceText: "One\nTwo" };
-    expect(shareNoteText(lines, [])).toBe("One\nTwo\n\nhttps://example.com/\n");
+expect(shareNoteText(lines, [])).toBe("One\nTwo\n\n<https://example.com/>\n");
     const long = "word ".repeat(80).trim();
     expect(shareNoteText({ ...item("link-with-title"), text: long, sourceText: long }, [])).toBe(
-      `${long}\n\nhttps://example.com/\n`,
+      `${long}\n\n<https://example.com/>\n`,
     );
   });
 
   it("the address typed into the box as well is written once", () => {
     const parsed = { ...item("link-bare"), text: "https://example.com/", urls: ["https://example.com/"] };
-    expect(shareNoteText(parsed, [])).toBe("https://example.com/\n");
+    expect(shareNoteText(parsed, [])).toBe("<https://example.com/>\n");
   });
 
   it("says the same thing every time", () => {
@@ -281,6 +329,10 @@ class Phone {
   aside = new Map<string, StoredItem>();
   notes = new Map<string, { text: string; modified: number }>();
   pictures = new Map<string, Uint8Array>();
+  /** Tries at an item's pictures that began and never ended (what the app keeps in localStorage). */
+  attempts = new Map<string, number>();
+  /** Items whose `item.json` is larger than the backend will read. */
+  tooLarge = new Set<string>();
 
   put(name: string, files: Record<string, Uint8Array> = {}, id = idOf(name)): string {
     this.inbox.set(id, { json: fixture(name), files: new Map(Object.entries(files)) });
@@ -315,14 +367,26 @@ class FakeHost implements ShareInboxHost {
     return [...this.phone.inbox.keys()].sort();
   }
 
-  async read(id: string): Promise<{ json: string; files: ShareFile[] }> {
+  async read(id: string): Promise<{ json: string; files: ShareFile[]; tooLarge?: boolean }> {
     this.step(`read ${id}`);
     const stored = this.phone.inbox.get(id);
     if (!stored) throw new Error("no such item");
-    return {
-      json: stored.json,
-      files: [...stored.files].map(([name, bytes]) => ({ name, size: stored.sizes?.get(name) ?? bytes.length })),
-    };
+    const files = [...stored.files].map(([name, bytes]) => ({ name, size: stored.sizes?.get(name) ?? bytes.length }));
+    return this.phone.tooLarge.has(id) ? { json: "", files, tooLarge: true } : { json: stored.json, files };
+  }
+
+  attempts(id: string): number {
+    return this.phone.attempts.get(id) ?? 0;
+  }
+
+  beginAttempt(id: string): void {
+    this.step(`beginAttempt ${id}`);
+    this.phone.attempts.set(id, this.attempts(id) + 1);
+  }
+
+  endAttempt(id: string): void {
+    this.step(`endAttempt ${id}`);
+    this.phone.attempts.delete(id);
   }
 
   async picture(id: string, name: string): Promise<Uint8Array> {
@@ -445,11 +509,13 @@ describe("the run", () => {
       "writeNote 2026-12-22 1545",
       "done 20261222T154501123Z-0a1b2c3d",
       "read 20261222T154901000Z-4e5f6071",
+      "beginAttempt 20261222T154901000Z-4e5f6071",
       "picture 20261222T154901000Z-4e5f6071 1.jpg",
       "prepare",
       "savePicture shared-20261222T154901000Z-4e5f6071-1.jpg",
       "writeNote 2026-12-22 1549",
       "done 20261222T154901000Z-4e5f6071",
+      "endAttempt 20261222T154901000Z-4e5f6071",
     ]);
   });
 
@@ -516,6 +582,19 @@ describe("the run", () => {
 
       expect(report.setAside).toEqual([{ id, problem: "too-large" }]);
       expect(host.calls.some((call) => call.startsWith("picture "))).toBe(false);
+    });
+
+    // Found in review: an item file over the backend's limit failed to read
+    // at every start and stayed "waiting" for good
+    it("an item too large to read is set aside, not left waiting for ever", async () => {
+      const phone = new Phone();
+      const id = phone.put("text");
+      phone.tooLarge.add(id);
+
+      const report = await drainShareInbox(new FakeHost(phone));
+
+      expect(report).toEqual({ imported: 0, setAside: [{ id, problem: "too-large" }], left: 0, stopped: false });
+      expect(phone.aside.has(id)).toBe(true);
     });
 
     it("stays in the inbox when it cannot even be set aside", async () => {
@@ -639,12 +718,74 @@ describe("the run", () => {
       }
     });
 
+    // Found in review: a picture that makes the page run out of memory would
+    // be tried again at every start, and the app would never get past it
+    describe("by an item's own pictures", () => {
+      /** Start a run that is killed while the item's picture is being made safe. */
+      async function killedInThePicture(phone: Phone) {
+        const dying = new FakeHost(phone);
+        dying.dieAfter = 4; // list, read, beginAttempt, picture | prepare
+        await drainShareInbox(dying).catch(() => {});
+        expect(dying.calls[dying.calls.length - 1]).toMatch(/^picture /);
+      }
+
+      it("once: the next start simply tries again", async () => {
+        const phone = new Phone();
+        phone.put("picture", { "1.jpg": JPEG(1) });
+        await killedInThePicture(phone);
+
+        const report = await drainShareInbox(new FakeHost(phone));
+
+        expect(report).toEqual({ imported: 1, setAside: [], left: 0, stopped: false });
+        expect(phone.attempts.size).toBe(0);
+      });
+
+      it("twice: the item is set aside instead of stopping the app a third time, and the others arrive", async () => {
+        const phone = new Phone();
+        const id = phone.put("picture", { "1.jpg": JPEG(1) });
+        phone.put("pictures-with-caption", { "1.jpg": JPEG(2), "2.png": PNG(3), "3.gif": GIF(4) });
+        await killedInThePicture(phone);
+        await killedInThePicture(phone);
+
+        const host = new FakeHost(phone);
+        const report = await drainShareInbox(host);
+
+        expect(report).toEqual({ imported: 1, setAside: [{ id, problem: "stuck" }], left: 0, stopped: false });
+        // Its picture was not touched again
+        expect(host.calls.some((call) => call.startsWith(`picture ${id}`))).toBe(false);
+        expect(phone.aside.get(id)?.files.size).toBe(1);
+        // Tried again on the person's word, it starts with a clean slate
+        expect(phone.attempts.has(id)).toBe(false);
+      });
+
+      it("a try that ends, however it ends, is not counted", async () => {
+        const phone = new Phone();
+        const id = phone.put("picture", { "1.jpg": JPEG(1) });
+        for (let i = 0; i < 3; i++) {
+          const host = new FakeHost(phone);
+          host.failing.add("savePicture");
+          expect((await drainShareInbox(host)).stopped).toBe(true);
+        }
+        expect(phone.attempts.size).toBe(0);
+        expect((await drainShareInbox(new FakeHost(phone))).imported).toBe(1);
+        expect(phone.inbox.has(id)).toBe(false);
+      });
+
+      it("an item without pictures is never counted", async () => {
+        const phone = new Phone();
+        phone.put("link-with-title");
+        const host = new FakeHost(phone);
+        await drainShareInbox(host);
+        expect(host.calls.some((call) => call.includes("Attempt"))).toBe(false);
+      });
+    });
+
     it("killed between the note and the removal: the second start writes nothing new", async () => {
       const phone = new Phone();
       phone.put("picture", { "1.jpg": JPEG(1) });
       const dying = new FakeHost(phone);
-      // list, read, picture, prepare, savePicture, writeNote: six steps, then the kill, before "done"
-      dying.dieAfter = 6;
+      // list, read, beginAttempt, picture, prepare, savePicture, writeNote: seven steps, then the kill, before "done"
+      dying.dieAfter = 7;
       await drainShareInbox(dying).catch(() => {});
       expect(dying.calls[dying.calls.length - 1]).toBe("writeNote 2026-12-22 1549");
       expect(phone.inbox.size).toBe(1);

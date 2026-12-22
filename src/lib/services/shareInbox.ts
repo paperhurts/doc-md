@@ -33,13 +33,25 @@ import { splitFrontmatter } from "./frontmatter";
 import type { PlaceResult } from "./keepImportRun";
 import { timestampName } from "./noteNames";
 import type { SafePicture } from "./photos";
+import { MAX_FILE_BYTES } from "../sync/plan";
 
 export type { SafePicture };
 
 /** The version of `item.json` this code reads. */
 export const SHARE_ITEM_VERSION = 1;
-/** A picture file larger than this is not read into memory (sync's own limit is 50 MB). */
-export const MAX_SHARE_PICTURE_BYTES = 64 * 1024 * 1024;
+/**
+ * A picture file larger than this is not read into memory. It is sync's own
+ * limit: a PNG or GIF is kept as it comes, and one that sync would leave
+ * behind would be a dead link on every other device.
+ */
+export const MAX_SHARE_PICTURE_BYTES = MAX_FILE_BYTES;
+/**
+ * How many times the app may stop in the middle of an item's pictures
+ * before the item is set aside. A picture that makes the page run out of
+ * memory would otherwise be tried at every start, and the app would never
+ * get past it.
+ */
+export const MAX_PICTURE_TRIES = 2;
 /** A page title longer than this is treated as text, not as a link's label. */
 const MAX_TITLE_LENGTH = 300;
 /** How many numbered names are tried when the note's name is taken. */
@@ -73,10 +85,12 @@ export type ShareProblem =
   | "empty"
   /** It names a picture that is not in its folder, or by a name no picture has. */
   | "missing-picture"
-  /** A picture file is larger than `MAX_SHARE_PICTURE_BYTES`. */
+  /** The item file, or one of its pictures, is larger than the app will read. */
   | "too-large"
   /** A picture could not be read or made safe. */
-  | "picture";
+  | "picture"
+  /** The app stopped `MAX_PICTURE_TRIES` times while its pictures were being made safe. */
+  | "stuck";
 
 const isText = (value: unknown): value is string => typeof value === "string";
 const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter(isText) : []);
@@ -139,11 +153,22 @@ export function parseShareItem(id: string, json: string): ShareItem | ShareProbl
   return shareParagraphs(item).length === 0 && pictures.length === 0 ? "empty" : item;
 }
 
+/** Characters that end or bend the markdown an address sits in, as the URL standard would encode them. */
+const ADDRESS_ESCAPES: Record<string, string> = {
+  "(": "%28",
+  ")": "%29",
+  "[": "%5B",
+  "]": "%5D",
+  "`": "%60",
+  "\\": "%5C",
+};
+
 /**
  * An address as it goes into a note, or null when it is not a web address.
- * Only `http` and `https` ever become links. The address is written the way
- * the URL standard spells it (spaces and `<>` encoded), with brackets encoded
- * as well, so that it cannot end the markdown link it sits in.
+ * Only an attached `http` or `https` address ever becomes a link. It is
+ * written the way the URL standard spells it (spaces and `<>` encoded), with
+ * brackets, backticks and backslashes encoded as well, so that it cannot end
+ * the markdown it sits in. A server reads the encoded form the same way.
  */
 export function webAddress(raw: string): string | null {
   let url: URL;
@@ -153,17 +178,38 @@ export function webAddress(raw: string): string | null {
     return null;
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-  const href = url.href.replace(/\(/g, "%28").replace(/\)/g, "%29");
-  return /[\s<>[\]]/.test(href) ? null : href;
+  const href = url.href.replace(/[()[\]`\\]/g, (char) => ADDRESS_ESCAPES[char]);
+  return /[\s<>]/.test(href) ? null : href;
 }
 
 /**
- * A page title as a link's label: one line, and no character that could end
- * the label early. Square brackets become round ones: a label is a name for
- * the page, not its exact text.
+ * A page title as a link's label: one line, and nothing in it that markdown
+ * would read as its own. Square brackets become round ones (a label is a
+ * name for the page, not its exact text; and the phone's cards read links
+ * with a simple pattern). Angle brackets and backticks are escaped: an
+ * address in angle brackets or a pair of backticks binds more tightly than
+ * the label's own brackets, and would break the link apart or put a second
+ * one inside it.
  */
 function linkLabel(title: string): string {
-  return title.replace(/\s+/g, " ").trim().replace(/\\/g, "\\\\").replace(/\[/g, "(").replace(/\]/g, ")");
+  return title
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\[/g, "(")
+    .replace(/\]/g, ")")
+    .replace(/[\\<>`]/g, "\\$&");
+}
+
+/**
+ * Text shown exactly as it is, never read as markdown and never linked: an
+ * inline code span, fenced with more backticks than the text holds.
+ */
+function literal(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const longest = Math.max(0, ...(flat.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(longest + 1);
+  const pad = flat.startsWith("`") || flat.endsWith("`") ? " " : "";
+  return `${fence}${pad}${flat}${pad}${fence}`;
 }
 
 /** The paragraphs of an item's note, without its pictures. */
@@ -199,17 +245,26 @@ function shareParagraphs(item: ShareItem): string[] {
   add(own);
   // An attached text that is what the box started with was there to be edited
   for (const text of item.texts) if (text.trim() !== source) add(text);
-  // Addresses that are not web addresses stay what they are: text
-  for (const text of notLinks) add(text);
-  for (const link of links) paragraphs.push(title ? `[${linkLabel(title)}](${link})` : link);
+  // An attached address that is not a web address is shown, never linked
+  for (const address of notLinks) {
+    const shown = literal(address);
+    if (!paragraphs.includes(shown)) paragraphs.push(shown);
+  }
+  // A link with no title stands in angle brackets: whatever the address
+  // holds (`_`, `*`, `~`), it is read as an address and nothing else
+  for (const link of links) paragraphs.push(title ? `[${linkLabel(title)}](${link})` : `<${link}>`);
   return paragraphs;
 }
 
 /**
  * The text of an item's note: what was typed, then what was attached, then
- * the links, then the pictures (`pictureLinks`: the markdown of each, in
- * order). The same input always gives the same text; a second attempt at an
- * item relies on that.
+ * the links, then the pictures. Shared text goes in as it was: markdown in
+ * it stays markdown, exactly as if it had been pasted into a note. What is
+ * built here around it (a link from an attached address, its label) cannot
+ * be bent by what was shared.
+ *
+ * `pictureLinks` is the markdown of each picture, in order. The same input
+ * always gives the same text; a second attempt at an item relies on that.
  */
 export function shareNoteText(item: ShareItem, pictureLinks: string[]): string {
   const body = [...shareParagraphs(item), ...pictureLinks].join("\n\n") + "\n";
@@ -239,8 +294,12 @@ export interface ShareFile {
 export interface ShareInboxHost {
   /** The ids of the items that are waiting, oldest first. */
   list(): Promise<string[]>;
-  /** One item's `item.json` and the other files of its folder. Rejects when it cannot be read. */
-  read(id: string): Promise<{ json: string; files: ShareFile[] }>;
+  /**
+   * One item's `item.json` and the other files of its folder. `tooLarge`:
+   * the item file is larger than the backend reads, and `json` is empty.
+   * Rejects when the item cannot be read just now.
+   */
+  read(id: string): Promise<{ json: string; files: ShareFile[]; tooLarge?: boolean }>;
   /** The bytes of one picture file of an item. */
   picture(id: string, name: string): Promise<Uint8Array>;
   /** Make a picture safe to keep. Rejects when it cannot be. */
@@ -257,6 +316,15 @@ export interface ShareInboxHost {
   done(id: string): Promise<void>;
   /** The item cannot become a note: move it out of the inbox, and keep it. */
   setAside(id: string): Promise<void>;
+  /**
+   * How many tries at this item's pictures began and never ended: the app
+   * stopped in the middle. Kept where it survives the app (not in memory).
+   */
+  attempts(id: string): number;
+  /** A try at this item's pictures begins. */
+  beginAttempt(id: string): void;
+  /** The try has ended, however it ended. */
+  endAttempt(id: string): void;
 }
 
 export interface SetAside {
@@ -288,39 +356,40 @@ const describe = (error: unknown) => (error instanceof Error ? error.message : S
 /** What became of one item. */
 type Outcome = "imported" | "left" | ShareProblem;
 
-async function importItem(host: ShareInboxHost, id: string): Promise<Outcome> {
-  let stored: { json: string; files: ShareFile[] };
-  try {
-    stored = await host.read(id);
-  } catch (e) {
-    console.error(`[share] ${id}: could not be read just now:`, describe(e));
-    return "left";
-  }
-  const item = parseShareItem(id, stored.json);
-  if (typeof item === "string") return item;
-
-  // Every picture is made safe before anything is written: the slow part
-  // comes first, and a picture that cannot be used costs no half-made note
+/**
+ * Make every picture of an item safe, in memory, before anything is
+ * written: the slow part comes first, and a picture that cannot be used
+ * costs no half-made note.
+ */
+async function preparePictures(
+  host: ShareInboxHost,
+  item: ShareItem,
+  files: ShareFile[],
+): Promise<SafePicture[] | Outcome> {
   const pictures: SafePicture[] = [];
   for (const name of item.pictures) {
-    const file = stored.files.find((f) => f.name === name);
+    const file = files.find((f) => f.name === name);
     if (!file) return "missing-picture";
     if (file.size > MAX_SHARE_PICTURE_BYTES) return "too-large";
     let bytes: Uint8Array;
     try {
-      bytes = await host.picture(id, name);
+      bytes = await host.picture(item.id, name);
     } catch (e) {
-      console.error(`[share] ${id}: a picture could not be read just now:`, describe(e));
+      console.error(`[share] ${item.id}: a picture could not be read just now:`, describe(e));
       return "left";
     }
     try {
       pictures.push(await host.prepare(bytes));
     } catch (e) {
-      console.error(`[share] ${id}: a picture could not be made safe:`, describe(e));
+      console.error(`[share] ${item.id}: a picture could not be made safe:`, describe(e));
       return "picture";
     }
   }
+  return pictures;
+}
 
+/** Save an item's pictures, write its note, and only then remove the item. */
+async function writeItem(host: ShareInboxHost, item: ShareItem, pictures: SafePicture[]): Promise<Outcome> {
   try {
     const links: string[] = [];
     for (const [i, picture] of pictures.entries()) {
@@ -338,12 +407,40 @@ async function importItem(host: ShareInboxHost, id: string): Promise<Outcome> {
   }
 
   try {
-    await host.done(id);
+    await host.done(item.id);
   } catch (e) {
     // The note is written. The next run finds it ("same") and removes the item then
-    console.error(`[share] ${id}: its note is written, but the item could not be removed:`, describe(e));
+    console.error(`[share] ${item.id}: its note is written, but the item could not be removed:`, describe(e));
   }
   return "imported";
+}
+
+async function importItem(host: ShareInboxHost, id: string): Promise<Outcome> {
+  let stored: { json: string; files: ShareFile[]; tooLarge?: boolean };
+  try {
+    stored = await host.read(id);
+  } catch (e) {
+    console.error(`[share] ${id}: could not be read just now:`, describe(e));
+    return "left";
+  }
+  if (stored.tooLarge) return "too-large";
+  const item = parseShareItem(id, stored.json);
+  if (typeof item === "string") return item;
+  if (item.pictures.length === 0) return writeItem(host, item, []);
+
+  // Pictures are what can stop the app (a huge one, decoded): count the
+  // tries that never came back, and give up on the item before the app does
+  if (host.attempts(id) >= MAX_PICTURE_TRIES) {
+    host.endAttempt(id);
+    return "stuck";
+  }
+  host.beginAttempt(id);
+  try {
+    const pictures = await preparePictures(host, item, stored.files);
+    return Array.isArray(pictures) ? await writeItem(host, item, pictures) : pictures;
+  } finally {
+    host.endAttempt(id);
+  }
 }
 
 /**

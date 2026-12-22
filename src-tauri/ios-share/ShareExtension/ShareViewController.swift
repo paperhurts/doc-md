@@ -37,6 +37,34 @@ final class ShareViewController: SLComposeServiceViewController {
         placeholder = "Add a line of your own"
         let given = extensionItems.compactMap { $0.attributedContentText?.string }.joined(separator: "\n")
         sourceText = given.isEmpty ? nil : given
+        if sourceText == nil { showAttachedText() }
+    }
+
+    /// Some apps attach the text they share instead of putting it into the
+    /// box. The box is what the person sees and what gets saved, so that
+    /// text is shown there, to be read, changed or removed like any other.
+    private func showAttachedText() {
+        let providers = attachments.filter {
+            $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
+                && !$0.hasItemConformingToTypeIdentifier(UTType.image.identifier)
+                && !$0.hasItemConformingToTypeIdentifier(UTType.url.identifier)
+        }
+        guard !providers.isEmpty else { return }
+        Task { @MainActor in
+            var parts: [String] = []
+            for provider in providers {
+                let text = try? await loadString(from: provider, as: .plainText, reading: Self.plainText)
+                if let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    parts.append(text)
+                }
+            }
+            // Not over what the person has typed in the meantime
+            guard !parts.isEmpty, !saving, (contentText ?? "").isEmpty else { return }
+            let attached = parts.joined(separator: "\n")
+            textView.text = attached
+            sourceText = attached
+            validateContent()
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -55,8 +83,8 @@ final class ShareViewController: SLComposeServiceViewController {
     }
 
     /// Save is on while there is something to save: words in the box, a
-    /// picture, or an address. (Attached text alone is what the box started
-    /// with; an emptied box then means "not this".)
+    /// picture, or an address. Text that another app shared is in the box
+    /// (see `showAttachedText`); an emptied box then means "not this".
     override func isContentValid() -> Bool {
         let typed = !(contentText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let carries = attachments.contains {
@@ -105,14 +133,20 @@ final class ShareViewController: SLComposeServiceViewController {
             for provider in attachments {
                 if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
                     try await addPicture(from: provider, to: draft)
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-                    if let url = try await loadString(from: provider, as: .url, reading: Self.address) {
-                        urls.append(url)
-                    }
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
-                    if let attached = try await loadString(from: provider, as: .plainText, reading: Self.plainText) {
-                        texts.append(attached)
-                    }
+                    continue
+                }
+                // One attachment can be offered both as an address and as
+                // text (a text file from Files is): take what each gives,
+                // or the text would be dropped for an address that is none
+                if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
+                    let url = try await loadString(from: provider, as: .url, reading: Self.address)
+                {
+                    urls.append(url)
+                }
+                if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
+                    let attached = try await loadString(from: provider, as: .plainText, reading: Self.plainText)
+                {
+                    texts.append(attached)
                 }
             }
             try draft.finish(text: text, sourceText: sourceText, texts: texts, urls: urls)
@@ -130,10 +164,19 @@ final class ShareViewController: SLComposeServiceViewController {
         return nil
     }
 
+    /// A text file larger than this is not taken in as a note's text.
+    private static let largestTextFile = 1_000_000
+
     private static func plainText(_ item: NSSecureCoding?) -> String? {
         if let text = item as? String { return text }
         if let text = item as? NSAttributedString { return text.string }
         if let data = item as? Data { return String(data: data, encoding: .utf8) }
+        // A text file: its text
+        if let url = item as? URL, url.isFileURL,
+            let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= largestTextFile
+        {
+            return try? String(contentsOf: url, encoding: .utf8)
+        }
         return nil
     }
 

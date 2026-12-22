@@ -30,9 +30,11 @@ export function shareProblemText(problem: ShareProblem): string {
     case "missing-picture":
       return "is missing one of its pictures";
     case "too-large":
-      return "holds a picture that is too large";
+      return "is too large to read";
     case "picture":
       return "holds a picture doc-md could not read";
+    case "stuck":
+      return "stopped doc-md twice while its pictures were being read";
   }
 }
 

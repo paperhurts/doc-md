@@ -30,9 +30,33 @@ import { vaultStore } from "./vault.svelte";
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/**
+ * Where the tries at an item's pictures that never ended are counted. It
+ * has to outlive the page: the case it is for is the page being stopped by
+ * a picture too big for it.
+ */
+const ATTEMPTS_KEY = "doc-md-share-attempts";
+
+function readAttempts(): Record<string, number> {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(ATTEMPTS_KEY) ?? "{}");
+    return typeof stored === "object" && stored !== null ? (stored as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeAttempts(attempts: Record<string, number>): void {
+  try {
+    localStorage.setItem(ATTEMPTS_KEY, JSON.stringify(attempts));
+  } catch {
+    // Without storage there is no count, and so no guard; sharing still works
+  }
+}
+
 class ShareInboxStore {
-  /** Items that could not become notes and are kept (Settings → Shared items). */
-  setAside = $state(0);
+  /** Ids of the items that could not become notes and are kept (Settings → Shared items). */
+  setAside = $state<string[]>([]);
   /** Items still in the inbox after the last run: something could not be read or written then. */
   waiting = $state(0);
   /** How many items the last runs set aside, until the notice is dismissed. */
@@ -41,13 +65,18 @@ class ShareInboxStore {
   busy = $state(false);
 
   private started = false;
+  /** True once a vault is open and its notes are read: before that a run would add notes the app does not show. */
+  private vaultReady = false;
   private running: Promise<number> | null = null;
+  /** Something asked for a run while one was under way: one more follows it. */
+  private again = false;
 
   /** Empty the inbox each time a vault is ready (at start-up). Call once. */
   start(): void {
     if (this.started) return;
     this.started = true;
     vaultStore.onVaultReady(() => {
+      this.vaultReady = true;
       void this.drain().then((added) => {
         // The start-up pass may have scanned the vault before these notes were in it
         if (added > 0) void syncStore.request();
@@ -57,24 +86,35 @@ class ShareInboxStore {
 
   /**
    * Turn what is waiting in the inbox into notes. Resolves to how many notes
-   * were added; never rejects. A call while a run is under way joins that
-   * run: what arrives meanwhile is found the next time.
+   * were added; never rejects. One run at a time: a call while a run is
+   * under way makes exactly one more follow it (the run under way has
+   * already listed the inbox, and would miss what came in since), and
+   * resolves when that one has ended too.
    */
   drain(): Promise<number> {
-    this.running ??= this.run()
-      .catch((e) => {
-        console.error("[share] the inbox could not be emptied:", describe(e));
-        return 0;
-      })
-      .finally(() => {
-        this.running = null;
-      });
+    if (this.running) {
+      this.again = true;
+      return this.running;
+    }
+    this.running = (async () => {
+      let added = 0;
+      do {
+        this.again = false;
+        added += await this.run().catch((e) => {
+          console.error("[share] the inbox could not be emptied:", describe(e));
+          return 0;
+        });
+      } while (this.again);
+      return added;
+    })().finally(() => {
+      this.running = null;
+    });
     return this.running;
   }
 
   private async run(): Promise<number> {
     const vault = vaultStore.vault;
-    if (!vault) return 0;
+    if (!vault || !this.vaultReady) return 0;
     const listing = await shareInboxList();
     this.setAside = listing.setAside;
     if (!listing.available || listing.waiting.length === 0) {
@@ -87,7 +127,7 @@ class ShareInboxStore {
     const report = await drainShareInbox(this.hostFor(vault.path, vaultId, listing.waiting));
 
     this.waiting = report.left;
-    this.setAside = listing.setAside + report.setAside.length;
+    this.setAside = [...listing.setAside, ...report.setAside.map((item) => item.id)];
     this.notice += report.setAside.length;
     for (const { id, problem } of report.setAside) {
       console.warn(`[share] ${id} was set aside: it ${shareProblemText(problem)}`);
@@ -130,6 +170,15 @@ class ShareInboxStore {
         ),
       done: shareInboxDone,
       setAside: shareInboxSetAside,
+      attempts: (id) => readAttempts()[id] ?? 0,
+      beginAttempt: (id) => {
+        const attempts = readAttempts();
+        writeAttempts({ ...attempts, [id]: (attempts[id] ?? 0) + 1 });
+      },
+      endAttempt: (id) => {
+        const { [id]: _ended, ...others } = readAttempts();
+        writeAttempts(others);
+      },
     };
   }
 
@@ -140,6 +189,8 @@ class ShareInboxStore {
     try {
       await shareInboxRetry();
       this.notice = 0;
+      // The person's word: whatever was counted against an item starts afresh
+      writeAttempts({});
       const added = await this.drain();
       if (added > 0) void syncStore.request();
     } catch (e) {
@@ -149,12 +200,15 @@ class ShareInboxStore {
     }
   }
 
-  /** Delete the set-aside items for good. The caller has asked the person first. */
-  async discard(): Promise<void> {
+  /**
+   * Delete these set-aside items for good: the ones the person was asked
+   * about, not whatever is set aside by now.
+   */
+  async discard(ids: string[]): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     try {
-      await shareInboxDiscard();
+      await shareInboxDiscard(ids);
       this.notice = 0;
       this.setAside = (await shareInboxList()).setAside;
     } catch (e) {
@@ -170,10 +224,11 @@ class ShareInboxStore {
 
   /** For tests: forget what earlier runs found. */
   reset(): void {
-    this.setAside = 0;
+    this.setAside = [];
     this.waiting = 0;
     this.notice = 0;
     this.busy = false;
+    this.vaultReady = false;
   }
 }
 

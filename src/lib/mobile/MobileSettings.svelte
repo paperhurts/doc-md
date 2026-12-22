@@ -56,8 +56,10 @@
 
   /** Delete what could not be turned into notes, after asking: there is no way back. */
   async function discardShared() {
-    if (!(await dialogStore.confirm(discardQuestion(shareInboxStore.setAside)))) return;
-    await shareInboxStore.discard();
+    // The items the question is about: more may be set aside while it is up
+    const asked = [...shareInboxStore.setAside];
+    if (!(await dialogStore.confirm(discardQuestion(asked.length)))) return;
+    await shareInboxStore.discard(asked);
   }
 
   /** Keep the folder a plain vault-relative path: no leading slash, no "..", forward slashes. */
@@ -82,7 +84,7 @@
 
     <div class="settings-scroll">
       <!-- Only there when something shared from another app is not a note yet (#76) -->
-      {#if shareInboxStore.setAside > 0 || shareInboxStore.waiting > 0}
+      {#if shareInboxStore.setAside.length > 0 || shareInboxStore.waiting > 0}
         <h3>Shared items</h3>
         <div class="group" data-testid="shared-items">
           {#if shareInboxStore.waiting > 0}
@@ -92,10 +94,10 @@
               </span>
             </div>
           {/if}
-          {#if shareInboxStore.setAside > 0}
+          {#if shareInboxStore.setAside.length > 0}
             <div class="sheet-row">
               <span class="row-main">
-                <span class="row-name">{setAsideRowText(shareInboxStore.setAside)}</span>
+                <span class="row-name">{setAsideRowText(shareInboxStore.setAside.length)}</span>
                 <span class="row-note">Kept on this phone. The debug log says why.</span>
               </span>
             </div>

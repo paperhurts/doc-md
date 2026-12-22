@@ -9,6 +9,7 @@
 //! <container>/share-inbox/<id>/item.json     what was shared
 //! <container>/share-inbox/<id>/1.jpg …       its pictures, as they came
 //! <container>/share-inbox/.tmp-…/            a share still being written
+//! <container>/share-inbox/.gone-<id>/        an item on its way out
 //! <container>/share-set-aside/<id>/          items that cannot become notes
 //! ```
 //!
@@ -30,9 +31,12 @@
 //!   into the notes folder anyway.
 //! - **What they change:** an item is removed (its note is written), moved
 //!   to the set-aside folder, moved back, or, for set-aside items and on the
-//!   person's word, deleted. Nothing outside the two folders is touched.
+//!   person's word, deleted. Nothing outside the two folders is touched. An
+//!   item is removed by one rename (to a `.gone-` name) and deleted after
+//!   that, so a removal that is cut short never leaves half an item behind.
 //! - **The note itself** is written with `sync::files::place`: inside the
-//!   open vault, create-only, bound to the vault the run started in.
+//!   open vault, create-only, bound to the vault the run started in, and
+//!   only as a `.md` file that is not hidden.
 //! - Main window only. On every platform but iOS there is no inbox: the
 //!   commands answer "nothing waiting".
 
@@ -56,12 +60,16 @@ const ASIDE_DIR: &str = "share-set-aside";
 const ITEM_FILE: &str = "item.json";
 /// The extension writes into a folder with this prefix and renames it when done.
 const UNFINISHED_PREFIX: &str = ".tmp-";
+/// An item that is being removed is first renamed to this prefix plus its id.
+const GONE_PREFIX: &str = ".gone-";
 
-/// An `item.json` larger than this is not one the extension wrote.
-const MAX_ITEM_BYTES: u64 = 4 * 1024 * 1024;
-/// A picture is handed to the page through memory. Keep in step with
-/// `MAX_SHARE_PICTURE_BYTES` in `shareInbox.ts` (a test checks).
-const MAX_PICTURE_BYTES: u64 = 64 * 1024 * 1024;
+/// An `item.json` larger than this is not handed to the page. The page then
+/// sets the item aside: it must not sit in the inbox, unreadable, for good.
+const MAX_ITEM_BYTES: u64 = 16 * 1024 * 1024;
+/// A picture is handed to the page through memory. It is sync's own limit
+/// for a file (`MAX_FILE_BYTES` in `src/lib/sync/plan.ts`), which
+/// `shareInbox.ts` uses as well (a test checks).
+const MAX_PICTURE_BYTES: u64 = 50 * 1024 * 1024;
 /// A share that was still being written a day ago will never be finished.
 const UNFINISHED_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -73,8 +81,8 @@ pub struct Listing {
     available: bool,
     /// Ids of the items that are waiting, oldest first.
     waiting: Vec<String>,
-    /// How many items were set aside and are still kept.
-    set_aside: usize,
+    /// Ids of the items that were set aside and are still kept.
+    set_aside: Vec<String>,
 }
 
 /// A file in an item's folder, beside `item.json`.
@@ -86,11 +94,14 @@ pub struct ItemFile {
 
 /// One item as it lies in the inbox.
 #[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct Item {
-    /// The text of `item.json`.
+    /// The text of `item.json`; empty when it is `too_large`.
     json: String,
     /// The other plain files of the folder: its pictures.
     files: Vec<ItemFile>,
+    /// `item.json` is larger than `MAX_ITEM_BYTES` and was not read.
+    too_large: bool,
 }
 
 /// Letters, digits and `-` only: an id can never be `.`, `..`, hidden, or a path.
@@ -142,14 +153,16 @@ fn item_ids(dir: &Path) -> Vec<String> {
     ids
 }
 
-/// Remove folders of shares that were never finished: the extension was
-/// stopped while writing, a day or more ago. Nothing else is removed here.
-fn sweep_unfinished(root: &Path, now: SystemTime) {
-    let inbox = root.join(INBOX_DIR);
-    if !is_real_dir(&inbox) {
+/// Clear out what is on its way out of `area`: folders a removal renamed to
+/// a `.gone-` name and did not get to delete (the app was stopped), and, in
+/// the inbox, shares that were never finished (the extension was stopped
+/// while writing, a day or more ago). Nothing else is removed here.
+fn sweep(root: &Path, area: &str, now: SystemTime) {
+    let dir = root.join(area);
+    if !is_real_dir(&dir) {
         return;
     }
-    let Ok(entries) = fs::read_dir(&inbox) else {
+    let Ok(entries) = fs::read_dir(&dir) else {
         return;
     };
     for entry in entries.flatten() {
@@ -157,18 +170,36 @@ fn sweep_unfinished(root: &Path, now: SystemTime) {
             continue;
         };
         let path = entry.path();
-        if !name.starts_with(UNFINISHED_PREFIX) || !is_real_dir(&path) {
+        if !is_real_dir(&path) {
             continue;
         }
-        let old = fs::symlink_metadata(&path)
-            .and_then(|meta| meta.modified())
-            .ok()
-            .and_then(|modified| now.duration_since(modified).ok())
-            .is_some_and(|age| age >= UNFINISHED_MAX_AGE);
-        if old {
+        let gone = name.starts_with(GONE_PREFIX);
+        let abandoned = name.starts_with(UNFINISHED_PREFIX)
+            && fs::symlink_metadata(&path)
+                .and_then(|meta| meta.modified())
+                .ok()
+                .and_then(|modified| now.duration_since(modified).ok())
+                .is_some_and(|age| age >= UNFINISHED_MAX_AGE);
+        if gone || abandoned {
             let _ = fs::remove_dir_all(&path);
         }
     }
+}
+
+/// Take the item folder `dir` (inside `area_dir`) away: one rename, which
+/// either happened or did not, and then the delete, which may be cut short
+/// without harm (`sweep` finishes it). Deleting in place could stop half
+/// way, leaving an item without its pictures or pictures without an item.
+fn remove_item(area_dir: &Path, dir: &Path, id: &str) -> Result<(), String> {
+    let gone = area_dir.join(format!("{GONE_PREFIX}{id}"));
+    // Left over from an earlier removal of the same id that was cut short
+    if fs::symlink_metadata(&gone).is_ok() {
+        fs::remove_dir_all(&gone).map_err(|e| format!("Delete error: {}", e))?;
+    }
+    fs::rename(dir, &gone).map_err(|e| format!("Delete error: {}", e))?;
+    // The item is gone from the listing; what is left is only disk space
+    let _ = fs::remove_dir_all(&gone);
+    Ok(())
 }
 
 /// What is waiting and how much is set aside.
@@ -179,22 +210,27 @@ fn list(root: &Path) -> Listing {
         // A folder without its item file is not an item (yet)
         .filter(|id| plain_file_size(&inbox.join(id).join(ITEM_FILE)).is_some())
         .collect();
-    Listing { available: true, waiting, set_aside: item_ids(&root.join(ASIDE_DIR)).len() }
+    Listing { available: true, waiting, set_aside: item_ids(&root.join(ASIDE_DIR)) }
 }
 
 /// One waiting item: its JSON and the names and sizes of its other files.
 fn read(root: &Path, id: &str) -> Result<Item, String> {
     let dir = item_dir(root, INBOX_DIR, id)?;
     let item_file = dir.join(ITEM_FILE);
-    match plain_file_size(&item_file) {
-        Some(size) if size <= MAX_ITEM_BYTES => {}
-        Some(_) => return Err("The shared item is too large to read.".to_string()),
+    let too_large = match plain_file_size(&item_file) {
+        Some(size) => size > MAX_ITEM_BYTES,
         None => return Err("No such shared item.".to_string()),
-    }
-    let bytes = fs::read(&item_file).map_err(|e| format!("Read error: {}", e))?;
-    // Text that is not valid UTF-8 is handed on as it can be read; the page
-    // then finds it is not an item and sets it aside, which keeps it
-    let json = String::from_utf8_lossy(&bytes).into_owned();
+    };
+    // Too large is an answer, not an error: an error would be met again at
+    // every start, and the item would wait in the inbox for good
+    let json = if too_large {
+        String::new()
+    } else {
+        let bytes = fs::read(&item_file).map_err(|e| format!("Read error: {}", e))?;
+        // Text that is not valid UTF-8 is handed on as it can be read; the
+        // page then finds it is not an item and sets it aside, which keeps it
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
 
     let mut files = Vec::new();
     for entry in fs::read_dir(&dir).map_err(|e| format!("Read error: {}", e))?.flatten() {
@@ -209,7 +245,7 @@ fn read(root: &Path, id: &str) -> Result<Item, String> {
         }
     }
     files.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(Item { json, files })
+    Ok(Item { json, files, too_large })
 }
 
 /// The bytes of one picture of a waiting item. `name` must be the name of a
@@ -233,7 +269,7 @@ fn picture(root: &Path, id: &str, name: &str) -> Result<Vec<u8>, String> {
 /// gone is fine (a second call after the first one was cut short).
 fn done(root: &Path, id: &str) -> Result<(), String> {
     match item_dir(root, INBOX_DIR, id) {
-        Ok(dir) => fs::remove_dir_all(&dir).map_err(|e| format!("Delete error: {}", e)),
+        Ok(dir) => remove_item(&root.join(INBOX_DIR), &dir, id),
         Err(_) if is_id(id) => Ok(()),
         Err(e) => Err(e),
     }
@@ -283,15 +319,27 @@ fn retry(root: &Path) -> Result<usize, String> {
     Ok(moved)
 }
 
-/// Delete every set-aside item, for good. Returns how many were deleted.
-fn discard(root: &Path) -> Result<usize, String> {
+/// Delete the set-aside items `ids`, for good: the ones the person was
+/// asked about, and no item that was set aside since. An id that is not set
+/// aside (any more) is passed over. Returns how many were deleted.
+fn discard(root: &Path, ids: &[String]) -> Result<usize, String> {
     let aside = root.join(ASIDE_DIR);
     let mut deleted = 0;
-    for id in item_ids(&aside) {
-        fs::remove_dir_all(aside.join(&id)).map_err(|e| format!("Delete error: {}", e))?;
-        deleted += 1;
+    for id in ids {
+        if let Ok(dir) = item_dir(root, ASIDE_DIR, id) {
+            remove_item(&aside, &dir, id)?;
+            deleted += 1;
+        }
     }
     Ok(deleted)
+}
+
+/// True for a vault-relative path that names a note: a `.md` file, with no
+/// hidden file or folder on the way. The page asks for `<folder>/<name>.md`;
+/// nothing else is written for a share.
+fn is_note_path(rel: &str) -> bool {
+    rel.to_ascii_lowercase().ends_with(".md")
+        && rel.split(['/', '\\']).all(|part| !part.is_empty() && !part.starts_with('.'))
 }
 
 /// The App Group container, where iOS has one for this app.
@@ -320,18 +368,20 @@ fn main_window_only(window: &tauri::Window) -> Result<(), String> {
     }
 }
 
-/// What is waiting in the share inbox. Also clears out shares that were
-/// never finished (see `sweep_unfinished`).
+/// What is waiting in the share inbox. Also clears out what a removal or an
+/// unfinished share left behind (see `sweep`).
 #[tauri::command]
 pub async fn share_inbox_list(window: tauri::Window) -> Result<Listing, String> {
     main_window_only(&window)?;
     blocking(|| {
         Ok(match container() {
             Some(root) => {
-                sweep_unfinished(&root, SystemTime::now());
+                let now = SystemTime::now();
+                sweep(&root, INBOX_DIR, now);
+                sweep(&root, ASIDE_DIR, now);
                 list(&root)
             }
-            None => Listing { available: false, waiting: Vec::new(), set_aside: 0 },
+            None => Listing { available: false, waiting: Vec::new(), set_aside: Vec::new() },
         })
     })
     .await
@@ -370,6 +420,9 @@ pub async fn share_inbox_write_note(
     modified: Option<u64>,
 ) -> Result<Placed, String> {
     main_window_only(&window)?;
+    if !is_note_path(&path) {
+        return Err("A shared item becomes a note: a .md file that is not hidden.".to_string());
+    }
     let vault = bound_vault(&vault_state, &vault).await?;
     blocking(move || place(&vault.root, &path, text.as_bytes(), modified)).await
 }
@@ -395,11 +448,11 @@ pub async fn share_inbox_retry(window: tauri::Window) -> Result<usize, String> {
     blocking(|| retry(&container().ok_or(NO_INBOX)?)).await
 }
 
-/// Delete the set-aside items for good. Returns how many were deleted.
+/// Delete the set-aside items `ids` for good. Returns how many were deleted.
 #[tauri::command]
-pub async fn share_inbox_discard(window: tauri::Window) -> Result<usize, String> {
+pub async fn share_inbox_discard(window: tauri::Window, ids: Vec<String>) -> Result<usize, String> {
     main_window_only(&window)?;
-    blocking(|| discard(&container().ok_or(NO_INBOX)?)).await
+    blocking(move || discard(&container().ok_or(NO_INBOX)?, &ids)).await
 }
 
 #[cfg(test)]
@@ -416,6 +469,15 @@ mod tests {
         fs::canonicalize(&dir).unwrap()
     }
 
+    /// The names in a folder, sorted; empty when it is not there.
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .map(|entries| entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
     /// Put a finished item into `area`, the way the extension's rename does.
     fn put(root: &Path, area: &str, id: &str, json: &str, files: &[(&str, &[u8])]) -> PathBuf {
         let dir = root.join(area).join(id);
@@ -430,9 +492,9 @@ mod tests {
     #[test]
     fn an_inbox_that_was_never_written_to_is_empty() {
         let root = temp_root("empty");
-        assert_eq!(list(&root), Listing { available: true, waiting: vec![], set_aside: 0 });
+        assert_eq!(list(&root), Listing { available: true, waiting: vec![], set_aside: vec![] });
         assert_eq!(retry(&root).unwrap(), 0);
-        assert_eq!(discard(&root).unwrap(), 0);
+        assert_eq!(discard(&root, &[ID.to_string()]).unwrap(), 0);
     }
 
     #[test]
@@ -453,7 +515,11 @@ mod tests {
 
         assert_eq!(
             list(&root),
-            Listing { available: true, waiting: vec![ID.to_string(), LATER.to_string()], set_aside: 1 }
+            Listing {
+                available: true,
+                waiting: vec![ID.to_string(), LATER.to_string()],
+                set_aside: vec!["20261222T150000000Z-aaaaaaaa".to_string()],
+            }
         );
     }
 
@@ -574,7 +640,15 @@ mod tests {
         let big = root.join(INBOX_DIR).join(LATER);
         fs::create_dir_all(&big).unwrap();
         fs::File::create(big.join(ITEM_FILE)).unwrap().set_len(MAX_ITEM_BYTES + 1).unwrap();
-        assert!(read(&root, LATER).is_err());
+        fs::write(big.join("1.jpg"), "x").unwrap();
+        // Found in review: this used to be an error, met again at every
+        // start, so the item waited in the inbox for good. Now the page is
+        // told, and sets the item aside
+        let item = read(&root, LATER).unwrap();
+        assert!(item.too_large);
+        assert_eq!(item.json, "");
+        assert_eq!(item.files, vec![ItemFile { name: "1.jpg".into(), size: 1 }]);
+        assert!(!read(&root, ID).unwrap().too_large);
     }
 
     #[test]
@@ -598,7 +672,7 @@ mod tests {
 
         set_aside(&root, ID).unwrap();
 
-        assert_eq!(list(&root), Listing { available: true, waiting: vec![], set_aside: 1 });
+        assert_eq!(list(&root), Listing { available: true, waiting: vec![], set_aside: vec![ID.to_string()] });
         let kept = root.join(ASIDE_DIR).join(ID);
         assert_eq!(fs::read_to_string(kept.join(ITEM_FILE)).unwrap(), r#"{"version":9}"#);
         assert_eq!(fs::read(kept.join("1.jpg")).unwrap(), b"picture");
@@ -606,7 +680,7 @@ mod tests {
         assert!(read(&root, ID).is_err());
 
         assert_eq!(retry(&root).unwrap(), 1);
-        assert_eq!(list(&root), Listing { available: true, waiting: vec![ID.to_string()], set_aside: 0 });
+        assert_eq!(list(&root), Listing { available: true, waiting: vec![ID.to_string()], set_aside: vec![] });
         assert_eq!(picture(&root, ID, "1.jpg").unwrap(), b"picture");
     }
 
@@ -622,18 +696,90 @@ mod tests {
         assert_eq!(fs::read_to_string(root.join(INBOX_DIR).join(ID).join(ITEM_FILE)).unwrap(), "second");
         // And retry leaves the set-aside one where it is while the name is in use
         assert_eq!(retry(&root).unwrap(), 0);
-        assert_eq!(list(&root).set_aside, 1);
+        assert_eq!(list(&root).set_aside, vec![ID.to_string()]);
     }
 
     #[test]
-    fn discard_deletes_what_was_set_aside_and_nothing_that_is_waiting() {
+    fn discard_deletes_the_named_items_and_nothing_else() {
         let root = temp_root("discard");
         put(&root, ASIDE_DIR, ID, "{}", &[("1.jpg", b"x")]);
+        // Set aside after the person was asked about the first one
+        let since = "20261222T160000000Z-22222222";
+        put(&root, ASIDE_DIR, since, "{}", &[]);
         put(&root, INBOX_DIR, LATER, "{}", &[]);
 
-        assert_eq!(discard(&root).unwrap(), 1);
+        // An id that is waiting, one that does not exist and one that is no id are passed over
+        let asked = [ID.to_string(), LATER.to_string(), "20200101T000000000Z-00000000".to_string(), "../x".to_string()];
+        assert_eq!(discard(&root, &asked).unwrap(), 1);
 
-        assert_eq!(list(&root), Listing { available: true, waiting: vec![LATER.to_string()], set_aside: 0 });
+        assert_eq!(
+            list(&root),
+            Listing { available: true, waiting: vec![LATER.to_string()], set_aside: vec![since.to_string()] }
+        );
+        assert_eq!(names(&root.join(ASIDE_DIR)), vec![since.to_string()]);
+    }
+
+    // Found in review: deleting an item's folder in place can stop half way
+    // (the app is killed), leaving an item without its pictures, which was
+    // then set aside although its note existed, or pictures without an item,
+    // which nothing ever cleared. Now an item leaves by one rename.
+    #[test]
+    fn a_removal_that_was_cut_short_leaves_no_half_item() {
+        let root = temp_root("gone");
+        let inbox = root.join(INBOX_DIR);
+        put(&root, INBOX_DIR, ID, "{}", &[("1.jpg", b"x")]);
+        put(&root, INBOX_DIR, LATER, "{}", &[]);
+
+        // What a kill between the rename and the delete leaves: the item
+        // under its ".gone-" name, here with half its files already deleted
+        fs::rename(inbox.join(ID), inbox.join(format!("{GONE_PREFIX}{ID}"))).unwrap();
+        fs::remove_file(inbox.join(format!("{GONE_PREFIX}{ID}")).join(ITEM_FILE)).unwrap();
+
+        // It is not an item any more, whatever state it is in
+        assert_eq!(list(&root).waiting, vec![LATER.to_string()]);
+        assert!(read(&root, ID).is_err());
+        // And the next look at the inbox clears it away, without waiting a day
+        sweep(&root, INBOX_DIR, SystemTime::now());
+        assert_eq!(names(&inbox), vec![LATER.to_string()]);
+    }
+
+    #[test]
+    fn done_and_discard_leave_nothing_behind() {
+        let root = temp_root("clean");
+        put(&root, INBOX_DIR, ID, "{}", &[("1.jpg", b"x"), ("2.png", b"y")]);
+        put(&root, ASIDE_DIR, LATER, "{}", &[("1.jpg", b"x")]);
+
+        done(&root, ID).unwrap();
+        assert_eq!(discard(&root, &[LATER.to_string()]).unwrap(), 1);
+
+        assert_eq!(names(&root.join(INBOX_DIR)), Vec::<String>::new());
+        assert_eq!(names(&root.join(ASIDE_DIR)), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_leftover_of_an_earlier_removal_does_not_block_the_next_one() {
+        let root = temp_root("gone-twice");
+        let inbox = root.join(INBOX_DIR);
+        fs::create_dir_all(inbox.join(format!("{GONE_PREFIX}{ID}"))).unwrap();
+        fs::write(inbox.join(format!("{GONE_PREFIX}{ID}")).join("1.jpg"), "old").unwrap();
+        put(&root, INBOX_DIR, ID, "{}", &[]);
+
+        done(&root, ID).unwrap();
+
+        assert_eq!(names(&inbox), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_share_can_only_be_written_as_a_note() {
+        for ok in ["2026-12-22 1545.md", "inbox/2026-12-22 1545.md", "a/b/Note.MD", "inbox\\x.md"] {
+            assert!(is_note_path(ok), "{ok}");
+        }
+        for bad in [
+            "", "note.txt", "inbox/picture.jpg", ".hidden.md", "inbox/.hidden.md", ".github/workflows/x.md",
+            "inbox//x.md", "/x.md", "x.md/", "inbox/x.md.exe", ".md",
+        ] {
+            assert!(!is_note_path(bad), "{bad:?}");
+        }
     }
 
     #[test]
@@ -647,11 +793,11 @@ mod tests {
         let now = SystemTime::now();
 
         // Just made: neither is old enough
-        sweep_unfinished(&root, now);
+        sweep(&root, INBOX_DIR, now);
         assert!(inbox.join(".tmp-old").exists() && inbox.join(".tmp-new").exists());
 
         // A day later, by the clock handed in
-        sweep_unfinished(&root, now + UNFINISHED_MAX_AGE + Duration::from_secs(1));
+        sweep(&root, INBOX_DIR, now + UNFINISHED_MAX_AGE + Duration::from_secs(1));
         assert!(!inbox.join(".tmp-old").exists() && !inbox.join(".tmp-new").exists());
         // A finished item is never swept, however old
         assert!(inbox.join(ID).join(ITEM_FILE).exists());
@@ -660,11 +806,13 @@ mod tests {
     #[test]
     fn the_page_and_this_side_agree_on_names_and_limits() {
         let page = include_str!("../../src/lib/services/shareInbox.ts");
+        let sync = include_str!("../../src/lib/sync/plan.ts");
         assert!(
-            page.contains("MAX_SHARE_PICTURE_BYTES = 64 * 1024 * 1024"),
+            page.contains("MAX_SHARE_PICTURE_BYTES = MAX_FILE_BYTES")
+                && sync.contains("MAX_FILE_BYTES = 50 * 1024 * 1024"),
             "shareInbox.ts no longer has the picture limit this side enforces"
         );
-        assert_eq!(MAX_PICTURE_BYTES, 64 * 1024 * 1024);
+        assert_eq!(MAX_PICTURE_BYTES, 50 * 1024 * 1024);
         assert!(page.contains("name !== \"item.json\""));
         assert_eq!(ITEM_FILE, "item.json");
         assert_eq!(APP_GROUP, "group.com.paperhurts.docmd");

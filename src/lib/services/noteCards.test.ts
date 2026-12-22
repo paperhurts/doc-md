@@ -163,6 +163,13 @@ describe("card metadata", () => {
 });
 
 describe("plainText", () => {
+  it("shows an address in angle brackets without the brackets", () => {
+    expect(plainText("<https://example.com/a?b=1>")).toBe("https://example.com/a?b=1");
+    expect(plainText("see <http://example.com> now")).toBe("see http://example.com now");
+    // Only addresses: other things in angle brackets are text
+    expect(plainText("a < b and c > d, <not a link>")).toBe("a < b and c > d, <not a link>");
+  });
+
   it("leaves ordinary punctuation alone", () => {
     expect(plainText("2 * 3 = 6, a_b, 50% off!")).toBe("2 * 3 = 6, a_b, 50% off!");
   });

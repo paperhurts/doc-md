@@ -19,8 +19,8 @@ export interface ShareListing {
   available: boolean;
   /** Ids of the items that are waiting, oldest first. */
   waiting: string[];
-  /** How many items were set aside and are still kept. */
-  setAside: number;
+  /** Ids of the items that were set aside and are still kept. */
+  setAside: string[];
 }
 
 /** Loaded on first use, so the stand-in is not part of the app's main bundle. */
@@ -44,8 +44,13 @@ export async function shareInboxList(): Promise<ShareListing> {
   return await invoke("share_inbox_list");
 }
 
-/** One waiting item: the text of its `item.json` and its other files. */
-export async function shareInboxRead(id: string): Promise<{ json: string; files: ShareFile[] }> {
+/**
+ * One waiting item: the text of its `item.json` and its other files.
+ * `tooLarge`: the item file is larger than the backend reads; `json` is empty.
+ */
+export async function shareInboxRead(
+  id: string,
+): Promise<{ json: string; files: ShareFile[]; tooLarge?: boolean }> {
   if (!isTauri()) return (await mock()).read(id);
   return await invoke("share_inbox_read", { id });
 }
@@ -85,8 +90,8 @@ export async function shareInboxRetry(): Promise<number> {
   return await invoke("share_inbox_retry");
 }
 
-/** Delete the set-aside items for good. Resolves to how many were deleted. */
-export async function shareInboxDiscard(): Promise<number> {
-  if (!isTauri()) return (await mock()).discard();
-  return await invoke("share_inbox_discard");
+/** Delete these set-aside items for good. Resolves to how many were deleted. */
+export async function shareInboxDiscard(ids: string[]): Promise<number> {
+  if (!isTauri()) return (await mock()).discard(ids);
+  return await invoke("share_inbox_discard", { ids });
 }

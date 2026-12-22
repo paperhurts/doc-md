@@ -60,6 +60,8 @@ export function plainText(md: string): string {
       .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
       .replace(/\[\[([^\]]+)\]\]/g, "$1")
       .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+      // <https://…>: an address that stands by itself
+      .replace(/<(https?:\/\/[^<>\s]+)>/g, "$1")
       .replace(/`([^`]+)`/g, "$1")
       .replace(/\*\*(.+?)\*\*/g, "$1")
       .replace(/__(.+?)__/g, "$1")

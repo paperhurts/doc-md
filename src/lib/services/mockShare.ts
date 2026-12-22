@@ -64,8 +64,8 @@ export const mockShare = {
 
   async list(): Promise<ShareListing> {
     step("list");
-    if (!available) return { available: false, waiting: [], setAside: 0 };
-    return { available: true, waiting: [...inbox.keys()].sort(), setAside: aside.size };
+    if (!available) return { available: false, waiting: [], setAside: [] };
+    return { available: true, waiting: [...inbox.keys()].sort(), setAside: [...aside.keys()].sort() };
   },
 
   async read(id: string): Promise<{ json: string; files: ShareFile[] }> {
@@ -120,10 +120,10 @@ export const mockShare = {
     return moved;
   },
 
-  async discard(): Promise<number> {
+  async discard(ids: string[]): Promise<number> {
     step("discard");
-    const deleted = aside.size;
-    aside = new Map();
+    let deleted = 0;
+    for (const id of ids) if (aside.delete(id)) deleted++;
     return deleted;
   },
 };

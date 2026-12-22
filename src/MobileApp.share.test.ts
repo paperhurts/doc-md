@@ -246,6 +246,74 @@ describe("shared while the app was in the background", () => {
   });
 });
 
+describe("when the run starts", () => {
+  // Found in review: a call during a run joined that run and its old view of
+  // the inbox, so what came in meanwhile (or was put back by Try again)
+  // waited for the next time the app was opened
+  it("what arrives while a run is under way is picked up by a run that follows at once", async () => {
+    await openApp();
+    share("link-with-title");
+    const read = mockShare.read.bind(mockShare);
+    let arrived = false;
+    vi.spyOn(mockShare, "read").mockImplementation(async (id: string) => {
+      // The run has listed the inbox and is at its first item: now the second share comes in
+      if (!arrived) {
+        arrived = true;
+        share("text");
+        void shareInboxStore.drain();
+      }
+      return read(id);
+    });
+
+    await shareInboxStore.drain();
+    await settle();
+
+    expect(noteText("inbox", "2026-12-22 1545.md")).toBeDefined();
+    expect(noteText("inbox", "2026-12-22 1548.md")).toBe(
+      "A sentence that was selected on a page.\nAnd its second line.\n",
+    );
+    expect((await mockShare.list()).waiting).toEqual([]);
+  });
+
+  // Found in review: coming to the front while the app was still starting
+  // ran before the notes were indexed; the new notes were written but the
+  // grid did not show them
+  it("waits for the vault to be ready, and the notes are on the grid when it is", async () => {
+    share("link-with-title");
+    // The vault is known, its notes are not read yet
+    vaultStore.vault = { path: MOCK_VAULT_PATH, name: "demo-vault" };
+
+    expect(await shareInboxStore.drain()).toBe(0);
+    expect((await mockShare.list()).waiting).toHaveLength(1);
+
+    vaultStore.vault = null;
+    await openApp();
+
+    expect(noteText("inbox", "2026-12-22 1545.md")).toBeDefined();
+    expect(cardLabels()).toContain("Example Domain");
+  });
+
+  it("an item whose pictures stopped the app twice is set aside when it starts the third time", async () => {
+    const id = share("picture", { "1.jpg": EXIF_JPEG });
+    // What two starts that never came back from this item's pictures leave behind
+    localStorage.setItem("doc-md-share-attempts", JSON.stringify({ [id]: 2 }));
+    const decode = vi.mocked(createImageBitmap);
+
+    await openApp();
+
+    expect(decode).not.toHaveBeenCalled();
+    expect(mockShare.asideIds()).toEqual([id]);
+    expect(q(".share-notice")?.textContent).toContain("1 shared item could not be turned into a note");
+    // Try again is the person's word: it gets fresh tries
+    click(button("Show"));
+    await settle();
+    click(button("Try again"));
+    await settle();
+    expect(noteText("inbox", "2026-12-22 1549.md")).toBe(`![](attachments/shared-${id}-1.jpg)\n`);
+    expect(localStorage.getItem("doc-md-share-attempts")).toBe("{}");
+  });
+});
+
 describe("a shared picture", () => {
   it("gets the photo button's treatment: shrunk, re-encoded, no metadata", async () => {
     const id = share("picture", { "1.jpg": EXIF_JPEG });
@@ -321,7 +389,7 @@ describe("an item that cannot become a note", () => {
     await comeToFront();
 
     expect(q(".share-notice")).toBeNull();
-    expect(shareInboxStore.setAside).toBe(1);
+    expect(shareInboxStore.setAside).toHaveLength(1);
   });
 
   it("Delete asks first, and No keeps it", async () => {
@@ -346,6 +414,30 @@ describe("an item that cannot become a note", () => {
 
     expect(mockShare.asideIds()).toEqual([]);
     expect(q('[data-testid="shared-items"]')).toBeNull();
+  });
+
+  // Found in review: the question said "1 shared item" and the answer deleted
+  // whatever was set aside by then
+  it("Delete removes what was asked about, not what was set aside in the meantime", async () => {
+    share("malformed-version");
+    await openApp();
+    click(button("Show"));
+    await settle();
+    click(button("Delete…"));
+    await settle();
+    expect(dialogStore.current?.title).toContain("Delete 1 shared item?");
+
+    // While the question is up, another share that cannot become a note comes in
+    const later = "20261222T170000000Z-0000000a";
+    mockShare.put(later, fixture("malformed-not-json"));
+    await comeToFront();
+    expect(mockShare.asideIds()).toHaveLength(2);
+
+    dialogStore.submit();
+    await settle();
+
+    expect(mockShare.asideIds()).toEqual([later]);
+    expect(q('[data-testid="shared-items"]')?.textContent).toContain("1 shared item could not be turned into a note");
   });
 
   it("Try again puts it back through the run: what works now arrives, what does not is set aside again", async () => {
