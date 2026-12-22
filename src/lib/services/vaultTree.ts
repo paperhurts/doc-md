@@ -2,7 +2,23 @@
  * Read-only walks over the vault file tree (`VaultEntry[]` from `list_files`).
  */
 import type { VaultEntry } from "../types";
-import { noteExt, pathKey } from "./paths";
+import { noteExt, pathKey, stripUnc } from "./paths";
+
+/**
+ * The tree with every path spelled the way the rest of the app spells it:
+ * without the Windows extended-length prefix. The Rust side lists a vault
+ * from its canonicalized root, so on Windows each entry arrives as
+ * `\\?\C:\vault\a.md`, while open notes, saves and watcher events all say
+ * `C:\vault\a.md`. Left as they came, the two spellings of one file never
+ * compare equal (#144).
+ */
+export function plainPaths(entries: VaultEntry[]): VaultEntry[] {
+  return entries.map((entry) => ({
+    ...entry,
+    path: stripUnc(entry.path),
+    ...(entry.children && { children: plainPaths(entry.children) }),
+  }));
+}
 
 /** The tree entry for a path, or null. Tolerates a UNC prefix or mixed separators on either side. */
 export function findEntry(tree: VaultEntry[], path: string): VaultEntry | null {
