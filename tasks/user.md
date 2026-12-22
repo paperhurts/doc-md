@@ -37,13 +37,15 @@ I started the simulator without your word. I had said I would wait for "simulato
 
 ### Start
 1. Plug the iPhone into the Mac and unlock it. Keep it unlocked until the app opens.
-2. Tell me **"phone"** and I start the build. Or run it yourself in a terminal:
+2. Tell me **"phone"** and I start the build.
+
+**Started on your "phone", 2026-12-22 at 2:39 pm.** The build took about three minutes; the app installed and opened on the phone, and the phone is connected to the dev server on the Mac. The dev server runs inside this Claude session: if the session or the Claude app closes, the phone app goes blank until the server is started again (below).
+
+To start it yourself in a terminal another time (this is what I ran; `--host` is the Mac's Wi-Fi address, and an earlier version of these steps left it out):
 
 ```bash
-cd ~/dev/doc-md && npx tauri ios dev HK-16
+cd ~/dev/doc-md && npx tauri ios dev HK-16 --host "$(ipconfig getifaddr en0)" -c '{"build":{"beforeDevCommand":"npm run dev -- --host 0.0.0.0"}}'
 ```
-
-It takes a few minutes, up to ten if the Rust side has to be rebuilt. I ran this command from this folder with the simulator's name in place of `HK-16`, and it built and installed. With `HK-16` I could not run it: the phone was not connected.
 
 ### Checks
 
