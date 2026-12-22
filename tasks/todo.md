@@ -5,9 +5,9 @@
 Plan approved by Sid 2026-12-22 (about 16:00). Branch cut from `main` at `bc827e3`; baseline `npm test`: 929 tests in 62 files. Worktree `.claude/worktrees/suspicious-shtern-800185`.
 
 - [x] 0. Branch, comment on #76, hand-over note, Rust cache seeded from the main checkout (read only)
-- [ ] 1. TypeScript core, tests first: fixtures, parse, note text, drain (`src/lib/services/shareInbox.ts`)
-- [ ] 2. Rust inbox (`src-tauri/src/share_inbox.rs`), tests first; `place` moves to `sync/files.rs`
-- [ ] 3. App wiring: store, start and foreground triggers, notice, Settings rows; browser check in mock mode
+- [x] 1. TypeScript core: fixtures, parse, note text, drain (`src/lib/services/shareInbox.ts`). 70 tests, written with the code, not before it; each promise then checked by breaking the code (8 breakages, all caught). `makePictureSafe` split out of `savePastedPicture`
+- [x] 2. Rust inbox (`src-tauri/src/share_inbox.rs`), 15 tests; `place` moved to `sync/files.rs`. `cargo test --no-default-features`: 121 passed, 2 ignored; `cargo check --target aarch64-apple-ios`: clean
+- [x] 3. App wiring: store, start and foreground triggers, notice, Settings rows. `npm test`: 1028 in 65 files. Checked in a real browser (Chromium, mock mode, 390×844) with the generated pictures: link, text, EXIF-rotated photo with GPS (upright, 1536×2048, clean), 48 MP (2048×1536), PNG kept, a JPEG named `.png` re-encoded, two items set aside with the notice; Settings: Delete asks, Try again, OK. Screenshots `.verify/m6-browser-*.jpg`
 - [ ] 4. Swift package `ShareInboxKit` with `swift test`; extension target in `project.yml`; `xcodegen generate`
 - [ ] 5. Go / no-go in the iOS 27.2 simulator (on Sid's word while her notes app is open)
 - [ ] 6. Simulator pass with the real share sheet
