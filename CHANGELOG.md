@@ -31,6 +31,7 @@
 ### Infrastructure
 - Sync (#21): new Rust dependencies `keyring-core` with one keychain store per platform, `sha1`, and `ureq` on every platform (it was desktop-only, for the transcription model download); new npm dependency `node-diff3` (three-way merge).
 - Tauri 2.10 → 2.13 (required for iOS 27); iOS builds on Xcode 27.
+- Dependencies brought up to date; `npm audit` reports no advisories (#133; it reported 13, one of them critical, in the dev server). Vite 8.0 → 8.4, Vitest 4.1.12, Svelte 5.63, markdown-it 14.3.4, KaTeX 0.16 → 0.19.1.
 - Auto-save, rename and delete run on a single write queue in the vault store.
 - The file listing reports each file's modified time.
 - 178 new frontend tests and 4 new Rust tests.
