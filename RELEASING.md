@@ -6,10 +6,15 @@ installers for Windows, macOS (universal), and Linux, and attach them to a
 
 ## Checklist
 
-1. **Bump the version** (all three must match):
+1. **Bump the version** (all of these must match):
    - `src-tauri/tauri.conf.json` → `version`
    - `src-tauri/Cargo.toml` → `version` (then run `cargo check` in `src-tauri/` to refresh `Cargo.lock`)
    - `package.json` → `version`
+   - The iOS share extension: `CFBundleShortVersionString` in
+     `src-tauri/ios-share/ShareExtension/Info.plist` and in the `doc-md-share`
+     target of `src-tauri/gen/apple/project.yml` (App Store Connect wants the
+     extension's version to equal the app's). `npm test` fails while they
+     differ (`shareExtensionProject.test.ts`).
 2. **Update `CHANGELOG.md`** with a section for the new version.
 3. **Verify**: `npm test`, `cd src-tauri && cargo test --lib`, and a local
    `npm run tauri build` if the bundle config or Rust deps changed.
@@ -106,17 +111,88 @@ stale clipboard goes in unnoticed. That's what happened on the first setup
 each fresh from the Team Keys page. A garbled `.p8` fails differently (the
 key can't be parsed).
 
+### Share extension (#76)
+The IPA holds two signed programs: the app (`com.paperhurts.docmd`) and,
+inside it, the share extension (`com.paperhurts.docmd.share`, target
+`doc-md-share`, source in `src-tauri/ios-share/`). The extension puts what
+other apps share into a folder both programs may use, the **App Group**
+`group.com.paperhurts.docmd`; the app turns it into notes
+(`docs/MOBILE.md` → Share into doc-md).
+
+**One-time setup in Apple's developer portal.** Automatic signing makes
+certificates and profiles by itself; it does not register an App Group, and
+Apple's API cannot. developer.apple.com → Account → Certificates,
+Identifiers & Profiles → **Identifiers**:
+
+1. **Register the group.** **+** → *App Groups* → Continue. Description
+   `doc-md shared inbox`, identifier `group.com.paperhurts.docmd` → Continue →
+   Register.
+2. **Register the extension's ID.** **+** → *App IDs* → Continue → *App* →
+   Continue. Description `doc-md Share Extension`, Bundle ID **Explicit**:
+   `com.paperhurts.docmd.share`. Tick **App Groups** in the capability list →
+   Continue → Register. Open it again → *App Groups* → **Configure** → tick
+   `group.com.paperhurts.docmd` → Continue → Save.
+3. **Add the group to the app's ID.** Open `com.paperhurts.docmd` → tick
+   **App Groups** → **Configure** → tick the group → Continue → Save →
+   confirm. Apple warns that existing profiles become invalid; the next build
+   makes new ones, and an installed app keeps working.
+
+The extension needs no App Store Connect record of its own.
+
+**What the workflow checks.** Before building, "Check App Store Connect
+access" also confirms that the extension's bundle ID is registered and that
+both IDs have the App Groups capability. After building, "Check the app and
+the share extension are both signed" opens the IPA and fails, before
+anything is uploaded, unless both are validly signed, both for the group,
+with the same version and build number. Without the group in its signature
+the extension finds no shared folder and can only say "Not saved".
+
+**How it is signed** (read from the Tauri CLI 2.13.0 source; not yet seen
+in a TestFlight build). With the API key set (CI), the Tauri CLI builds
+without signing, signs the extension and then the app itself with each
+target's entitlements file, and lets `xcodebuild -exportArchive` re-sign for
+distribution. Without it (the Mac), Xcode signs both targets through the
+account that is signed in. The CLI sets the team and the bundle ID only on
+the target whose name contains `_iOS`: that is why the extension's target
+name must not contain it, and why its team is spelled out in `project.yml`.
+
 ### The Xcode project (`src-tauri/gen/apple`)
 Generated on the Mac with `npx tauri ios init --ci`, after
 `tauri.ios.conf.json` exists (init reads the bundle ID), then committed like
-any source. It's committed because some settings (App Group entitlements for
-the share extension, #76) only exist there. `tauri ios` commands only run on
-macOS.
+any source. It's committed because some settings only exist there: the App
+Group entitlement and the share extension's target (#76). `tauri ios`
+commands only run on macOS.
+
+`project.yml` is the XcodeGen spec the project file is made from. The Tauri
+CLI runs XcodeGen only at init; `tauri ios dev` and `build` use the project
+file as it is. **After changing `project.yml`**, in `src-tauri/gen/apple`:
+
+```bash
+mkdir -p Externals assets && xcodegen generate --spec project.yml
+```
+
+```bash
+git checkout -- doc-md_iOS/Info.plist doc-md.xcodeproj/xcshareddata/xcschemes/doc-md_iOS.xcscheme
+```
+
+The first makes the two folders a build would create and regenerates the
+project. The second puts back two files XcodeGen rewrites from the spec
+alone: the app's Info.plist (it would lose what the Tauri CLI merged in) and
+the scheme. Then read `git diff`: for a new target it should be additions
+only, apart from the two `DEVELOPMENT_TEAM` lines of the app target, which
+the CLI writes back at the next build (put them back by hand to keep the
+diff clean). XcodeGen also writes the two `.entitlements` files and the
+extension's Info.plist from the spec.
 
 To pick up a newer CLI's project template, move `gen/apple` aside (it's in
 git) and run init again; with the old project in place, init keeps the old
 template. Diff the result before committing. Each build also merges
 `Info.ios.plist` into `gen/apple/doc-md_iOS/Info.plist`; commit that.
+**A fresh `project.yml` has no share extension.** Put back, from the old
+file: the `doc-md-share` target (the last block), the line
+`- target: doc-md-share` under the app's `dependencies`, and the
+`properties` under the app's `entitlements`; then regenerate as above.
+`npm test` fails until they are back (`shareExtensionProject.test.ts`).
 
 ### Dev loop on the Mac (first run 2026-12-09, iPhone 16 Pro Max "HK-16")
 1. Check doc-md's dev ports are free: `lsof -i :5420 -i :5422` (no output

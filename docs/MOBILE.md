@@ -1,7 +1,7 @@
 # Mobile App Design (Phase 13)
 
 Goal: a doc-md app on Sid's iPhone good enough to **retire Google Keep**. Android follows.
-Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPhone from TestFlight. M2, the Keep-style shell (#73), is done (2026-12-11). M3 sync (#21) is done (2026-12-12): Mac and iPhone stay in step through `paperhurts/dm-notes` (see "Sync engine"). M4, the Google Keep import (#74), is done (2026-12-21): Sid's own export was imported on the Mac and is on her phone, in Keep's order (see "Google Keep import from Takeout").
+Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPhone from TestFlight. M2, the Keep-style shell (#73), is done (2026-12-11). M3 sync (#21) is done (2026-12-12): Mac and iPhone stay in step through `paperhurts/dm-notes` (see "Sync engine"). M4, the Google Keep import (#74), is done (2026-12-21): Sid's own export was imported on the Mac and is on her phone, in Keep's order (see "Google Keep import from Takeout"). M5, photos (#75), is done (2026-12-22). M6, the share extension (#76), is built on `issue-76-share-extension` (2026-12-22) and not yet checked in the simulator or on the phone (see "Share into doc-md").
 
 ## Decisions
 
@@ -385,8 +385,100 @@ Not in M5: several pictures at once (#156), a full-screen view on tap (#157), th
 - A small Swift **Share Extension** target (`com.paperhurts.docmd.share`) is added to `gen/apple/project.yml`. It accepts text, URLs, and images.
 - The extension and the app share an **App Group** (`group.com.paperhurts.docmd`). The extension writes an inbox item (JSON plus any image files) into the group container and exits. It never touches the vault directly.
 - On launch or foreground, the app drains that inbox and turns each share into a new quick note (URL becomes a link, text becomes the body, an image gets embedded), then syncs.
-- The app needs a tiny Swift Tauri plugin to get the App Group container path (`FileManager.containerURL(forSecurityApplicationGroupIdentifier:)`).
 - This is the most native-heavy piece (XcodeGen + extension + second provisioning profile + App Group), so it lands last in the MVP, after the pipeline is proven.
+
+### As built (2026-12-22, branch `issue-76-share-extension`)
+
+**Checked so far:** unit and component tests (TypeScript, Rust, Swift), a real browser in mock mode with generated pictures, and a Tauri build for the iOS simulator that carries the extension inside the app with the App Group in both signatures. **Not checked yet:** the share sheet itself (simulator and phone), what Safari and Photos really hand over, signing for a phone, and the TestFlight build. This section is updated as those are done.
+
+```
+other app ─ share sheet ─► Share Extension (Swift, com.paperhurts.docmd.share)
+                               │ writes  share-inbox/<id>/item.json + picture files
+                               ▼          (a temporary folder, then one rename)
+                      App Group container  group.com.paperhurts.docmd
+                               ▲
+   doc-md starts / comes to the front
+        Rust share_inbox.rs: list · read · picture bytes · done · set aside
+        TS drain ─► pictures made safe ─► note (create-only) ─► item removed ─► sync
+```
+
+| Piece | Where | What it does |
+|---|---|---|
+| The sheet | `src-tauri/ios-share/ShareExtension/ShareViewController.swift` | Apple's standard compose sheet (`SLComposeServiceViewController`): what is shared, a text box, Save and Cancel. Records the text box, what the other app had put there, attached texts, web addresses and pictures. Text that an app attaches instead of putting it into the box is shown in the box, so the box is always what gets saved. One attachment can be offered both as an address and as text (a text file from Files is): both are taken. Pictures are copied as files, never decoded (a share extension gets about 120 MB). If the item cannot be written it says "Not saved" and keeps nothing |
+| The writer | `src-tauri/ios-share/ShareInboxKit/` (Swift package, Foundation only) | The item model, the id, and the write: everything goes into `share-inbox/.tmp-<id>/`, `item.json` last, then one rename to `share-inbox/<id>/`. The app never sees half an item. `swift test` |
+| The files | `src-tauri/src/share_inbox.rs` | Finds the container by asking iOS (`objc2`, as `background.rs` does) and serves it: `share_inbox_list`, `_read`, `_picture`, `_done`, `_set_aside`, `_retry`, `_discard`, and `_write_note`. An item leaves by one rename (to `.gone-<id>`) and is deleted after that, so a removal that is cut short never leaves half an item. Other platforms answer "nothing waiting" |
+| The meaning | `src/lib/services/shareInbox.ts` (pure) | `parseShareItem`, `shareNoteText`, `drainShareInbox`, behind `ShareInboxHost` like the sync engine and the Keep import |
+| In the app | `src/lib/stores/shareInbox.svelte.ts`, `ShareNotice.svelte`, `MobileSettings.svelte` | Runs the drain when a vault is ready at start-up and whenever the app comes to the front (before the sync pass); the notice; Settings → Shared items |
+| Browser / tests | `shareInboxBackend.ts`, `mockShare.ts` | Outside Tauri the inbox is in memory; `window.__docmdMockShare.put(…)` stands in for the share sheet |
+
+**`item.json`, version 1.** The id is the UTC time of the share and eight random hex digits, so a listing by name is oldest first and an id holds only letters, digits and `-`.
+
+```json
+{ "version": 1, "id": "20261222T154501123Z-0a1b2c3d", "created": 1797954301123,
+  "text": "the text box when Save was tapped",
+  "sourceText": "what the other app had put into the box, or null",
+  "texts": ["plain texts the other app attached"],
+  "urls": ["https://example.com/page"], "pictures": ["1.jpg", "2.png"] }
+```
+
+The extension decides nothing; what the note says is worked out in TypeScript, where it is tested. The invented items in `src/lib/services/__fixtures__/share-inbox/` are read by the TypeScript tests of the reader **and** the Swift tests of the writer, so the two sides cannot drift apart.
+
+**What the note says** (`shareNoteText`):
+
+| Shared | Note |
+|---|---|
+| A web page (one address; the other app put the page's title into the box) | `[Page title](https://…)` |
+| The same, with the box changed before Save | the words, then `[Page title](https://…)` |
+| An address with nothing else, or several addresses | `<https://…>`, each on its own line. In angle brackets nothing in the address (`_`, `*`, `~`) is read as markup |
+| Text | the text as it was. A text that arrives in the box and again as an attachment is kept once |
+| Pictures | `![](attachments/shared-<item id>-<n>.<ext>)`, each on its own line, under any words |
+| An attached address that is not `http` or `https` (`mailto:`, `tel:`, `file:` …) | shown as inline code, never a link |
+
+**Shared text goes in as it was.** Markdown in it stays markdown, exactly as if it had been pasted into a note: a checklist copied from a page is a checklist, and a link in it is a link. What doc-md builds around it cannot be bent by what was shared: a title is one line of at most 300 characters (anything longer is text), and in it square brackets become round ones and backslashes, angle brackets and backticks are escaped, so it cannot end its own label or bring a second link or a code span with it. In an address, brackets, backticks and backslashes are percent-encoded. Text that starts like a frontmatter block gets a blank line before it, so it stays text: read as frontmatter it would pin, archive or tag the note, and the phone would hide it. The note is untitled, named like any untitled note from the time of the share (`2026-12-22 1045.md`), in the folder for new notes, and its file time is the time of the share, so the grid and sync order it by when it was shared.
+
+**The run** (`drainShareInbox`), oldest item first:
+
+1. Read and parse. Lenient about fields (missing or mistyped is empty, unknown is ignored), strict about the version and about having a time.
+2. Make every picture safe, in memory, before anything is written: `makePictureSafe` in `photos.ts`, which is the rule for pasted pictures, moved out of `savePastedPicture` so both use one function. By the file's bytes, never its name: a PNG keeps its pixels and loses every chunk not needed to draw it, a GIF is kept as it is, everything else is re-encoded like a photo (2048 px JPEG, metadata cut out, the result checked).
+3. Save the pictures under names made from the item's id.
+4. Write the note create-only, through `sync::files::place` (the Keep import's writer, now shared): `written`, or `same` when exactly this note is already there, or `taken` by another note, in which case ` 2` is tried.
+5. Remove the item.
+
+What that order guarantees:
+
+- **Nothing is lost.** An item leaves the inbox only after its note is on disk. A write that fails (disk full) ends the run and leaves every remaining item where it is; the next start tries again, and Settings shows how many are waiting.
+- **Nothing arrives twice.** The app can be killed at any step. The pictures have the same names on a second attempt and the note has the same text, so the second attempt finds the first one's work (`same`) and only finishes it. `shareInbox.test.ts` stops a run over every kind of share after each single step in turn and starts it again: the result is always the notes and pictures of a run nobody interrupted. Two edges, both by design: if the note of a half-finished item was edited, renamed or moved before the next start (or the folder for new notes was changed), the item's note is written once more beside it; and the same text or link shared twice within one minute is one note, because the second is exactly the first.
+- **A note never points at a picture that is not there:** pictures first, note second.
+- **A picture that cannot be made safe keeps its whole item back.** The item is set aside; a note does not arrive without its picture.
+- **An item that cannot become a note is set aside, not deleted:** unreadable JSON, a newer version, nothing in it, a picture that is missing or unreadable, an item file over 16 MB, a picture over 50 MB (sync's own limit: a PNG or GIF is kept as it comes, and one that sync leaves behind would be a dead link on every other device). It moves to `share-set-aside/` in the container, the home screen says so once, and Settings → Shared items offers *Try again* (back into the inbox, through the run again) and *Delete…* (after a confirmation; it deletes the items the question was about, not ones set aside while it was up). The debug log says why, by id and a fixed phrase.
+- **A picture cannot stop the app for good.** Decoding a very large picture can make the page run out of memory, iOS then reloads it, and the run would meet the same picture again at every start. Each try at an item's pictures is counted in `localStorage` before it begins and uncounted when it ends, however it ends; after two tries that never came back the item is set aside. *Try again* starts the count afresh.
+- **One odd item never stops the run.** The item's name and text are worked out before anything is written; whatever goes wrong there sets the item aside as unreadable, and the run goes on. (Found by the automated review: an "address" of hundreds of thousands of backticks made the note builder throw, and the run would have ended at that item at every start.)
+- **No shared text in the log.** Ids and fixed phrases only; of an unexpected error only its kind, since its message could quote what was shared.
+- **One run at a time.** A call to `shareInboxStore.drain()` while a run is under way makes exactly one more run follow it (the first has already listed the inbox). A run does nothing before the vault's notes are read. Its writes take turns with the app's own saves on the vault's write queue.
+
+**What the page can and cannot do with the new commands** (where, what, what it builds on):
+
+- *Where they reach:* the app's own share inbox and set-aside folder. The container is found in Rust; the page never sees or names a path. An item is named by an id of letters, digits and `-`, which must be a real folder directly inside the inbox. A picture is served only when a plain file of exactly that name is in the item's folder at that moment. Links are never followed, at any level.
+- *What they hand back:* what the person shared, on its way into the notes anyway.
+- *What they change:* an item is removed, set aside, put back, or (set-aside items only, by id) deleted. The page can delete waiting shares by calling "done" for them; it can already delete notes. So "nothing is lost" is a promise about the app's own code, not about a hostile script in the page.
+- *The note:* inside the open vault, create-only, bound to the vault the run started in, and only as a `.md` file that is not hidden.
+- Main window only.
+
+**Limits.** A share reaches the other devices only once doc-md has been opened on the phone: the extension cannot see the vault or the sync token, by design (#164). The share sheet offers doc-md for text, one web address and up to ten pictures; not for videos, files or contacts. If the text box was filled by the other app and is then replaced, what it held is not kept: the box is what is saved. Shares that were never finished (the extension stopped while writing) are cleared out after a day. A GIF is kept as it comes, with any comment or XMP block in it, as when one is pasted (#163).
+
+**Independent review (2026-12-22),** before the simulator and the phone: a second reader was given the code and the claims above, to break them. It found no way to replace a note, to leave the two inbox folders through the new commands, or to get a camera's metadata through. It did find, and each is fixed with a failing test first: an item file over the read limit failed at every start and waited in the inbox for good; a page title with an address in angle brackets or a pair of backticks broke its link apart or put a second link inside it; `mailto:` and `ftp:` addresses were written as plain text, which the preview links (the test of "never a link" had only used schemes the renderer refuses anyway); web addresses with square brackets were refused; the extension took an address or a text from one attachment, never both; removing an item deleted its folder in place, which a kill could leave half done; Delete removed whatever was set aside by the time the answer came; a call during a run joined that run's old view of the inbox; and nothing stopped a picture that crashes the page from being tried at every start.
+
+**Signing.** Two bundle IDs and the App Group need three steps in Apple's developer portal, once (`RELEASING.md` → Share extension). The TestFlight workflow checks them before building and checks both signatures in the IPA before uploading.
+
+### Where this differs from the September design
+
+| Design | Built | Why |
+|---|---|---|
+| A tiny Swift Tauri plugin hands the app the container path | No plugin: Rust asks iOS itself (`objc2`), and the page gets item ids, never a path | A Swift plugin is a second Swift package in the Rust build, the part that broke under Xcode 27 in M1. And "the page names no folder" is the rule learned in the sync and Keep reviews |
+| The extension's code in `gen/apple` | The target is defined in `gen/apple/project.yml`; the source is in `src-tauri/ios-share/` | `gen/apple` is replaced when a newer Tauri template is taken |
+| "Malformed item skipped and reported, not lost" | Set aside in the container, reported once, listed in Settings with Try again and Delete | In the inbox it would be retried and reported at every start; hidden it would pile up unseen |
+| "Items are deleted only after the note is written" | Also: a second attempt cannot make a second note | A kill between "note written" and "item removed" would have left a duplicate |
+| — | Several pictures in one share become one note | Photos lets you pick several |
 
 ## Build & distribution, iOS (#72)
 

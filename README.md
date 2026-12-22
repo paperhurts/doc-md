@@ -17,6 +17,7 @@ Notes are stored as **plain markdown files** on disk. No proprietary formats, no
 - **Sticky notes** — Pop any note out as a small always-on-top desktop sticky (📌 Stick button or command palette). Toggle all stickies from the tray; positions persist across restarts. Each sticky keeps the theme that was active when you popped it out — switch themes between pop-outs to build a color-coded desktop mosaic
 - **System tray** — Closing the window minimizes to the tray (setting-gated); tray menu: Show, Toggle sticky notes, Quit
 - **Sync between devices** — Connect a vault to a private GitHub repository and it stays in step on every device, by itself. Edits to different lines of the same note merge; edits to the same line keep both versions as two notes. See [Sync between devices](#sync-between-devices)
+- **Share into doc-md (iPhone)** — doc-md is in the iOS share sheet: a link from Safari, selected text or pictures from Photos become a new note. See [On the phone](#on-the-phone)
 - **Import from Google Keep** — Bring your Keep notes in from a Google Takeout export: checklists, labels, pins, archive, pictures, and each note's own date. See [Import from Google Keep](#import-from-google-keep)
 - **Wiki links** — `[[note-name]]` linking with `[[` autocomplete, Ctrl+Click navigation, and backlinks panel
 - **Full-text search** — MiniSearch-powered instant search with highlighted snippets (Ctrl+Shift+F)
@@ -83,9 +84,12 @@ npm test
 
 # Rust unit tests
 cd src-tauri && cargo test --lib
+
+# The iOS share extension's inbox writer (Swift, on a Mac)
+swift test --package-path src-tauri/ios-share/ShareInboxKit
 ```
 
-Running `npm run dev` and opening http://localhost:5420 in a plain browser starts the app in **mock mode**. Add `?mobile=1` (http://localhost:5420/?mobile=1) to get the phone UI instead of the desktop one; a phone-sized window (390×844) shows it as it looks on an iPhone. In mock mode an in-memory demo vault backs all file operations, so the full UI (including kanban, live preview, and image paste) works without Tauri. Sync works there too, against an in-memory stand-in for GitHub: Settings → Sync accepts any repository name and any made-up token of ten characters or more, and nothing leaves the page. **Import from Google Keep…** imports an invented sample export (no folder dialog in a browser). This mode powers the screenshot verification in `.verify/` (git-ignored).
+Running `npm run dev` and opening http://localhost:5420 in a plain browser starts the app in **mock mode**. Add `?mobile=1` (http://localhost:5420/?mobile=1) to get the phone UI instead of the desktop one; a phone-sized window (390×844) shows it as it looks on an iPhone. In mock mode an in-memory demo vault backs all file operations, so the full UI (including kanban, live preview, and image paste) works without Tauri. Sync works there too, against an in-memory stand-in for GitHub: Settings → Sync accepts any repository name and any made-up token of ten characters or more, and nothing leaves the page. **Import from Google Keep…** imports an invented sample export (no folder dialog in a browser). A browser has no share sheet either: `window.__docmdMockShare.put(id, json, files)` in the browser's console puts an item into the share inbox the way the iOS share extension does, and the phone UI turns it into a note the next time the page becomes visible. This mode powers the screenshot verification in `.verify/` (git-ignored).
 
 ## Project Structure
 
@@ -105,11 +109,14 @@ doc-md/
 ├── src-tauri/              # Tauri/Rust backend
 │   ├── tauri.ios.conf.json # iOS overrides (bundle ID com.paperhurts.docmd)
 │   ├── Info.ios.plist      # Merged into the iOS Info.plist (Files app access, camera)
+│   ├── gen/apple/          # The Xcode project (project.yml is its XcodeGen spec)
+│   ├── ios-share/          # iOS share extension (Swift): the sheet, and ShareInboxKit with its tests
 │   └── src/
 │       ├── lib.rs          # App entry, plugin registration
 │       ├── watcher.rs      # File system watcher (desktop only)
 │       ├── sync/           # Vault sync host: keychain, GitHub transport, file bytes
 │       ├── keep_import.rs  # Google Keep import: reads the chosen export folder, creates files
+│       ├── share_inbox.rs  # iOS share inbox: what other apps shared, waiting to become notes
 │       └── commands/       # Tauri command handlers (file I/O, vault)
 ├── PLAN.md                 # 10-phase implementation plan
 ├── PROJECT_STATUS.md       # Current project state
@@ -125,6 +132,7 @@ The iPhone app is the same notes in a layout made for a thumb. It keeps your vau
 - **Take a note…** (or the **+** button) starts a note and opens the keyboard. The checkbox button next to it starts a checklist, and the camera button starts a note from a photo. A new note is saved once you type something; an empty one is not kept. New notes go to `inbox/` (Settings → New notes go to).
 - **In a note:** the field at the top is the title, and it is the note's file name. A note you leave untitled is named by date and time. The toolbar above the keyboard adds checklist items, bullets, headings, bold, italic, `[[` note links, `#` labels, photos, undo and redo.
 - **Photos:** the camera button (on the toolbar, for the note you are in; on the home bar, for a new note) lets you take a photo or choose one from your library or Files. One picture per tap. Before it is saved, the picture is made smaller (a JPEG of at most 2048 pixels on its longer side) and **its location, time and camera details are removed**, because your notes go to a GitHub repository. It is saved in the attachment folder (`attachments/photo-<date>-<time>.jpg`) and shown on its own line. A picture you paste into a note on the phone gets the same treatment; a pasted PNG, such as a screenshot, keeps every pixel and loses only its extra data. On a computer, pasted pictures are saved as they come (#153).
+- **Share from other apps:** doc-md is in the iPhone's share sheet for text, web links and pictures (up to ten at once). Choose it, add a line of your own if you like, tap **Save**. The next time you open doc-md, each share is a new note in the folder for new notes, dated when you shared it: a link carries the page's title, text arrives as it was, and pictures get the same treatment as photos (made smaller, location and camera details removed). Sharing works while doc-md is closed, but **a share reaches your other devices only once doc-md has been opened on the phone**: the share sheet cannot sync. If something shared cannot be turned into a note (a picture the phone cannot read, say), it is not thrown away: doc-md says so once and keeps it under Settings → Shared items, where you can try again or delete it.
 - **Pin, archive, labels, delete:** the pin and ⋮ buttons in a note, or press and hold a card on the home grid. These are stored in the note's frontmatter (`pinned: true`, `archived: true`, `tags: [a, b]`), so the desktop app sees them too. The phone hides that block while you edit.
 - **Menu (☰):** Notes, Archive, your labels, your folders, **Sync now** (once the phone is connected), and Settings (theme, text size, autocorrect, where new notes go, sync).
 - The app reopens the note you were in if iOS reloads it in the background.

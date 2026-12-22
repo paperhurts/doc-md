@@ -1,3 +1,63 @@
+# M6, share into doc-md from other iPhone apps (#76): built and reviewed, not yet on a device. Two things are yours
+
+Branch `issue-76-share-extension`, in the worktree `.claude/worktrees/suspicious-shtern-800185` (not your main doc-md folder). Nothing is pushed. Your notes app from the other worktree was not touched.
+
+## What I need from you
+
+**1. The word "simulator".** The next step is the iOS simulator: Safari's and Photos' real share sheets, with generated pictures. It loads the Mac for 10 to 20 minutes, and your notes app is open, so I wait for your word, as with M5. Close the notes app first, or say "simulator" and leave it open; either is fine.
+
+**2. Three steps in Apple's developer portal** (about five minutes, any time before the build for your phone; the simulator does not need them). Xcode makes certificates and profiles by itself, but I found nothing that says it registers an App Group, and Apple's API cannot.
+
+developer.apple.com → Account → **Certificates, Identifiers & Profiles → Identifiers**
+
+1. **Register the group.** **+** → *App Groups* → Continue. Description `doc-md shared inbox`, identifier `group.com.paperhurts.docmd` → Continue → Register.
+2. **Register the extension's ID.** **+** → *App IDs* → Continue → *App* → Continue. Description `doc-md Share Extension`, Bundle ID **Explicit**: `com.paperhurts.docmd.share`. Tick **App Groups** in the capability list → Continue → Register. Then open it again → *App Groups* → **Configure** → tick `group.com.paperhurts.docmd` → Continue → Save.
+3. **Add the group to the app's ID.** Open `com.paperhurts.docmd` → tick **App Groups** → **Configure** → tick the group → Continue → Save → confirm. Apple warns that existing profiles become invalid. That is expected: the app on your phone keeps working, and the next build makes new profiles.
+
+The labels are Apple's as I know them. I cannot see your account, so a button may be named a little differently; tell me if a step does not match what you see. Afterwards I check the result from the Mac: the build for your phone must list the group in the signature of both the app and the extension.
+
+## What you get
+- **doc-md in the share sheet** of other apps, for text, web links and pictures (up to ten at once).
+- Tapping it opens a small sheet: what you are sharing, a box for a line of your own, **Save** and Cancel.
+- The next time you open doc-md, each share is a **new note** in the folder for new notes, dated when you shared it:
+  - a link shows the page's title and leads to the page;
+  - text arrives as it was;
+  - pictures get the photo button's treatment: smaller, and **without location or camera details**.
+- Then the note syncs. **A share reaches the Mac only once you have opened doc-md on the phone**: the share sheet cannot sync by itself (#164 is about changing that).
+- **Nothing you share is thrown away.** If something cannot become a note (a picture the phone cannot read, say), doc-md says so once on the home screen and keeps it under Settings → Shared items, with *Try again* and *Delete…*.
+- If doc-md is stopped in the middle, the next start finishes: every share becomes one note, not none and not two.
+
+## Different from what #76 said, as in the plan you approved
+- No Swift plugin. Rust asks iOS for the shared folder itself, and the page never sees a path.
+- The "Shared items" section in Settings, which only shows while something is waiting there.
+- Several pictures in one share are one note.
+
+## What I checked
+- 1070 automated tests pass (929 before), the build too. Rust: 125 pass (`cargo test --no-default-features`), and the iOS compile check is clean. The extension's own Swift tests: 12 pass.
+- **In a real browser** at phone size, with pictures I generated: a link, a text, a sideways photo with a GPS position (saved upright, without it), a 48-megapixel photo (saved at 2048 × 1536), a screenshot-style PNG (kept as it is), a camera photo named `.png` (re-encoded all the same), and two items that cannot become notes (set aside, with the notice). Screenshots: `.verify/m6-browser-home-with-notice.jpg`, `.verify/m6-browser-settings-shared-items.jpg`.
+- **The app builds for the simulator with the extension inside it**, both signed for the shared folder. The simulator itself was not started.
+- **An independent review** of the code, before any device: a second reader, given my claims to break. It found no way to replace a note, to reach outside the shared folder, or to get a photo's location through. It did find nine other problems, all fixed with a failing test first; the worst were an oversized share that would have sat in the inbox for good, and a page title that could have put a second link into the note. The automated review of that fix found a tenth (one odd item could have stopped every later run), also fixed. The list is in `PROJECT_STATUS.md`.
+
+## What nobody has checked yet
+- **The share sheet itself**, anywhere: that doc-md shows up in Safari and Photos, what the sheet looks like, that Save really puts something where the app finds it.
+- **What Safari and Photos actually hand over** (where the page title sits; HEIC or JPEG). The rules follow Apple's documentation, not an observation.
+- **Signing**, for your phone and for TestFlight. How Tauri's builder signs an extension in CI I have read in its source, not seen.
+
+## Then: your iPhone test (I will write the final steps after the simulator)
+I build and install over the cable, as for M5; it replaces the app in place and keeps your notes. Roughly:
+1. Safari, any page → Share → doc-md → Save → open doc-md: a note with the page's title as a link.
+2. Safari, select a sentence → Share → doc-md → Save: a note with that text.
+3. Photos, one picture → Share → doc-md → Save: a note with the picture.
+4. Swipe doc-md away (closed), share something, open doc-md: it is there.
+5. Each of them arrives on the Mac.
+
+The test notes will be in your real notes; the final steps will say which to delete afterwards.
+
+## After that
+Push on your "test passed". Then, on your word, the iOS (TestFlight) workflow on the branch: it is the only place the store signing of both programs can be shown, and one share from that build is the last check before merging.
+
+---
+
 # M5, photos on the phone (#75): DONE. Passed on your iPhone and merged as pull request #159 on 2026-12-22; one step left, the TestFlight run
 
 Branch `issue-75-photos` in your doc-md folder (the main checkout). **You tested it on your iPhone on 2026-12-22 and reported "all tests passed" (3:30 pm).** I pushed the branch after that; on your word it merged as pull request #159 when CI passed (3:36 pm), and #75 closed. On your phone is a test build of the branch, on your real notes, until the TestFlight run replaces it.

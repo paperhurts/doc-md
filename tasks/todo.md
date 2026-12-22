@@ -8,15 +8,16 @@ Plan approved by Sid 2026-12-22 (about 16:00). Branch cut from `main` at `bc827e
 - [x] 1. TypeScript core: fixtures, parse, note text, drain (`src/lib/services/shareInbox.ts`). 70 tests, written with the code, not before it; each promise then checked by breaking the code (8 breakages, all caught). `makePictureSafe` split out of `savePastedPicture`
 - [x] 2. Rust inbox (`src-tauri/src/share_inbox.rs`), 15 tests; `place` moved to `sync/files.rs`. `cargo test --no-default-features`: 121 passed, 2 ignored; `cargo check --target aarch64-apple-ios`: clean
 - [x] 3. App wiring: store, start and foreground triggers, notice, Settings rows. `npm test`: 1028 in 65 files. Checked in a real browser (Chromium, mock mode, 390×844) with the generated pictures: link, text, EXIF-rotated photo with GPS (upright, 1536×2048, clean), 48 MP (2048×1536), PNG kept, a JPEG named `.png` re-encoded, two items set aside with the notice; Settings: Delete asks, Try again, OK. Screenshots `.verify/m6-browser-*.jpg`
-- [ ] 4. Swift package `ShareInboxKit` with `swift test`; extension target in `project.yml`; `xcodegen generate`
-- [ ] 5. Go / no-go in the iOS 27.2 simulator (on Sid's word while her notes app is open)
+- [x] 4. Swift package `ShareInboxKit` (`swift test`: 12); extension target `doc-md-share` in `project.yml`; `xcodegen generate` (the project diff is additions only); `shareExtensionProject.test.ts`; CI: `swift test` and an extension compile in `ios-check`, signing checks in `ios.yml` (run only against stubbed answers so far)
+- [ ] 5. Go / no-go in the iOS 27.2 simulator (on Sid's word while her notes app is open). **First half done without the simulator (16:29):** `npx tauri ios build --debug --target aarch64-sim --ci` succeeds and the app carries `PlugIns/doc-md-share.appex` with the App Group in both. Still to see: doc-md in Safari's share sheet, and an item landing in the container
 - [ ] 6. Simulator pass with the real share sheet
-- [ ] Independent review before the phone test
+- [x] Independent review before the phone test: no way found to replace a note, leave the inbox or get metadata through; nine other findings fixed with failing tests first (commit `1974144`), one more from the automated review of that commit (`9eadf99`). `npm test` 1070, `cargo test --no-default-features` 125, `swift test` 12. Filed #163, #164
 - [ ] 7. Sid: three steps in Apple's developer portal; then the build on her iPhone and her test (`tasks/user.md`)
 - [ ] 8. On "test passed": push, pull request
 - [ ] 9. On her word: the iOS (TestFlight) workflow on the branch (proves CI builds and signs both targets)
 - [ ] 10. Merge on her word; close #76; follow-ups filed
-- [ ] Docs: README, `docs/MOBILE.md`, `docs/TECHNICAL_CONTEXT.md`, `RELEASING.md`, `PLAN.md` item 40, `PROJECT_STATUS.md`, `CHANGELOG.md`, `tasks/lessons.md` (also the missing "check the Mac is awake" lesson)
+- [x] Docs as of the build: README, `docs/MOBILE.md`, `docs/TECHNICAL_CONTEXT.md`, `RELEASING.md`, `PLAN.md` item 40, `PROJECT_STATUS.md`, `CHANGELOG.md`, `tasks/lessons.md` (three lessons, one of them the missing "check the Mac is awake"), `tasks/user.md`
+- [ ] Docs again after the simulator and the phone: what the sheet looks like, what Safari and Photos hand over, the tables in `docs/MOBILE.md`
 
 ## 2026-12-22: M5, photos from the camera and photo library (#75). IN PROGRESS on `issue-75-photos`
 
