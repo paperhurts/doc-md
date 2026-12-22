@@ -15,6 +15,7 @@ const DESKTOP_ONLY_COMMANDS = [
   "Capture screenshot",
   "Pop out as sticky note",
   "Toggle sticky notes",
+  "Import from Google Keep…",
 ];
 
 let mounted: { app: Record<string, unknown>; target: HTMLElement }[] = [];
