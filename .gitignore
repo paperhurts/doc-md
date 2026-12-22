@@ -68,3 +68,9 @@ tasks/.user-*/
 # User vault content when the repo itself is opened as a doc-md vault
 /attachments/
 /daily/
+/keep/
+
+# A private folder (or file) for things that must never be committed,
+# under either spelling (Finder on a Mac will not make a name that starts with a dot)
+/.sidignore
+/sidignore

@@ -1,6 +1,130 @@
-# #137: ⌘Shift+F / ⌘Shift+G / ⌘Shift+E on the Mac: DONE, your check passed 2026-12-21; pull request #141 is open
+# M4, import from Google Keep (#74): DONE. Your test passed on 2026-12-21; your Keep notes are in doc-md and on your phone
 
-You ran the check below in the "doc-md (shortcut test)" window on 2026-12-21 and said "137 passed". The branch is pushed and pull request #141 ("Closes #137") is open. **Left for you: merge #141 when you are happy with it.** The test window is closed. The steps are kept below for the record.
+Branch `issue-74-keep-import`, pushed after your "test passed"; its pull request closes #74 and is merged when you say so. **The commands in this file start from your doc-md folder** (the main checkout). The steps below are kept for the record.
+
+**From now on:** your notes are in the notes folder you chose on 2026-12-21, which syncs with `paperhurts/dm-notes`. The test app that you used is a separate copy of doc-md with its own settings. In your normal doc-md, open that folder (Switch, in the sidebar). The connection is kept in the Mac's keychain per notes folder, so it should be found; macOS may ask once whether doc-md may use it. If Settings → Sync says it is not connected, connect again with the same repository and a token: connecting never deletes or overwrites.
+
+**What it is:** a command on the computer, **Import from Google Keep…** (command palette, Ctrl/⌘ + K). You choose the unzipped `Takeout/Keep` folder, it shows what it found, and after **Import** it writes one note per Keep note into `keep/`, pictures into `attachments/keep/`, and gives a report. Each note keeps the date it was last edited in Keep, so the phone's grid shows them in the order you know. It never replaces a file, and running it twice imports nothing twice.
+
+**What works without you (all done):** the frontend and Rust tests (counts in `PROJECT_STATUS.md`), the build, the iOS compile check, and the whole flow by hand in the browser with an invented export of 31 notes: the preview, the report, the notes on the desktop and on the phone screen, checkboxes that tick in both, the phone grid in Keep's order. Screenshots: `.verify/m4-*.jpg`.
+
+**What only you can do:** click through the system's folder dialog in the real app (my tools cannot drive a development build's window), and bring your own export.
+
+## What I needed from you first (both settled, 2026-12-13)
+
+1. **Your export.** It is on the Mac, unzipped in `~/keep-takeout/export` (a private folder in your home folder, outside this repository and outside any notes folder, so no git command and no sync can pick it up).
+2. **Notes for me to read: none needed.** Over the whole folder I ran only `node scripts/keep-check.mjs survey <folder>`, which prints counts: how many files of each type, which JSON field names occur, how many notes are pinned, archived, untitled or in the trash, how many attachments are missing. No titles, no text, no labels. It found no field the importer does not know, so I opened none of your notes.
+
+Nothing about your export is written in this repository, an issue or a pull request: not its contents, not its file names, not its counts. The counts are in our chat.
+
+## Part 1: the invented export in the real app (about 2 minutes)
+
+This checks the one thing I could not: the real folder dialog and the real file system.
+
+**Optional now.** Part 2 goes through the same folder dialog and the same file code with your own export, so you can go straight there. Do this part first only if you want to see the invented export.
+
+1. **Start the test app.** Tell me "start the import test app", or run this yourself (I ran exactly this; the window opens after about half a minute, longer the first time):
+
+```bash
+cd .claude/worktrees/exciting-rosalind-015603 && npx tauri dev --config '{"identifier":"com.docmd.app.keeptest","build":{"devUrl":"http://localhost:5427","beforeDevCommand":"npx vite --port 5427 --strictPort"},"app":{"windows":[{"title":"doc-md (import test)","width":1200,"height":800,"resizable":true,"fullscreen":false,"disableInputAccessoryView":true}]}}' -- --no-default-features
+```
+
+   A window titled **doc-md (import test)** opens on an almost empty scratch vault (`keep-test-vault`, one Welcome note). It is a separate copy of the app with its own settings; it does not sync.
+
+2. **Put the invented export's path on the clipboard** (I ran this without the last step, `| pbcopy`, so as not to replace what was on your clipboard; the path it prints is the right folder):
+
+```bash
+cd .claude/worktrees/exciting-rosalind-015603 && printf %s "$PWD/src/lib/services/__fixtures__/keep-takeout/Keep" | pbcopy
+```
+
+3. In the test app press **⌘K**, type `keep`, press **Return** ("Import from Google Keep…").
+4. The Mac's folder dialog opens. Press **⌘⇧G**, paste (**⌘V**), press **Return**, then **Open**. (If macOS asks whether doc-md may access a folder: Allow.)
+5. **Expected, before anything is written:** "In **keep-takeout/Keep**: 27 notes to import into keep/. 4 attachments to copy into attachments/keep/. 1 more is named by a note but not in the export. 1 note in Keep's trash will be skipped. 1 empty note (no title, no text) will be skipped. 2 files are not readable as a note and will be listed."
+6. Press **Import 27 notes**. **Expected report:** Notes imported 27 · Pictures 3 · Other attachments 1 · Skipped (in Keep's trash) 1 · Skipped (empty) 1 · Not imported 2 (`Broken.json`, `Not a note.json`) · Imported with something missing: `Lost picture.json`.
+7. Press **Done**. A `keep` folder is in the file tree. Open `keep/Groceries.md`, switch to **Preview** (top right of the editor) and tick a box. Then switch to **Split**: the right-hand pane shows four checkboxes with their text and nothing else (no `[ ]` beside a box, no heading made of "tags: …"). Open `keep/Dinner plans.md` in Split as well: three lines on the right, as on the left, not one run-on line. That is the check for #126, #127 and #124.
+8. Run the import once more (steps 3 to 6). **Expected:** Notes imported **0**, Already in the vault **27**, Pictures 0.
+9. **Tell me "sample done"** (and anything that looked off). I then check from here that the files carry Keep's dates and that every note matches the export.
+
+## Part 2: your export in the real app, into a scratch vault. PASSED 2026-12-21
+
+**Passed.** You ran the import in the test app through the real folder dialog. The preview and the report said what the rehearsal had said. What the app wrote is identical to the rehearsal, file by file, with Keep's date on every note; the check script found every note; a second run imported nothing and found every note already there; ticking a checklist, the Split view (the fixes in the section below) and your spot-checks against Keep held. The steps are kept below for the record.
+
+Nothing reaches your real vault or your phone in this part. The scratch vault is `~/keep-takeout/scratch-vault`, beside the export and outside this repository.
+
+**Already done from here (2026-12-13), without opening a note:** a rehearsal that ran the app's own import code over your export into `~/keep-takeout/dry-run-vault`. Every note was imported, nothing was left out or reported; the check script found each one with the same dates, text, checklist, labels and pictures; every imported note reads back through the app's own note and phone-card code; and a second run wrote nothing. What a rehearsal cannot do is the system's folder dialog and the Rust file code. That is this part.
+
+1. Tell me **"start the import test app"**. I point it at the empty scratch vault and start it (the window is titled **doc-md (import test)**; it does not sync).
+2. **⌘K** → `keep` → **Return**. In the folder dialog press **⌘⇧G**, type `~/keep-takeout/export/Takeout`, press **Return**, then **Open**. (If macOS asks whether doc-md may access the folder: Allow.)
+3. **Expected preview:** the note and attachment counts I gave you in chat, nothing in Keep's trash, nothing unreadable, and a line for the empty notes that will be skipped (your decision of 2026-12-13: a note with no title, no text and nothing attached would only be a blank card). Press **Import**.
+4. **Expected report:** the same counts, with a row "Skipped (empty)"; "Not imported" is 0 and nothing is listed as missing.
+5. Tell me **"import done"**. I then compare the scratch vault with the rehearsal file by file (they must be identical, dates included) and run the check script (`verify`).
+6. Open one of your checklists, switch to **Preview** (top right of the editor) and tick a box: it stays ticked, and the note's file says `[x]`. Then switch to **Split**: the right-hand pane shows the boxes with their text, no `[ ]` beside a box, no heading made of "tags: …", and a note typed line by line shows line by line (the Split-view fixes in the section below).
+7. **Spot-check ten notes of your choice** against Keep: a long one, a checklist, one with labels, one with a picture, a pinned one, an archived one, an untitled one, one with an odd title, your oldest and your newest.
+
+## Part 3: for real, and onto the phone. PASSED 2026-12-21
+
+**Passed.** The import into your notes folder was identical to the rehearsal. You took out what you did not want on GitHub, then connected sync yourself. The first sync carried the notes and pictures up in one commit, with Keep's date on every note; a change made on another device reached the Mac two minutes later; your phone's notes came down. On the phone the notes, their dates, pins, archive and labels were as expected, and you said "test passed".
+
+**This part puts the imported notes on GitHub, in your private notes repository `paperhurts/dm-notes`.** That is how they reach the phone; I checked on 2026-12-13 that the repository is private. Sync stores every note there as plain text, so the order below leaves a moment, before sync is connected, to take out anything that should not be there.
+
+1. **Your notes folder.** A new, empty folder on the Mac that no other service syncs (not inside iCloud Drive's Desktop or Documents, OneDrive or Dropbox: a vault there is uploaded to that service too, and two sync systems on one folder can make duplicate notes; #138). Tell me the folder and I start this branch's app on it. Sync is not connected at this point.
+2. **Run the import there**, same steps as Part 2. The report should match Part 2's.
+3. **Take out what should not be on GitHub**: edit or delete those notes now. A note you edit gets today's date and moves to the top of the phone's grid. From here on, do not run the import again in this folder: a note you edited or deleted would come back from the export as a second copy.
+4. **Connect sync:** Settings → Sync, `paperhurts/dm-notes`, a token (README → "Sync between devices"; a new fine-grained token takes a minute). Before anything moves, the preview says how many files go up and how many come down; your phone's notes come down. I cannot rehearse this step for you: it needs your token, which I must never see.
+5. Leave the app open and let it sync. The notes go up in one sync; pictures go up one by one.
+6. **On the phone**, after its next sync: the Keep notes are in the grid, newest edit first, mixed in by date with your other notes; pinned ones under Pinned; archived ones under ☰ → Archive; labels as chips. Open an old note: the line at the bottom reads "Edited" with its Keep date, not today's. Tick a checklist item.
+7. **Tell me "test passed"** (or what was off). Only then do I push the branch and open the pull request.
+
+## When it is all done: the copies of your export
+
+Each of these holds your Keep notes, including the ones you took out before syncing. I delete none of them without your word; tell me which should go.
+
+- The `.zip` you downloaded on the Mac (Downloads) and the one in `sidignore/` in the main checkout (git ignores that folder on this Mac through a local rule).
+- `~/keep-takeout/`: the unzipped export (`export`), the two rehearsals (`dry-run-vault`, `dry-run-vault-2`), the scratch vault (`scratch-vault`) and the lists of notes to review.
+- The Mac's Trash, if you put pictures there during the clean-up.
+- Google Keep itself, once you trust what is in doc-md.
+- The copy on your Windows PC.
+
+## To undo an import
+
+Imported notes are in `keep/` and their attachments in `attachments/keep/`, and nowhere else. Deleting those two folders undoes it; on a synced vault the deletion travels to the other devices. I will not delete anything without your word.
+
+## Worth knowing
+
+- **Untitled Keep notes** are named by the date and time they were created (`2021-03-04 1722`). The phone shows such a note without a title, as Keep did; in the desktop's file list you see the date.
+- **Labels are case-sensitive in doc-md.** A Keep label "Shopping" and an existing doc-md label "shopping" show as two chips.
+- **Not carried over:** colours, who a note was shared with, reminders, and bold / italics / headings inside a note (the text comes over plain; #125).
+- **Split view:** the three things that looked wrong there with every note (a `[ ]` beside each checkbox, frontmatter as a big heading, lines run together) are fixed on this branch; see the next section.
+
+# Split view: `[ ]` beside checkboxes, frontmatter as a heading, lines run together (#126, #127, #124): DONE, you looked at it on your own notes on 2026-12-21
+
+You asked for the bugs found on the way to be fixed while Takeout prepares the export. Branch `issue-126-preview-fixes`, stacked on the import branch in the same worktree. Pushed after your "test passed"; its pull request closes #126, #127 and #124 and is merged after the import's, when you say so.
+
+**What was wrong** (on `main`, with every note, only in the right-hand pane of Split view): a task line showed as "☐ [ ] Milk", and a note with frontmatter (pinned, labelled or imported) opened with a rule and a line like "pinned: true tags: [shopping]" in heading size.
+
+**Now:** a task line is a checkbox and its text; the frontmatter block is left out of that pane. The source pane and Preview mode are as before. Before and after: `.verify/preview-126-127-before.jpg` and `-after.jpg`.
+
+**And, on your yes (#124):** a line break in a note is a line break in that pane. Before, lines with no blank line between them were joined into one paragraph. One thing to know: lines you wrapped by hand inside a paragraph stay separate lines there now.
+
+**To look at it**, either:
+- do Part 1 of the import test above: step 7 covers it; or
+- without the app, in a browser (I ran exactly this; stop it with Ctrl+C):
+
+```bash
+cd .claude/worktrees/exciting-rosalind-015603 && npx vite --port 5426 --strictPort
+```
+
+  Open http://localhost:5426, click **inbox** → **Groceries.md**, press **Split**. Expected on the right: eight checkboxes (the first two ticked) with their text; no `[x]`, no heading. Then **Welcome.md**: heading, bold, three tasks, a quote and a link, as always. Then the note named `2026-12-08 0915.md`: two lines on the right, not one.
+
+**Done on your yes (2026-12-12):** the unused checkout `.claude/worktrees/issue-126-split-preview` and its empty branch are removed.
+
+**Merging:** this sits on top of the import branch, so it goes in after the import, or I move its one code commit onto `main` if you want it merged first.
+
+---
+
+# #137: ⌘Shift+F / ⌘Shift+G / ⌘Shift+E on the Mac: DONE, your check passed 2026-12-21; pull request #141 merges by itself
+
+You ran the check below in the "doc-md (shortcut test)" window on 2026-12-21 and said "137 passed". The branch is pushed as pull request #141 ("Closes #137"). **Nothing is left for you:** auto-merge is on for #141 (switched on from the import session, on what you said there), so it merges once its checks pass. The test window is closed. The steps are kept below for the record.
 
 Branch `issue-137-mac-cmd-shift-shortcuts`, in the worktree `.claude/worktrees/epic-newton-7f5050`.
 
@@ -61,76 +185,14 @@ cargo install tauri-cli --version 2.13.0 --locked
 
 ---
 
-# M3 sync (#21): merged as PR #119 and on your phone; Windows is the one check left
+# M3 sync (#21): done, merged as PR #119; on your phone since 2026-12-12
 
-Branch `issue-21-github-sync`, in the worktree `.claude/worktrees/issue-21-github-sync`. Your normal doc-md and your vault are untouched. **The commands in this file start from your doc-md folder** (the main checkout); I ran each of them with the full path to that folder in front.
+Your tests passed on the Mac and on the iPhone, and again on TestFlight build 0.3.0 (7). The steps you ran, and the results, are in this file's history at commit `41b3633`.
 
-What works without you (all done): the frontend and Rust tests (counts in `PROJECT_STATUS.md`), the build, the iOS compile check, the phone and desktop screens by hand in the browser (screenshots in `.verify/m3-*`), GitHub refusing a made-up token through the real transport, and the macOS keychain keeping and forgetting a throwaway value.
-
-What only you can do: paste a real token. I never see it; it goes from the app's own field to the keychain.
-
-## Part 1: the Mac: DONE, passed 2026-12-12
-
-You connected at 13:00; I ran the round trip from the shell until 13:11. Everything passed: first connect to the empty repository, exact bytes for every file (CRLF, byte-order mark, emoji name, PNG), a local edit becoming a commit in about 15 seconds, an edit in the repository arriving in 24 seconds with its own time, two sides editing different lines (merged) and the same line (both kept), deletes and binary files both ways. The table is in `PROJECT_STATUS.md`. The steps you followed are kept below for the record.
-
-**The test runs in a window titled "doc-md (sync test)".** It is a separate copy of the desktop app, started from the sync branch, with its own scratch vault of 7 small files (`.verify/sync-test-vault`). It is not your real app and does not see your notes.
-
-I had it open on the evening of 2026-12-11; it was quit (together with your own desktop dev app) around 00:20, and I did not open it again uninvited. **To start it, tell me "start the test app"**, or run the command at the end of this part yourself. It takes about a minute to appear.
-
-1. **Create the token.** github.com → your picture → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token.
-   - Name: anything, for example `doc-md Mac test`. Expiration: your choice.
-   - Repository access: **Only select repositories** → `paperhurts/dm-notes`. (I created that repository: private, empty.)
-   - Permissions → Repository permissions → **Contents: Read and write**. Nothing else. ("Metadata: Read-only" is added by GitHub itself.)
-   - Generate, and copy the token (`github_pat_…`). **Do not paste it into this chat.**
-2. **In the "doc-md (sync test)" window:** press ⌘ + `,` (Settings) and scroll to **Sync**. Repository: `paperhurts/dm-notes`. Access token: paste. Press **Connect**.
-   - First a small system dialog: "**Connect to GitHub** — Connect this vault to paperhurts/dm-notes? …" Press **Connect**. (It is the operating system's dialog on purpose: where your notes go is decided by you, never by anything running inside the app.)
-   - Then, in the app: "**Connect to paperhurts/dm-notes** … paperhurts/dm-notes is empty. This computer has 6 notes and 1 other file … 7 files will be uploaded. **Nothing is deleted.**" with the buttons Cancel and **Upload and sync**.
-   - If macOS asks whether doc-md may use the keychain: **Always Allow**.
-   - If it shows a red message instead, tell me the message; it is written to say what is wrong (token refused, repository not found, token cannot write, repository is public).
-3. Press **Upload and sync**. Expected: the section now reads "**Synced just now**" with `paperhurts/dm-notes` under it, and the top bar shows "Synced just now" next to the vault name.
-4. **Tell me "connected".** I then run the round trip from here and report: the files and bytes in the repository, a local edit becoming a commit, an edit made in the repository arriving in the scratch vault with its time, two devices editing different lines (merged) and the same line (both kept), a delete, and awkward files (CRLF, a byte-order mark, an emoji name, a PNG).
-
-**To start the test app yourself** (from a terminal; I ran exactly this):
-
-```bash
-cd .claude/worktrees/issue-21-github-sync && npx tauri dev --config '{"identifier":"com.docmd.app.synctest","build":{"devUrl":"http://localhost:5425","beforeDevCommand":"npx vite --port 5425 --strictPort"},"app":{"windows":[{"title":"doc-md (sync test)","width":1200,"height":800,"resizable":true,"fullscreen":false,"disableInputAccessoryView":true}]}}' -- --no-default-features
-```
-
-## Part 2: the iPhone: DONE, passed 2026-12-12
-
-You connected the phone at 13:34 and ran the checks at 16:47–16:54 and 17:38. I confirmed each from the repository, the Mac's files and the phone's own sync state.
-
-| Check | Result |
-|---|---|
-| Connect on the phone | Your 5 notes uploaded with their edit times |
-| Phone → Mac | Notes arrive byte-identical, in the order of their edit times |
-| Mac → phone | Your Mac edit was on the phone after its next sync |
-| The same line edited on both (airplane mode) | The phone kept its text; "… (conflict from HK-21 2026-12-12 1653)" holds the Mac's; you saw the notice |
-| **Write a note and put the phone away at once** | First try (16:38): **failed**, the note waited until you reopened the app. Fixed. Second try (17:38:59): in the repository 3 seconds later, on the Mac 56 seconds after that, without you touching either |
-
-**If the phone app shows a blank screen or will not open:** it is a development build and loads its screens from this Mac. It works only while the Mac is on, on the same Wi-Fi, and the dev server is running. To start the server again (I ran this with the Mac's address written out, `192.168.0.204`, which is what the bracketed part prints on your home Wi-Fi):
-
-```bash
-cd .claude/worktrees/issue-21-github-sync && TAURI_DEV_HOST=$(ipconfig getifaddr en0) npx vite
-```
-
-That only works on the Wi-Fi the build was made on (the Mac's address is built into it). On another network, or after a change to the Rust side, build again with the phone plugged in and **unlocked until the app opens**, after stopping any earlier `tauri ios dev` (it holds port 5420):
-
-```bash
-cd .claude/worktrees/issue-21-github-sync && npx tauri ios dev HK-16
-```
-
-The TestFlight build after the merge has none of these ties.
-
-## After both parts
-
-- Pushed on your go-ahead (2026-12-12, 17:43) as **PR #119**, which closes #21 and #115, and merged on your word at 19:43 once CI had passed.
-- **To get sync on the phone without the Mac:** GitHub → Actions → **iOS (TestFlight)** → Run workflow on `main`. About 20 minutes plus Apple's processing. Your notes are in the repository either way: if the phone ever comes up without them or without its connection, connect again in ☰ → Settings → GitHub sync and they come back.
-- **Two things the test used on the Mac, neither needed after the merge.** The "doc-md (sync test)" app is a separate copy of the desktop app (start command at the end of Part 1); your real doc-md is not involved. The dev server is what the phone's development build loads its screens from (command under Part 2); the phone app opens only while it runs. Each stops when its terminal is closed, and nothing is lost when it does: the notes are on the devices and in the repository. The phone keeps the development build until you install from TestFlight.
-- **The TestFlight build passed the put-away check** (2026-12-12): build 0.3.0 (7) went on over the development build with your notes and connection intact, and a note you wrote and put away at 20:11:00 was in the repository at 20:11:06. The phone no longer needs the Mac.
-- **Windows** passed on 2026-12-15 with a scratch vault and a throwaway repository (#88, top of this file). Your real vault there is still to connect.
-- The test left commits in `paperhurts/dm-notes`. It is private, and the history does no harm, but if you would rather start clean, delete the repository on github.com and create it again before you connect your real vaults.
-- To remove what this test put on the Mac: the scratch vault is `.verify/sync-test-vault` in the worktree; the test app's settings are `~/Library/Application Support/com.docmd.app.synctest`; and Disconnect in the test app removes the token from the keychain.
+- **The Mac test set-up is gone**, removed on your word (2026-12-12): the "doc-md (sync test)" app's settings, its keychain entry, its scratch vault and its worktree. Since 2026-12-21 your notes folder on the Mac is connected to `paperhurts/dm-notes` (top of this file); the phone has been since 2026-12-12. The token you made for that test still exists on GitHub; revoke it there if the phone uses a different one.
+- **To connect a computer:** README → "Sync between devices". Connecting never deletes anything.
+- **Windows** passed on 2026-12-15 with a scratch vault and a throwaway repository (#88, the section above). Your real vault there is still to connect.
+- The test left a few commits in `paperhurts/dm-notes`. It is private and the history does no harm.
 
 ---
 
@@ -155,7 +217,7 @@ After the PR merges: GitHub → Actions → **iOS (TestFlight)** → Run workflo
 
 ## Still open, when you have a moment
 - **Autocorrect in notes is on**, as you asked, since Return in checklists behaved on your phone. If it ever adds blank lines with an external keyboard, the switch is in ☰ → Settings (that case is #98).
-- **#88, Windows re-test:** done 2026-12-15, everything passed (top of this file).
+- **#88, Windows re-test:** done 2026-12-15, everything passed (the Windows pass section above).
 - **TestFlight builds expire after 90 days.** The current one, `0.3.0.7`, was uploaded on Dec 12, 2026, so it runs out around Mar 12, 2027 (TestFlight shows the exact date); a new build resets the clock.
 
 ## What's next (your pick)

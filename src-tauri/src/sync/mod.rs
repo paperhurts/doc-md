@@ -39,7 +39,7 @@ use tauri::Manager;
 
 const NOT_CONNECTED: &str = "This vault is not connected to a repository.";
 
-const VAULT_CHANGED: &str = "Another vault was opened while this one was syncing. Nothing more was done to it.";
+const VAULT_CHANGED: &str = "Another vault was opened in the meantime. Nothing more was done to this one.";
 
 /// Which repository and branch a vault syncs with.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -228,9 +228,9 @@ fn remove_if_present(path: &Path) -> Result<(), String> {
 }
 
 /// The open vault: its canonical root and the id its sync files are kept under.
-struct Vault {
-    root: PathBuf,
-    id: String,
+pub(crate) struct Vault {
+    pub(crate) root: PathBuf,
+    pub(crate) id: String,
 }
 
 /// A stable name for a vault's sync files and keychain entry.
@@ -254,7 +254,8 @@ async fn current_vault(state: &VaultState) -> Result<Vault, String> {
 }
 
 /// The open vault, if it is still the one the caller's sync pass started on.
-async fn bound_vault(state: &VaultState, expected: &str) -> Result<Vault, String> {
+/// (The Keep import binds its writes to a vault the same way.)
+pub(crate) async fn bound_vault(state: &VaultState, expected: &str) -> Result<Vault, String> {
     let vault = current_vault(state).await?;
     if vault.id != expected {
         return Err(VAULT_CHANGED.to_string());
@@ -271,14 +272,14 @@ fn main_window_only(window: &tauri::Window) -> Result<(), String> {
 }
 
 /// Run file and network work off the async runtime's threads.
-async fn blocking<T, F>(work: F) -> Result<T, String>
+pub(crate) async fn blocking<T, F>(work: F) -> Result<T, String>
 where
     T: Send + 'static,
     F: FnOnce() -> Result<T, String> + Send + 'static,
 {
     tauri::async_runtime::spawn_blocking(work)
         .await
-        .map_err(|e| format!("Sync task failed: {}", e))?
+        .map_err(|e| format!("Background task failed: {}", e))?
 }
 
 // ------------------------------------------------------- connect / disconnect
