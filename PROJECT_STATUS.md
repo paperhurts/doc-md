@@ -685,7 +685,7 @@ Branch `issue-75-photos`, cut from `main` at `d83a042`. Plan approved by Sid on 
 - #46 — Accessibility audit of the app (screen reader support)
 - #57 — Per-theme default font scale (user wants to hand-tune values)
 - #58 — Make per-sticky themes restart-proof
-- #71 — Epic: Mobile app (iOS first) to replace Google Keep. Sub-issues: #72 M1 foundation (done 2026-12-10), #73 M2 shell (done 2026-12-11), #21 M3 sync (done 2026-12-12), #74 M4 Keep import (done 2026-12-21), #75 M5 photos, #76 M6 share extension, #77 widget, #78 reminders, #79 Android
+- #71 — Epic: Mobile app (iOS first) to replace Google Keep. Sub-issues: #72 M1 foundation (done 2026-12-10), #73 M2 shell (done 2026-12-11), #21 M3 sync (done 2026-12-12), #74 M4 Keep import (done 2026-12-21), #75 M5 photos (done 2026-12-22), #76 M6 share extension (next), #77 widget, #78 reminders, #79 Android
 - #102 — Shortcut hints: ⌘ on macOS everywhere, and two hints that are wrong (its Caps Lock point is fixed, PR #141)
 - #149 — After deleting the open note from the file tree, the keyboard is on nothing until a click (seen in the second native test; needs a decision)
 - #103 — Zoom badge flashes "100%" on any settings change
