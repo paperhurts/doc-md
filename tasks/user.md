@@ -1,6 +1,8 @@
-# #137: ⌘Shift+F / ⌘Shift+G / ⌘Shift+E on the Mac: fixed on a branch, your check is the last step
+# #137: ⌘Shift+F / ⌘Shift+G / ⌘Shift+E on the Mac: DONE, your check passed 2026-12-21; pull request #141 is open
 
-Branch `issue-137-mac-cmd-shift-shortcuts` (not pushed), in the worktree `.claude/worktrees/epic-newton-7f5050`.
+You ran the check below in the "doc-md (shortcut test)" window on 2026-12-21 and said "137 passed". The branch is pushed and pull request #141 ("Closes #137") is open. **Left for you: merge #141 when you are happy with it.** The test window is closed. The steps are kept below for the record.
+
+Branch `issue-137-mac-cmd-shift-shortcuts`, in the worktree `.claude/worktrees/epic-newton-7f5050`.
 
 **The start command was wrong the first time, and is fixed.** It began with `cd .claude/worktrees/…`, which only works from the main doc-md folder. The terminal next to the conversation starts inside the worktree, so for you it stopped at `cd: no such file or directory` and started nothing. The command below works from either place: it only changes folder when it is not already on this branch. I ran it from the worktree's terminal on 2026-12-21, which is where you ran it.
 
@@ -33,7 +35,7 @@ You should see two notes in the sidebar: "Second note" and "Shortcut test". I co
 
 To close the test window: ⌘Q in it, or Ctrl+C in the terminal that started it.
 
-## What this left on the Mac (say the word and I remove any of it)
+## What this left on the Mac (say the word and I remove any of it; none of it is needed any more)
 
 - `.claude/worktrees/epic-newton-7f5050/.verify/shortcut-test-vault/`: the scratch vault, two notes (git-ignored).
 - `~/Library/Application Support/com.docmd.app.keystest/vault-config.json`: one small file that tells the test window which vault to open.

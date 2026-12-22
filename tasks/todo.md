@@ -1,9 +1,9 @@
 # Session scratchpad
 
-## 2026-12-21: #137 ⌘Shift+F / G / E on macOS, and Caps Lock. Built; waiting for Sid's check
+## 2026-12-21: #137 ⌘Shift+F / G / E on macOS, and Caps Lock. DONE, pull request #141 open
 
 Plan approved by Sid 2026-12-21 (`~/.claude/plans/greedy-crunching-peacock-of-457b1b9e-d707-4af9-998c-b0706f5740d4.md`).
-Branch `issue-137-mac-cmd-shift-shortcuts` in the worktree `.claude/worktrees/epic-newton-7f5050`. Not pushed.
+Branch `issue-137-mac-cmd-shift-shortcuts` in the worktree `.claude/worktrees/epic-newton-7f5050`.
 
 - [x] Cause confirmed: WebKit's `keyForKeyEvent` (key from `characters`, from `charactersIgnoringModifiers` only under Control) + this Mac's layout asked with `UCKeyTranslate` (⌘Shift+F → "f"). Six letter comparisons in all: `App.svelte` F, G, K, D; `EditorPane.svelte` E; `Editor.svelte` S
 - [x] Tests first: `src/App.shortcuts.test.ts` (whole desktop app in mock mode; 9 of 15 failed), `Editor.svelte.test.ts` (+3; 2 failed), `Editor.mac-keys.test.ts` (+2 guards), `shortcuts.test.ts` (10)
@@ -15,8 +15,9 @@ Branch `issue-137-mac-cmd-shift-shortcuts` in the worktree `.claude/worktrees/ep
 - [x] Test window: scratch vault, own identifier, port 5428; the handoff command run once (50 s to the window), then closed
 - [x] Sid tried the start command: it failed at `cd` (her terminal was already in the worktree). Command fixed to work from the worktree and from the main checkout; run from the worktree's terminal
 - [x] Sid (2026-12-21): "yes add one entry". #101's second case: tests first (2 failed), `Shift-Mod-g` added to `appShortcutGuard`; 651 vitest, build clean; browser pane: ⌘Shift+G and Ctrl+Shift+G open the graph alone, ⌘F and ⌘G still open the find bar
-- [ ] Sid: the check in `tasks/user.md`
-- [ ] After her go-ahead: push, pull request ("Closes #137"; #101 stays open for its Ctrl/Cmd+D case)
+- [x] Sid: the check in `tasks/user.md`, in the test window started from the worktree's terminal: "137 passed" (2026-12-21)
+- [x] Pushed; pull request #141 ("Closes #137"; #101 stays open for its Ctrl/Cmd+D case). Test window closed
+- [ ] Sid: merge #141
 
 ## 2026-12-12: outside PR #109 for #100 (Ctrl/Cmd+I italic). DONE, merged as PR #109
 
