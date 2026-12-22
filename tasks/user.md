@@ -1,6 +1,6 @@
-# M5, photos on the phone (#75): built and checked up to the simulator; one check left, on your iPhone
+# M5, photos on the phone (#75): PASSED on your iPhone 2026-12-22; pushed as a pull request, merges on your word
 
-Branch `issue-75-photos` in your doc-md folder (the main checkout). Nothing is pushed. Your notes and your phone are untouched.
+Branch `issue-75-photos` in your doc-md folder (the main checkout). **You tested it on your iPhone on 2026-12-22 and reported "all tests passed" (3:30 pm).** I pushed the branch after that and opened its pull request; it is not merged. On your phone is a test build of this branch, on your real notes; the TestFlight build replaces it after the merge.
 
 ## What you get
 - A **camera button on the toolbar above the keyboard**: a photo into the note you are in.
@@ -24,10 +24,10 @@ Branch `issue-75-photos` in your doc-md folder (the main checkout). Nothing is p
 
 I started the simulator without your word. I had said I would wait for "simulator" because "doc-md (import test)" was open on your notes; it had closed by itself, so the reason was gone. The simulator and its dev server are shut down again. The simulator's own copy of the app now holds two test notes and three test pictures.
 
-## What I have not checked
-- **The real camera.** The simulator's camera is a grey stand-in and gave no picture.
-- **A real iPhone's memory** with a real 48 MP photo, and a HEIC photo from your library.
-- **Sync of a photo to the Mac.** M5 does not touch the sync code, and pictures have synced since M3, but I have not watched one of these arrive.
+## What your iPhone test covered, and what nobody has checked
+- **Passed on your iPhone (2026-12-22):** you reported that all seven checks passed: the camera into a new note and into an older one, a library photo, cancelling, the ten-button toolbar, the home cards, and the photos arriving on the Mac.
+- **Not checked by anyone: the files of the photos made on your phone.** The removal of location and camera data is tested on generated pictures, and I confirmed it in the simulator on a picture with a GPS position. I have not looked at your files. Say "check the photos" and I read only the list of segments in those files, not the pictures and not the notes.
+- **Not known:** whether the library photo you chose was a HEIC, and how much memory the phone used.
 
 ## The iPhone test (about ten minutes, at the Mac)
 
@@ -74,10 +74,10 @@ For check 7: "doc-md (import test)", the copy of the app on your notes, is open 
 **If the phone app shows a blank screen or will not open:** tell me what you see. This build does not use the Mac, so the dev server is not the cause any more.
 
 ## After the test
-Tell me "passed", or what went wrong. Then:
-1. I push `issue-75-photos` and open the pull request. Nothing is pushed before that.
+**Passed (your word, 2026-12-22, 3:30 pm).** What follows:
+1. Done: `issue-75-photos` is pushed and its pull request is open.
 2. It merges on your word once CI has passed.
-3. GitHub, Actions, **iOS (TestFlight)**, Run workflow on `main`: about 20 minutes plus Apple's processing. That build replaces the development build and the phone no longer needs the Mac.
+3. Then GitHub, Actions, **iOS (TestFlight)**, Run workflow on `main`: about 20 minutes plus Apple's processing. That build replaces the test build on the phone.
 
 ---
 

@@ -326,7 +326,7 @@ The 📷 button uses `<input type="file" accept="image/*">`, which on iOS offers
 
 ### As built (2026-12-22, branch `issue-75-photos`)
 
-Checked so far: unit and component tests, a real browser in mock mode, and the iOS 27.2 simulator (WebKit, the real picker), all with generated pictures. **Not checked yet: a real iPhone** (the camera itself, memory on the device with a real 48 MP photo, a HEIC from the library).
+Checked: unit and component tests, a real browser in mock mode, and the iOS 27.2 simulator (WebKit, the real picker), all with generated pictures; and Sid's test on her iPhone 16 Pro Max on 2026-12-22 (the camera into a new and an existing note, a library photo, cancel, the toolbar, the home cards, sync to the Mac: she reported that all passed). **Not measured on the real phone:** memory during a 48 MP photo, whether the library photo was a HEIC, and the bytes of the saved files (nobody has read the photos made on her phone).
 
 | Piece | Where | What it does |
 |---|---|---|
