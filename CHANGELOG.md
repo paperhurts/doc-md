@@ -22,6 +22,12 @@
 - **Open notes come back after a restart** (#84) — the desktop app reopens the tabs you had open, with the same one active; the phone reopens the note you were in when iOS reloads the app.
 
 ### Fixes
+- **Closing the command palette, search, Settings, the graph or a dialog puts the cursor back in the note** (#129, #131). After Esc the note used to have no cursor, and typing went nowhere until you clicked into it again. The same holds after a command from the palette, and after opening a note from the palette, search or the graph: the cursor is in that note.
+- **Settings and the graph take the keyboard while they are open** (#131). Opened with Ctrl+, from a note, Settings used to leave the cursor in the note behind it: typing changed that note, and Esc did not close Settings.
+- **Confirm and alert dialogs answer to Enter (OK) and Esc (Cancel)** (#131). The keys used to go to whatever was behind the dialog.
+- **A key pressed in a "name this note" dialog no longer also answers a dialog waiting behind it** (#132).
+- **The command palette, search and "name this note" take the keyboard the moment they appear** (#147). They used to take it 50 ms later, and a key that arrived in between was typed into the note behind them.
+- **Ctrl+D no longer selects the word under the cursor before opening the daily note** (#101). With the cursor in a word, the editor ran its own command for the key (select the next occurrence) as well as the app's. ⌘D on a Mac did the same.
 - **Split view: lines stay lines** (#124). The rendered pane used to join lines that had no blank line between them into one paragraph, so a note typed line by line read as one run-on sentence. Each line break now shows as typed. A change to know about: lines you wrapped by hand inside one paragraph also stay separate lines now.
 - **Split view: a checklist no longer shows `[ ]` next to each checkbox** (#126). The rendered pane drew the box and then the marker as text, "☐ [ ] Milk". The marker is gone; an empty task shows as a box as well.
 - **Split view: frontmatter is no longer shown as a big heading** (#127). A note with `pinned`, `tags` or other frontmatter (every pinned, labelled or imported note) opened in Split with a rule and a line like "pinned: true tags: [shopping]" in heading size. The rendered pane now leaves the block out; the source pane and Preview mode show it as before.
@@ -41,12 +47,15 @@
 - **Command palette: the list scrolls with the arrow keys** (#106). The highlight used to walk off the bottom of the list, out of sight. The highlighted row now stays in view, and typing a filter or leaving a sub-list takes the list back to the top.
 - **"New note" with a name that is already taken no longer replaces the existing note.** The new note gets a number ("Ideas 2").
 - **Renaming a note onto another note's name is refused** instead of replacing that note.
+- **Windows: deleting or renaming an open note from the file tree now closes or renames its tab** (#144). The tab used to stay as it was, and the next key typed in it wrote the deleted note back, or made a second copy under the old name. The same cause listed an edited note twice in search and kept the file tree from marking the open note.
 - **Closing a tab right after typing no longer drops the last edit.** Edits still waiting on the auto-save delay are written when the tab closes, and before a rename.
 - Renaming in the file tree keeps the vault's own path separator.
+- **A formula written on one line as `$$…$$` is a block formula** (#135). It used to show as an inline formula with a `$` on each side, and a three-line block further down the note was merged with it into one formula that could not be read.
 
 ### Infrastructure
 - Sync (#21): new Rust dependencies `keyring-core` with one keychain store per platform, `sha1`, and `ureq` on every platform (it was desktop-only, for the transcription model download); new npm dependency `node-diff3` (three-way merge).
 - Tauri 2.10 → 2.13 (required for iOS 27); iOS builds on Xcode 27.
+- Dependencies brought up to date; `npm audit` reports no advisories (#133; it reported 13, one of them critical, in the dev server). Vite 8.0 → 8.4, Vitest 4.1.12, Svelte 5.63, markdown-it 14.3.4, KaTeX 0.16 → 0.19.1.
 - Auto-save, rename and delete run on a single write queue in the vault store.
 - The file listing reports each file's modified time.
 - 178 new frontend tests and 4 new Rust tests.

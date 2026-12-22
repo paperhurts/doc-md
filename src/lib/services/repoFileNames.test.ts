@@ -8,7 +8,11 @@
  * A fixture that tests an awkward title keeps the title inside the file and
  * has a plain file name.
  */
+// The project has no Node types (its code runs in a browser), so tsc cannot
+// resolve these two; vitest runs the file under Node, where they exist (#150).
+// @ts-expect-error -- no @types/node in this project
 import { readdirSync } from "node:fs";
+// @ts-expect-error -- no @types/node in this project
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 

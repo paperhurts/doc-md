@@ -33,8 +33,9 @@ import { createSelectionPlugin, createFormattingKeymap, type SelectionInfo } fro
  *   missing. Those entries are `mac:` only, so they exist only where
  *   CodeMirror's Mac bindings do; Windows and Linux are untouched.
  * - On every platform, CodeMirror binds some keys with `Mod` (Ctrl, or Cmd on
- *   a Mac). Mod+Shift+G is its "find previous", which opened the find bar
- *   behind the graph view.
+ *   a Mac). Mod+D is its "select next occurrence": with the cursor in a
+ *   word, the word was selected before the daily note opened. Mod+Shift+G is
+ *   its "find previous", which opened the find bar behind the graph view.
  *
  * Each binding here claims one of those keys and does nothing. Returning true
  * stops CodeMirror's own binding and prevents the browser's default; it does
@@ -55,6 +56,9 @@ export const appShortcutGuard: readonly KeyBinding[] = [
   { mac: "Shift-Ctrl-f", run: claimForApp },
   // Cycle view mode. CodeMirror: select to the end of the line.
   { mac: "Shift-Ctrl-e", run: claimForApp },
+  // Daily note, on every platform. CodeMirror: select the next occurrence
+  // of the word under the cursor.
+  { key: "Mod-d", run: claimForApp },
   // Graph view, on every platform. CodeMirror: "find previous", which opens
   // the find bar when nothing has been searched for yet.
   { key: "Shift-Mod-g", run: claimForApp },

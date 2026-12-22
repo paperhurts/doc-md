@@ -50,7 +50,7 @@ All indexing, search, and parsing runs in the frontend JS layer — no backend p
 
 - **Node.js** 18+
 - **Rust** (latest stable)
-- **Tauri 2 CLI**: installed via npm (`@tauri-apps/cli`)
+- **Tauri 2 CLI**: installed via npm (`@tauri-apps/cli`), so `npx tauri …` always runs the version this project pins. A `cargo tauri` you installed yourself can be older (#134); the CLI is also the bundler, so use `npx tauri` here
 - **CMake + LLVM** — required by the local-Whisper transcription feature (whisper.cpp builds via CMake, its Rust bindings via libclang). Windows: `winget install Kitware.CMake LLVM.LLVM`. Not needed if you build with `--no-default-features` (below).
 
 ## Setup
@@ -64,15 +64,15 @@ cd doc-md
 npm install
 
 # Run in development mode
-cargo tauri dev
+npx tauri dev
 
 # Build for production
-cargo tauri build
+npx tauri build
 
 # Faster dev builds without the Whisper transcription engine
 # (skips the whisper.cpp compile; transcription notes show
 # "not available in this build" instead)
-cargo tauri dev -- --no-default-features
+npx tauri dev -- --no-default-features
 ```
 
 ## Testing
@@ -226,7 +226,10 @@ Every imported note also gets `source: google-keep`. Not brought over: note colo
 | Ctrl+= / Ctrl+- | Zoom the UI in / out (also Ctrl+Scroll; browser-style, persisted) |
 | Ctrl+0 | Reset UI zoom to 100% |
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo your edits in the current note |
-| Escape | Close modals, cancel rename |
+| Escape | Close the command palette, search, Settings, the graph or a dialog; cancel a rename |
+| Enter / Escape in a dialog | OK / Cancel |
+
+The command palette, search, Settings, the graph and dialogs take the keyboard while they are open, so nothing you type reaches the note behind them. When one closes, the cursor is back where it was in the note; after opening a note from the palette, search or the graph, it is in that note.
 
 Undo belongs to the note you are in: it never reaches into another tab, and its history starts fresh each time you switch to a tab. Changes that did not come from your typing (another program changing the file, transcript lines) are not undone.
 
@@ -318,7 +321,7 @@ Closing the main window minimizes it to the system tray instead of quitting (tog
 ### Math
 KaTeX math is supported:
 - Inline: `$E = mc^2$`
-- Block: `$$\int_0^1 x^2 dx$$` (on its own lines)
+- Block: `$$\int_0^1 x^2 dx$$` on a line of its own, or spread over several lines with `$$` on the first and the last
 
 ## Themes
 

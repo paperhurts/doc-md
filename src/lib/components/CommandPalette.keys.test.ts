@@ -128,7 +128,8 @@ describe("CommandPalette keyboard", () => {
     expect(highlightedRow()).toBe(rows()[last]);
 
     press("ArrowUp");
-    expect(scrollIntoView.mock.contexts.at(-1)).toBe(rows()[last - 1]);
+    const contexts = scrollIntoView.mock.contexts;
+    expect(contexts[contexts.length - 1]).toBe(rows()[last - 1]);
   });
 
   it("does not scroll when the mouse highlights a row", () => {

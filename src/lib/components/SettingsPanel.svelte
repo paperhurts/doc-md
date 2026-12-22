@@ -10,11 +10,28 @@
   import { isTauri } from "../services/env";
   import { isMobile } from "../services/platform";
   import SyncSettings from "./SyncSettings.svelte";
+  import { rememberFocus } from "../services/focusReturn";
+  import { untrack } from "svelte";
 
   // Zoom, screenshot capture and transcription are desktop-only features
   const desktop = !isMobile();
 
   let { open = false, onclose }: { open: boolean; onclose: () => void } = $props();
+
+  let panelEl = $state<HTMLDivElement>();
+
+  // Settings takes keyboard focus while it is open (#131). Opened with
+  // Ctrl+, from a note, focus used to stay in the note: typing changed the
+  // note behind the panel, and Esc never reached the panel to close it. The
+  // panel itself is focused, not one of its controls, so no setting is
+  // changed by a stray key. When it closes, focus goes back to whatever had
+  // it. `open` is the only trigger.
+  $effect(() => {
+    if (!open) return;
+    const giveFocusBack = rememberFocus();
+    untrack(() => panelEl)?.focus({ preventScroll: true });
+    return () => giveFocusBack(panelEl);
+  });
 
   let hotkeyInput = $state("");
   let hotkeyError = $state<string | null>(null);
@@ -73,7 +90,12 @@
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
-      class="w-full max-w-lg max-h-[80vh] overflow-y-auto shadow-2xl"
+      bind:this={panelEl}
+      tabindex="-1"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Settings"
+      class="w-full max-w-lg max-h-[80vh] overflow-y-auto shadow-2xl outline-none"
       style="background-color: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-lg);"
       onclick={(e) => e.stopPropagation()}
     >

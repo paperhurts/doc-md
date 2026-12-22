@@ -9,6 +9,7 @@
   import { dialogStore } from "../stores/dialogs.svelte";
   import { keepImportStore } from "../stores/keepImport.svelte";
   import { isMobile } from "../services/platform";
+  import { rememberFocus } from "../services/focusReturn";
 
   let {
     open = false,
@@ -28,7 +29,8 @@
   let selectedIndex = $state(0);
   let inputEl: HTMLInputElement;
   let listEl: HTMLDivElement;
-  let mode = $state<"commands" | "files" | "templates" | "themes">("commands");
+  let backdropEl = $state<HTMLDivElement>();
+  let mode =$state<"commands" | "files" | "templates" | "themes">("commands");
   let templates = $state<{ name: string; path: string }[]>([]);
 
   interface Command {
@@ -125,8 +127,24 @@
       mode = "commands";
       query = "";
       selectedIndex = 0;
-      setTimeout(() => inputEl?.focus(), 50);
     }
+  });
+
+  // The palette takes keyboard focus while it is open. When it closes, by
+  // Esc, a click outside, a command or Ctrl+K again, focus goes back to
+  // whatever had it, so typing carries on in the note (#129). `open` is the
+  // only trigger; the cleanup runs on close.
+  //
+  // The order matters: what had focus is read first, then the text box is
+  // focused, in the same effect and with no timer. An effect runs once the
+  // palette is on the page, so the text box is there to focus. A timer left
+  // the keyboard in the note for its 50 ms: a key sent right behind Ctrl+K was
+  // typed into the note, and Esc did not close the palette (#147).
+  $effect(() => {
+    if (!open) return;
+    const giveFocusBack = rememberFocus();
+    inputEl?.focus();
+    return () => giveFocusBack(backdropEl);
   });
 
   /**
@@ -184,6 +202,7 @@
        every key twice (arrows moved two rows, Enter ran two commands: #106). -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
+    bind:this={backdropEl}
     class="fixed inset-0 z-50 flex items-start justify-center pt-20"
     style="background: var(--modal-backdrop);"
     onclick={onclose}
