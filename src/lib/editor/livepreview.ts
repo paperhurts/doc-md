@@ -230,15 +230,27 @@ export function computeLivePreviewDecorations(
         }
         case "Link": {
           if (lineIsActive(node.from)) break;
-          // Hide everything except the link text: [text](url) -> text
+          // Hide everything except the link text: [text](url) -> text. An
+          // address inside the text is text: only what follows the closing
+          // bracket is the destination.
           const cursor = node.node.cursor();
+          let textEnded = false;
           if (cursor.firstChild()) {
             do {
-              if (cursor.name === "LinkMark" || cursor.name === "URL") {
+              if (cursor.name === "LinkMark") {
+                if (state.doc.sliceString(cursor.from, cursor.to) === "]") textEnded = true;
+                decorations.push(hidden.range(cursor.from, cursor.to));
+              } else if (cursor.name === "URL" && textEnded) {
                 decorations.push(hidden.range(cursor.from, cursor.to));
               }
             } while (cursor.nextSibling());
           }
+          break;
+        }
+        case "Escape": {
+          // \< shows as <: the backslash is syntax, the character is text
+          if (lineIsActive(node.from)) break;
+          decorations.push(hidden.range(node.from, node.from + 1));
           break;
         }
         case "TaskMarker": {

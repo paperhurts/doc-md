@@ -8,6 +8,7 @@
   - Sharing works while doc-md is closed. A share reaches your other devices once doc-md has been opened on the phone (#164).
   - Nothing shared is thrown away: if something cannot be turned into a note (a picture the phone cannot read, say), doc-md says so once and keeps it under Settings → Shared items, where you can try again or delete it.
   - If the app is stopped in the middle, the next start finishes the job: every share becomes one note, not none and not two.
+- **Preview mode shows escaped characters as themselves** — `\<`, `\*`, `` \` `` and the like show without their backslash away from the line you are editing, as the Split preview always did; the cards on the phone's home grid do the same. A link whose text holds an address keeps it: only the link's destination is hidden.
 - **Photos on the phone** (#75) — a camera button on the toolbar above the keyboard puts a photo into the note you are in, and one on the home bar starts a new note from a photo. Take one, or choose from your library or Files.
   - Each picture is made smaller before it is saved (a JPEG of at most 2048 pixels on its longer side), so photos do not bloat your notes or slow sync down.
   - Its location, time and camera details are removed. Your notes go to a GitHub repository; where a photo was taken does not. Anything of that kind is cut out of the file, and the file is checked once more before it is saved.
