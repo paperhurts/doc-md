@@ -337,6 +337,28 @@ mod tests {
         assert!(read_problem(&Error::NoStorageAccess(locked)).contains("locked or not available"));
     }
 
+    /// The words above are only reached if the status code can be read out
+    /// of the error as the Apple store hands it over. Built here the way
+    /// `apple-native-keyring-store` builds it (its `decode_error`).
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    #[test]
+    fn the_reason_is_read_out_of_the_error_the_apple_store_returns() {
+        use keyring_core::Error;
+        use security_framework::base::Error as OsError;
+
+        // 2026-12-22: "Platform failure: In dark wake, no UI possible"
+        let asleep = Error::PlatformFailure(Box::new(OsError::from_code(-25320)));
+        assert!(read_problem(&asleep).contains("asleep") || cfg!(target_os = "ios"));
+        assert!(!read_problem(&asleep).contains("Platform failure"));
+
+        let denied = Error::PlatformFailure(Box::new(OsError::from_code(-25293)));
+        assert!(read_problem(&denied).contains("denied"));
+
+        // A code with no words of ours keeps the system's, in a sentence
+        let unavailable = Error::NoStorageAccess(Box::new(OsError::from_code(-25291)));
+        assert!(read_problem(&unavailable).contains("locked or not available"));
+    }
+
     #[test]
     fn the_moody_store_fails_as_often_as_it_was_told_and_then_answers() {
         let store = MoodyStore::default();
