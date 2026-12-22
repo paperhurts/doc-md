@@ -33,11 +33,13 @@ apple-native-keyring-store = { version = "1", features = ["keychain"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["protected"] }
-# Background time to finish a sync after the app is put away (background.rs).
+# Background time to finish a sync after the app is put away (background.rs),
+# and the App Group container the share extension writes into
+# (share_inbox.rs: NSFileManager, NSURL).
 # The same crates Tauri's own iOS layer is built on; no new code is pulled in.
 objc2 = "0.6"
 block2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError", "NSNotification", "NSOperation", "block2"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError", "NSNotification", "NSOperation", "NSFileManager", "NSURL", "block2"] }
 objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "UIApplication", "UIResponder", "block2"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]

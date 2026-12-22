@@ -2,6 +2,7 @@ mod background;
 mod commands;
 mod keep_import;
 mod screenshot;
+mod share_inbox;
 mod sync;
 mod transcription;
 mod watcher;
@@ -13,6 +14,10 @@ use commands::{
 use commands::vault::VaultState;
 use keep_import::{
     keep_import_close, keep_import_copy, keep_import_pick, keep_import_read, keep_import_write,
+};
+use share_inbox::{
+    share_inbox_discard, share_inbox_done, share_inbox_list, share_inbox_picture, share_inbox_read,
+    share_inbox_retry, share_inbox_set_aside, share_inbox_write_note,
 };
 use screenshot::{
     cancel_capture, finish_capture, get_capture_frame, get_capture_shortcut_error,
@@ -173,6 +178,14 @@ pub fn run() {
             keep_import_copy,
             keep_import_write,
             keep_import_close,
+            share_inbox_list,
+            share_inbox_read,
+            share_inbox_picture,
+            share_inbox_write_note,
+            share_inbox_done,
+            share_inbox_set_aside,
+            share_inbox_retry,
+            share_inbox_discard,
         ])
         .on_page_load(|webview, payload| {
             // A page that starts over has no import in progress: nothing of
