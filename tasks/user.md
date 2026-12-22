@@ -1,3 +1,77 @@
+# #158: sync looked disconnected after the Mac had slept. FIXED on a branch; needs your check in the real app (about three minutes)
+
+Branch `issue-158-keychain-read-failed`, in the worktree `.claude/worktrees/great-satoshi-58b479`. **Nothing is pushed.** It gets pushed, and a pull request opened, when you say "158 passed".
+
+## What was wrong
+On 2026-12-22 the app was started while the Mac was asleep. In that state macOS shows no dialogs, so it could not ask you whether doc-md may read its entry in the keychain, and the read failed. The app took "I could not read it" for "there is nothing there": Settings → Sync showed the empty Connect form, and it stayed that way until the app was restarted. You typed the repository and the token again. The saved connection had been in the keychain the whole time.
+
+Typing it again does work, but it makes the app start over as on the very first connect. A first connect never deletes anything, and so it also cannot know that a note was deleted on the phone in the meantime: such a note would come back.
+
+## What you get
+- When the keychain cannot be read, Settings → Sync says **"Keychain could not be read"**, with the reason in plain words under it (for that afternoon: "The Mac was asleep when doc-md asked the keychain, so macOS could not show its permission prompt.") and a **Try again** button. On a computer the top bar says so too, in red.
+- There is no Repository field, no token field and no Connect button on that screen. Nothing needs to be typed again.
+- If the reason was one that passes by itself (the Mac asleep, the screen locked), the app asks again by itself: when you come back to its window, every five minutes, and on the phone when you open the app. When the keychain answers, sync carries on where it left off, without a restart.
+- If **you** said no to the prompt (Deny, or closing it), the app does not ask again by itself. It waits for Try again. (My first version asked again on its own; the reviewer called that nagging, and it was.)
+- While macOS is still showing its prompt and nobody has answered, the app says **"Waiting for the keychain"** instead of looking disconnected, and it no longer asks the keychain a second time behind the first prompt.
+- The phone's Sync screen does the same.
+
+## What I checked
+- 965 automated tests pass (929 before). 36 are new; those that describe a bug were seen failing before its fix. `npm run build` passes.
+- `cargo test --no-default-features`: 123 passed, 2 ignored (106 before). `cargo check --target aarch64-apple-ios` is clean. (Plain `cargo test` cannot build on this Mac, which has no CMake; CI runs it.) The real macOS keychain still takes, returns and forgets a throwaway value through the changed code.
+- **In a real browser**, with the app's stand-in for the keychain made to fail: both screens (computer and phone layout) show the reason and Try again and no form; Try again brings "Synced just now" back; the "waiting" state shows and clears by itself when the stand-in answers; after a "no" the screen says it will not ask again by itself. Screenshots: `.verify/158-desktop-after-deny.jpg`, `.verify/158-phone-asleep.jpg`.
+- **An independent review** (a second reviewer, given my claims as things to break). It could not break the main ones: no form, the sync state kept, one keychain read at a time, an answer within three seconds, the token nowhere. It found nine smaller things, among them one real bug (an answer that arrived in the same instant as the app's first question was lost, and the screen stayed on "Waiting") and the nagging after Deny. All are fixed or answered; the list is in `PROJECT_STATUS.md` → "Recent Work (2026-12-22, #158 keychain read failed)".
+- The start command below, exactly as written: I ran it from this worktree on 2026-12-22 at 4:42 pm, on the final code. The window's process came up after about 20 seconds, and I stopped it again. For that run I took the test keychain entry out, so that no password prompt came up on your screen while you were doing something else; it is back in. I could not look at the window itself.
+
+## What nobody has checked: that is your part
+- **The real macOS prompt in the real app.** The tests use a stand-in keychain. What the real one answers to Deny, I know from Apple's header file and not from having seen it.
+- **The Mac being asleep.** I cannot put the Mac to sleep and start an app in it on purpose. The check below uses Deny instead, which goes through the same code up to one point: after a Deny the app does not ask again by itself, after "asleep" it does. That second half is tested only with the stand-in.
+- **The iPhone.** Its keychain needs no prompt, so the case is rare there (a phone that has not been unlocked since it was switched on). The phone screen is tested in the browser only.
+- **Windows and Linux** (#162).
+
+## What I put on your Mac for the check
+- A scratch vault with two notes: `.verify/keychain-test-vault` in the worktree. Your notes are not involved.
+- A settings folder for the test copy of the app: `~/Library/Application Support/com.docmd.app.keychaintest/`. It points the copy at that vault and holds a small sync-state file for it, so that the copy counts the vault as one that has synced before, like your real one.
+- **One entry in your login keychain**, named "doc-md sync (made-up test entry for issue 158, safe to delete)", account `b3a4da1c41ae9e18`. It holds a made-up repository name (`doc-md-test/keychain-check`) and a made-up token. I made it with the `security` command, so macOS does not trust doc-md with it and has to ask you: that is what the check needs. The entry of your real notes is a different one, and I did not touch or read it.
+
+All three get removed when you say "clean up the keychain test" (I ask because deleting is yours to decide).
+
+## Start the test window
+Say **"start the keychain test app"** here, or run this yourself. It works from the terminal beside this conversation and from your doc-md folder:
+
+```bash
+[ "$(git branch --show-current 2>/dev/null)" = issue-158-keychain-read-failed ] || cd .claude/worktrees/great-satoshi-58b479 && CARGO_BUILD_JOBS=2 npx tauri dev --config '{"identifier":"com.docmd.app.keychaintest","build":{"devUrl":"http://localhost:5426","beforeDevCommand":"npx vite --port 5426 --strictPort"},"app":{"windows":[{"title":"doc-md (keychain test)","width":1200,"height":800,"resizable":true,"fullscreen":false,"disableInputAccessoryView":true}]}}' -- --no-default-features
+```
+
+After about half a minute a window titled **doc-md (keychain test)** opens, and in front of it a prompt from macOS. If nothing opens and the terminal says "Found another Vite dev process", tell me: a preview of mine is still running and I stop it. It needs port 5426; "doc-md (import test)" on port 5427 is not touched.
+
+## The check
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Start the test window. **Do not answer the prompt yet** | A macOS prompt saying that doc-md wants to use confidential information stored in "doc-md sync" in your keychain, with Always Allow, Deny and Allow. Behind it the window with two notes ("Keychain test", "Second note") |
+| 2 | Wait about five seconds and look at the top right of the window | **"Waiting for the keychain"** in amber, left of the vault's name. Only one prompt, however long you wait |
+| 3 | Click **Deny** on the prompt | The words in the top bar turn into a red **"Keychain could not be read"**. No new prompt comes, also not when you click into another app and back |
+| 4 | Click into the window, press ⌘, and scroll down to **Sync** | "Keychain could not be read"; under it one line saying that the prompt was denied (or cancelled); a **Try again** button; and a paragraph that says the vault has synced before, that there is nothing to set up again, and that doc-md does not ask again by itself after a no. **No Repository field, no Access token field, no Connect button** |
+| 5 | Click **Try again** | The same macOS prompt again |
+| 6 | Type your Mac password and click **Allow** | Without restarting anything, the Sync section changes within a few seconds to **"Needs attention"**, with `doc-md-test/keychain-check` under it, the line "GitHub rejected the token. Connect again with a new one.", and the buttons Sync now and Disconnect |
+
+Step 6 is the pass, although it reads like an error: the app got the made-up connection back out of the keychain and tried to sync with it, and GitHub refused the made-up token. With your real connection that line would be "Synced just now".
+
+**Passed** means steps 2 to 6 show what the table says. Then say **"158 passed"**. If something differs, tell me the step and the words on the screen.
+
+Two things to tell me either way, because they are what I could not see:
+- **In step 4, the line under "Keychain could not be read".** If it says the prompt was denied or cancelled, macOS answers Deny the way I read it. If it says "The keychain answered with an error (…)", copy the words in the brackets: then the app does not recognise a Deny as a no, treats it like "asleep" and asks again when you come back to the window after half a minute, and I add those words to the list.
+- **Whether a prompt ever came up without you pressing Try again** after step 3.
+
+To close the test window: ⌘Q in it, or Ctrl+C in the terminal that started it.
+
+## After the check
+- "158 passed": I look at the sync-state file of the test copy (it must be the one I put there, byte for byte: the point of the fix is that a failed read costs no state), push the branch and open the pull request ("Closes #158"). It merges on your word, once CI has passed.
+- "clean up the keychain test": I remove the keychain entry, the scratch vault and the settings folder listed above.
+- The copy of the app that is open on your notes ("doc-md (import test)") still has the old behaviour until this is merged and that copy is restarted from `main`. Until then, if it ever shows the Connect form although you had connected it: do not type anything, quit it and start it again.
+
+---
+
 # M5, photos on the phone (#75): PASSED on your iPhone 2026-12-22; pushed as a pull request, merges on your word
 
 Branch `issue-75-photos` in your doc-md folder (the main checkout). **You tested it on your iPhone on 2026-12-22 and reported "all tests passed" (3:30 pm).** I pushed the branch after that and opened its pull request; it is not merged. On your phone is a test build of this branch, on your real notes; the TestFlight build replaces it after the merge.

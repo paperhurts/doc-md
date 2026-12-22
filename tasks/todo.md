@@ -13,13 +13,18 @@ Branch cut from `main` at `f937dbd`; baseline `npm test`: 929 tests in 62 files.
 | The keychain could not be read | false | `failed` | The reason in plain words and **Try again**. No form, no token field |
 | The keychain has not answered yet (a permission prompt is open) | false | `waiting` | "Waiting for the keychain" and **Try again**. No form |
 
-- [ ] 1. Failing tests first: Rust (a store that fails once and then answers; a store that does not answer in time; a connection made or removed while a read is under way), `sync.test.ts`, `describe.test.ts`, both Sync screens
-- [ ] 2. Rust: `credentials.rs` says why a read failed in plain words (dark wake, prompt closed, denied, locked); `mod.rs` reads the keychain on a thread of its own, one read per vault at a time, `sync_status` waits a few seconds at most and answers `waiting`, the late answer goes to the page as the event `sync-status`; an open that failed is tried again instead of being remembered for the whole run
-- [ ] 3. Page: `keychain` in the status; the store asks again on window focus (30 s after the last answer at the earliest, so a prompt that closes cannot open the next one), on the 5-minute clock, when the phone app is shown, and on **Try again**; `connect()` is refused while the keychain is unread; a status call that fails is "could not be read", not "not connected"
-- [ ] 4. Screens: desktop `SyncSettings.svelte`, phone `MobileSync.svelte`, the status chip in `App.svelte`; mock keychain for tests and the browser (`window.__mockKeychain`)
-- [ ] 5. `npm test`, `npm run build`, `cargo test --no-default-features`, `cargo check --target aarch64-apple-ios`; both screens in a real browser (mock mode)
-- [ ] 6. Docs: `README.md`, `docs/MOBILE.md`, `docs/TECHNICAL_CONTEXT.md`, `PROJECT_STATUS.md`, `CHANGELOG.md`; Sid's steps in `tasks/user.md`
-- [ ] 7. Sid's check in the real app with the real keychain; push only after it passed
+- [x] 1. Failing tests first (commit `82ed737`): 15 frontend tests and 3 Rust tests that fail on `main`
+- [x] 2. Rust: `credentials.rs` says why a read failed in plain words (dark wake, prompt cancelled, denied, locked screen, phone not yet unlocked); `mod.rs` reads the keychain on a thread of its own, one read per vault at a time, `sync_status` waits three seconds at most and answers `waiting`, the late answer goes to the page as the event `sync-status`; an open that failed is tried again; a connect or disconnect during a read wins over what the read saw
+- [x] 3. Page: `keychain` in the status; the store asks again on window focus (30 s after the last answer at the earliest), on the 5-minute clock, when a sync is asked for (the phone app being shown), and on **Try again**; nothing asks by itself while the answer is still out; `connect()` is refused while the keychain is unread; a status call that fails is "could not be read", not "not connected"
+- [x] 4. Screens: desktop `SyncSettings.svelte`, phone `MobileSync.svelte`, the status chip in `App.svelte`; mock keychain for tests and the browser (`window.__mockKeychain`)
+- [x] 5. `npm test` (965 in 62 files), `npm run build`, `cargo test --no-default-features` (123 passed, 2 ignored), `cargo check --target aarch64-apple-ios`; both screens in a real browser (mock mode, port 5425); the two new guards in Rust and three in the store checked by breaking each one (the tests fail without them)
+- [x] Found on re-reading the store, fixed with a test first: a late answer for the vault that was open before could be taken for the one open now; the follow-up after an answer leaned on the 30-second gap to not go round in a loop
+- [x] Filed: #161 (the phone's menu shows nothing while the keychain is unread), #162 (plain words and a look at the screen on Windows and Linux)
+- [x] 6. Docs: `README.md`, `docs/MOBILE.md`, `docs/TECHNICAL_CONTEXT.md`, `PLAN.md`, `PROJECT_STATUS.md`, `CHANGELOG.md`, `tasks/lessons.md`; Sid's steps in `tasks/user.md`
+- [x] Independent review of the change: nine findings, seven fixed with tests, two answered (table in `PROJECT_STATUS.md` → "Recent Work (2026-12-22, #158 keychain read failed)"). The biggest: a "no" to the prompt is now its own state and is not asked again unasked; an answer that crossed the first question about a vault was lost; a vault that never synced got a red badge where there is no keychain
+- [x] Test copy "doc-md (keychain test)" prepared: scratch vault, settings folder with a sync-state file, a made-up keychain entry; start command run from the worktree, the last time on the final code at 4:42 pm (it failed the very first time: Vite refuses a second dev server for one project, and my browser preview on 5425 was still up)
+- [ ] 7. Sid's check in the real app with the real keychain (`tasks/user.md`, top); push only after it passed
+- [ ] 8. On her word: remove the test entry, scratch vault and settings folder; after the merge, close #158
 
 ## 2026-12-22: M5, photos from the camera and photo library (#75). IN PROGRESS on `issue-75-photos`
 
