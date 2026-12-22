@@ -122,13 +122,14 @@ The iPhone app is the same notes in a layout made for a thumb. It keeps your vau
 
 - **Home** is a grid of note cards, newest first, with pinned notes on top. Each card shows the title, the first lines, checklist items, the first image and the note's labels.
 - **Search** by typing in the bar at the top; the grid narrows as you type. Tap a **label chip** to see only that label.
-- **Take a note…** (or the **+** button) starts a note and opens the keyboard. The checkbox button next to it starts a checklist. A new note is saved once you type something; an empty one is not kept. New notes go to `inbox/` (Settings → New notes go to).
-- **In a note:** the field at the top is the title, and it is the note's file name. A note you leave untitled is named by date and time. The toolbar above the keyboard adds checklist items, bullets, headings, bold, italic, `[[` note links, `#` labels, undo and redo.
+- **Take a note…** (or the **+** button) starts a note and opens the keyboard. The checkbox button next to it starts a checklist, and the camera button starts a note from a photo. A new note is saved once you type something; an empty one is not kept. New notes go to `inbox/` (Settings → New notes go to).
+- **In a note:** the field at the top is the title, and it is the note's file name. A note you leave untitled is named by date and time. The toolbar above the keyboard adds checklist items, bullets, headings, bold, italic, `[[` note links, `#` labels, photos, undo and redo.
+- **Photos:** the camera button (on the toolbar, for the note you are in; on the home bar, for a new note) lets you take a photo or choose one from your library or Files. One picture per tap. Before it is saved, the picture is made smaller (a JPEG of at most 2048 pixels on its longer side) and **its location, time and camera details are removed**, because your notes go to a GitHub repository. It is saved in the attachment folder (`attachments/photo-<date>-<time>.jpg`) and shown on its own line. A picture you paste into a note on the phone gets the same treatment; a pasted PNG, such as a screenshot, keeps every pixel and loses only its extra data. On a computer, pasted pictures are saved as they come (#153).
 - **Pin, archive, labels, delete:** the pin and ⋮ buttons in a note, or press and hold a card on the home grid. These are stored in the note's frontmatter (`pinned: true`, `archived: true`, `tags: [a, b]`), so the desktop app sees them too. The phone hides that block while you edit.
 - **Menu (☰):** Notes, Archive, your labels, your folders, **Sync now** (once the phone is connected), and Settings (theme, text size, autocorrect, where new notes go, sync).
 - The app reopens the note you were in if iOS reloads it in the background.
 
-Not on the phone yet: photos from the camera, following a `[[link]]` by tapping it, graph view, kanban boards as boards (they open as text), and transcription.
+Not on the phone yet: several photos at once (#156), a full-screen view of a picture (#157), following a `[[link]]` by tapping it, graph view, kanban boards as boards (they open as text), and transcription.
 
 ## Sync between devices
 

@@ -322,7 +322,48 @@ Plus `source: google-keep`.
 
 ## Photos (#75, MVP)
 
-The 📷 button uses `<input type="file" accept="image/*">`, which on iOS offers Take Photo, Photo Library, or Choose File. Before saving, the photo is downscaled on a canvas to at most 2048 px as JPEG q≈0.85, so a 12 MP photo doesn't bloat the notes repo. It's saved through the existing pasted-image pipeline to `attachments/`. `NSCameraUsageDescription` is added to Info.plist.
+The 📷 button uses `<input type="file" accept="image/*">`, which on iOS offers Take Photo, Photo Library, or Choose File. Before saving, the photo is downscaled on a canvas to at most 2048 px as JPEG q≈0.85, so a 12 MP photo doesn't bloat the notes repo. It's saved through the existing pasted-image pipeline to `attachments/`. `NSCameraUsageDescription` is in Info.plist (since M1).
+
+### As built (2026-12-22, branch `issue-75-photos`)
+
+Checked so far: unit and component tests, and a real browser in mock mode with generated pictures. **Not checked yet: the iOS simulator and a real iPhone** (the camera itself, memory with a 48 MP photo, what format the picker hands over).
+
+| Piece | Where | What it does |
+|---|---|---|
+| Picker | `src/lib/mobile/PhotoPicker.svelte` | One hidden file input kept in the page (`accept="image/*"`, no `capture`, not `multiple`). `open()` must be called inside the tap. Cancelling fires nothing |
+| Prepare | `src/lib/services/photos.ts` | `preparePhoto`: decode (EXIF rotation applied) → `fitWithin` 2048 → draw on a white canvas → JPEG 0.85 → `checkJpeg` on the result. The decode and encode steps sit behind `PhotoDeps`, so everything else is unit-tested |
+| Save | `src/lib/mobile/photo.ts` | `savePhoto`, `savePastedPicture`, `saveToAttachments`: the attachment folder as the disk spells it (`attachmentDirAsOnDisk`), a name the folder does not have yet (`photo-YYYYMMDD-HHmmss-mmm.jpg`) |
+| Insert | `blockInsertion` / `insertBlock` in `src/lib/editor/toolbar.ts` | The link goes on a line of its own, the cursor on the line below. Reached through the editor's `oninsertready` with `{ block: true }` |
+| Into the open note | `KeyboardToolbar.svelte` (tenth button), `MobileNote.svelte` | Saves what is typed, opens the picker, then: picture → link at the cursor → note saved at once |
+| Into a new note | `MobileHome.svelte` (bottom bar), `MobileApp.svelte` | The picker opens first; a note is created only when a picture comes back |
+
+Rules, and why:
+
+- **No metadata reaches the vault.** A phone photo carries EXIF: the place, the time, the device. The notes go to a GitHub repository. Re-encoding through a canvas writes none, and that is not taken on trust: `checkJpeg` walks the bytes about to be saved and `preparePhoto` refuses a file with EXIF or XMP (APP1) or IPTC (APP13). A colour profile (APP2) is allowed: it describes colours, not a person.
+- **Paste is not a way around it.** On the phone a pasted picture goes by its first bytes, never by the type it claims (`sniffImage`): a PNG keeps its pixels and only the chunks needed to draw it (`stripPngMetadata`, a keep-list), a GIF is kept as it is (cameras do not make GIFs, and re-encoding would stop its animation), and everything else is re-encoded like a photo. The default is the re-encode. Desktop paste is unchanged (#153).
+- **The picture is written before the note.** A note on disk never points at a picture that is not there. If the note cannot be saved afterwards, the picture stays in the attachment folder and the person is told.
+- **Nothing is overwritten.** The file name carries the millisecond and is still checked against the folder's listing.
+- **The note is saved before the picker opens** (not waited for: the picker must open inside the tap). The camera is heavy; if iOS reloads the page while it is up, only what is on disk comes back.
+- **A note closed while its picture is being prepared still gets it:** the link is appended to the file.
+- **Everything becomes a JPEG**, also a PNG chosen through the 📷 button (transparent areas turn white). Small pictures are not enlarged.
+- **The toolbar has ten buttons.** At 390 px each is 34.6 px wide and the row does not scroll; narrower phones scroll.
+
+Test pictures are drawn, not taken: `node scripts/make-test-photos.mjs` writes an EXIF-rotated JPEG with a GPS position (a public landmark), a 48 MP JPEG, a transparent PNG and a small JPEG into `.verify/m5-photos/` (macOS only; it uses `sips`).
+
+Measured in a browser (Chromium, mock mode, 390×844), 2026-12-22:
+
+| Picture | Saved as |
+|---|---|
+| 4000×3000 stored, EXIF "turn a quarter", GPS | 1536×2048, upright, no EXIF |
+| 8064×6048 (48 MP) | 2048×1536, no EXIF, about 2 s |
+| 1000×600 PNG, transparent | 1000×600 JPEG, white background |
+| 640×480 | 640×480 (not enlarged) |
+| The rotated JPEG, pasted | 1536×2048 JPEG, no EXIF |
+| The same, labelled as a PNG, pasted | re-encoded as a JPEG all the same |
+| The PNG, pasted | the same PNG, byte for byte (it had nothing to strip) |
+| A text file named `.heic` | a message, nothing saved |
+
+Not in M5: several pictures at once (#156), a full-screen view on tap (#157), the extra height of a picture's line in live preview (#155, older than M5).
 
 ## Share into doc-md (#76, MVP, iOS Share Extension)
 

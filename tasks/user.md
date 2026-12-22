@@ -1,3 +1,32 @@
+# M5, photos on the phone (#75): built, not pushed; two checks left, and both need you
+
+Branch `issue-75-photos` in your doc-md folder (the main checkout). Nothing is pushed. Your notes, your phone and the app that is open on your notes are untouched.
+
+## What you get
+- A **camera button on the toolbar above the keyboard**: a photo into the note you are in.
+- A **camera button on the home bar**, beside the checklist button: a new note from a photo. The picker opens first; if you cancel, no note is made.
+- iOS offers Take Photo, Photo Library and Choose File.
+- Every picture is saved as a JPEG of at most 2048 pixels on its longer side, **with its location, time and camera details removed**. The saved file is checked for that.
+- **Pictures you paste on the phone get the same treatment.** That was not in the plan you approved: I had it down as a later issue, and the automated review of my commit pointed out that paste would then be a way around the rule. A pasted screenshot (PNG) keeps every pixel.
+
+## What I checked
+- 921 automated tests pass (850 before), and the build.
+- In a real browser at phone size, with pictures I generated (no real photo is used anywhere): a sideways photo with a GPS position comes out upright and without it; a 48-megapixel one comes out at 2048 × 1536; a see-through PNG gets a white background; a small picture is not enlarged; a text file named `.heic` gives a message and saves nothing. Screenshots: `.verify/m5-home-photo-cards.jpg`, `.verify/m5-note-photos-toolbar.jpg`.
+
+## What I have not checked
+- **Anything on iOS.** The browser I used is not the iPhone's. Not tried: the real picker and camera, whether iOS keeps the page alive while the camera is open with a 48 MP photo, and what file format it hands over.
+- I did not press the camera buttons in the browser: they open the Mac's own file dialog, which nobody could have closed. I put the pictures on the inputs directly. The button itself is covered by the automated tests only.
+- `cargo test` and the iOS compile check on this branch. No Rust file changed; CI runs both when the branch is pushed.
+
+## What I need from you
+
+1. **The iOS simulator needs the Mac to itself.** With "doc-md (import test)" open on your notes there is not enough memory for both (8 GB). When you are done with it for a while, quit it and tell me **"simulator"**. I will not stop it myself.
+2. **Then your iPhone**, about ten minutes at the Mac with the phone plugged in. I will write the exact steps here once the simulator pass is done, and run every command first. What you will do: take a photo into a new note and into an existing one, choose one from your library, cancel once, look at the ten-button toolbar, and see the photos arrive on the Mac.
+
+Nothing is pushed until you say the phone test passed.
+
+---
+
 # Windows pass follow-ups (2026-12-21): tested twice on the Windows PC, merged on your word as pull request #151 (23:56, when CI passed)
 
 You asked me to fix #129, then to file and fix everything I found, then to run the hands-on test on Minerva myself. At 23:19 you wrote: test again if I think it is needed, otherwise merge after CI passes. I thought it was needed: the 50 ms fix (#147) and the merge with `main` had both changed the code the nine steps exercise, after the first run. So I ran them again in the native app on the combined build. They passed. The five branches are pushed together as one pull request, #151. It merged by itself at 23:56, when CI had passed.
