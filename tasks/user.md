@@ -72,9 +72,9 @@ To close the test window: ⌘Q in it, or Ctrl+C in the terminal that started it.
 
 ---
 
-# M5, photos on the phone (#75): PASSED on your iPhone 2026-12-22; pushed as a pull request, merges on your word
+# M5, photos on the phone (#75): DONE. Passed on your iPhone and merged as pull request #159 on 2026-12-22; one step left, the TestFlight run
 
-Branch `issue-75-photos` in your doc-md folder (the main checkout). **You tested it on your iPhone on 2026-12-22 and reported "all tests passed" (3:30 pm).** I pushed the branch after that and opened its pull request; it is not merged. On your phone is a test build of this branch, on your real notes; the TestFlight build replaces it after the merge.
+Branch `issue-75-photos` in your doc-md folder (the main checkout). **You tested it on your iPhone on 2026-12-22 and reported "all tests passed" (3:30 pm).** I pushed the branch after that; on your word it merged as pull request #159 when CI passed (3:36 pm), and #75 closed. On your phone is a test build of the branch, on your real notes, until the TestFlight run replaces it.
 
 ## What you get
 - A **camera button on the toolbar above the keyboard**: a photo into the note you are in.
@@ -149,9 +149,8 @@ For check 7: "doc-md (import test)", the copy of the app on your notes, is open 
 
 ## After the test
 **Passed (your word, 2026-12-22, 3:30 pm).** What follows:
-1. Done: `issue-75-photos` is pushed and its pull request is open.
-2. It merges on your word once CI has passed.
-3. Then GitHub, Actions, **iOS (TestFlight)**, Run workflow on `main`: about 20 minutes plus Apple's processing. That build replaces the test build on the phone.
+1. Done: `issue-75-photos` was pushed and merged as pull request #159 (your word, CI passed).
+2. **Left:** GitHub, Actions, **iOS (TestFlight)**, Run workflow on `main`: about 20 minutes plus Apple's processing. That build replaces the test build on the phone.
 
 ---
 

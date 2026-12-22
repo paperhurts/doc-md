@@ -44,7 +44,8 @@ Plan approved by Sid 2026-12-22 (01:10). Branch cut from `main` at `d83a042`; ba
 - [x] iPhone steps written in `tasks/user.md`; `doc-md-ios-phone` added to `.claude/launch.json` (builds for HK-16)
 - [x] 8. Sid's iPhone test: PASSED 2026-12-22 ("all tests passed", 3:30 pm). Started on her "phone". The development build (pages from the Mac over Wi-Fi) did not get her to a working app: the phone was on 5G, then on unsteady Wi-Fi with a blank screen. A self-contained debug build of this branch is on the phone since 3:02 pm, installed over the cable, not opened by me. She wrote that she did "the photo check"; at 3:30 pm she wrote "all tests passed".
 - [x] 9. `npm test` again before the push (929 pass); branch pushed; pull request opened
-- [ ] 10. Merge on her word once CI has passed; TestFlight workflow on `main`; close #75; status docs
+- [x] 10. Merged as PR #159 on her word (auto-merge, CI passed, 2026-12-22 3:36 pm); #75 closed with it; status docs on `issue-75-closeout-docs`
+- [ ] 11. TestFlight workflow on `main` (replaces the test build on her phone)
 
 ## 2026-12-21: Windows pass follow-ups. FIXED, TESTED TWICE IN THE NATIVE APP, MERGED on Sid's word as pull request #151 (2026-12-21, 23:56)
 
