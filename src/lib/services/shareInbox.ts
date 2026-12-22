@@ -1,0 +1,385 @@
+/**
+ * Shares from other iPhone apps (#76): turn what the iOS Share Extension
+ * left in the share inbox into notes.
+ *
+ * The extension cannot see the notes folder. It writes one folder per share
+ * (`item.json` plus the picture files) into a container it shares with the
+ * app, and the app empties that inbox when it starts and when it comes to
+ * the front. This file is the reading side: what an item means, what its
+ * note says, and the order in which things are written.
+ *
+ * Pure TypeScript with every file operation behind `ShareInboxHost`, like the
+ * sync engine and the Keep import: in the app the host is Rust plus the vault
+ * store (`stores/shareInbox.svelte.ts`), in tests an in-memory one.
+ *
+ * What a run guarantees:
+ *
+ * - **Nothing is lost.** An item is removed only after its note is written.
+ *   An item that cannot become a note (unreadable, from a newer version, a
+ *   picture that cannot be made safe) is set aside and reported, not deleted.
+ * - **Nothing arrives twice.** The app can be killed at any moment. The
+ *   pictures are named after the item and the note is written create-only,
+ *   with the same text every time, so a second attempt finds the first one's
+ *   work and finishes it instead of repeating it.
+ * - **A note never points at a picture that is not there.** Every picture of
+ *   an item is made safe and saved before the note is written.
+ * - **Pictures get the photo button's treatment.** `host.prepare` is the rule
+ *   for pasted pictures (`makePictureSafe` in `photos.ts`): decided by the
+ *   file's bytes, never by its name.
+ * - **No shared text in the report or the log.** Problems are an item id and
+ *   a fixed phrase.
+ */
+import { splitFrontmatter } from "./frontmatter";
+import type { PlaceResult } from "./keepImportRun";
+import { timestampName } from "./noteNames";
+import type { SafePicture } from "./photos";
+
+export type { SafePicture };
+
+/** The version of `item.json` this code reads. */
+export const SHARE_ITEM_VERSION = 1;
+/** A picture file larger than this is not read into memory (sync's own limit is 50 MB). */
+export const MAX_SHARE_PICTURE_BYTES = 64 * 1024 * 1024;
+/** A page title longer than this is treated as text, not as a link's label. */
+const MAX_TITLE_LENGTH = 300;
+/** How many numbered names are tried when the note's name is taken. */
+const MAX_NAME_TRIES = 50;
+
+/** One share, as the extension recorded it. The extension decides nothing. */
+export interface ShareItem {
+  /** The item's folder name: a UTC time and eight random hex digits. */
+  id: string;
+  /** When Save was tapped, in milliseconds since 1970. */
+  created: number;
+  /** The sheet's text box when Save was tapped. */
+  text: string;
+  /** What the other app had put into the box (a page title, a selection); "" when nothing. */
+  sourceText: string;
+  /** Plain texts the other app attached. */
+  texts: string[];
+  /** Addresses the other app attached, as it gave them. */
+  urls: string[];
+  /** File names of the pictures in the item's folder, in order. */
+  pictures: string[];
+}
+
+/** Why an item cannot become a note. The wording is in `shareInboxText.ts`. */
+export type ShareProblem =
+  /** Not JSON, not an object, or without a time anyone can read. */
+  | "unreadable"
+  /** Written by a newer extension than this app knows. */
+  | "version"
+  /** No text, no address, no picture. */
+  | "empty"
+  /** It names a picture that is not in its folder, or by a name no picture has. */
+  | "missing-picture"
+  /** A picture file is larger than `MAX_SHARE_PICTURE_BYTES`. */
+  | "too-large"
+  /** A picture could not be read or made safe. */
+  | "picture";
+
+const isText = (value: unknown): value is string => typeof value === "string";
+const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter(isText) : []);
+
+/** The time an id starts with (`20261222T154501123Z-…`), or null. */
+function timeOfId(id: string): number | null {
+  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{3})Z-/.exec(id);
+  if (!m) return null;
+  const [year, month, day, hour, minute, second, ms] = m.slice(1).map(Number);
+  const time = Date.UTC(year, month - 1, day, hour, minute, second, ms);
+  return isSaneTime(time) ? time : null;
+}
+
+/** Between 2000 and 9999: a time a file can carry on every platform. */
+function isSaneTime(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 946_684_800_000 && value <= 253_402_300_799_000;
+}
+
+/** A plain file name: no folder in it, not hidden, not the item's own JSON. */
+function isPictureName(name: string): boolean {
+  return name.length > 0 && name.length <= 100 && !/[/\\\u0000-\u001f]/.test(name) && !name.startsWith(".") && name !== "item.json";
+}
+
+/**
+ * Read one `item.json`. Lenient where nothing is lost by it (a missing or
+ * mistyped field is empty, unknown fields are ignored), strict about what
+ * the rest depends on: the version, and a time, without which a second
+ * attempt at the same item would name its note differently.
+ *
+ * `id` is the folder's name as the backend listed it; the id inside the file
+ * is not used.
+ */
+export function parseShareItem(id: string, json: string): ShareItem | ShareProblem {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    return "unreadable";
+  }
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return "unreadable";
+  const fields = raw as Record<string, unknown>;
+  if (fields.version !== SHARE_ITEM_VERSION) {
+    return typeof fields.version === "number" && fields.version > SHARE_ITEM_VERSION ? "version" : "unreadable";
+  }
+  const created = isSaneTime(fields.created) ? Math.trunc(fields.created) : timeOfId(id);
+  if (created === null) return "unreadable";
+
+  const pictures = texts(fields.pictures);
+  if (!pictures.every(isPictureName) || new Set(pictures).size !== pictures.length) return "missing-picture";
+
+  const item: ShareItem = {
+    id,
+    created,
+    text: isText(fields.text) ? fields.text : "",
+    sourceText: isText(fields.sourceText) ? fields.sourceText : "",
+    texts: texts(fields.texts),
+    urls: texts(fields.urls),
+    pictures,
+  };
+  return shareParagraphs(item).length === 0 && pictures.length === 0 ? "empty" : item;
+}
+
+/**
+ * An address as it goes into a note, or null when it is not a web address.
+ * Only `http` and `https` ever become links. The address is written the way
+ * the URL standard spells it (spaces and `<>` encoded), with brackets encoded
+ * as well, so that it cannot end the markdown link it sits in.
+ */
+export function webAddress(raw: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  const href = url.href.replace(/\(/g, "%28").replace(/\)/g, "%29");
+  return /[\s<>[\]]/.test(href) ? null : href;
+}
+
+/**
+ * A page title as a link's label: one line, and no character that could end
+ * the label early. Square brackets become round ones: a label is a name for
+ * the page, not its exact text.
+ */
+function linkLabel(title: string): string {
+  return title.replace(/\s+/g, " ").trim().replace(/\\/g, "\\\\").replace(/\[/g, "(").replace(/\]/g, ")");
+}
+
+/** The paragraphs of an item's note, without its pictures. */
+function shareParagraphs(item: ShareItem): string[] {
+  const own = item.text.trim();
+  const source = item.sourceText.trim();
+  const links: string[] = [];
+  const notLinks: string[] = [];
+  for (const raw of item.urls) {
+    const address = webAddress(raw);
+    if (address) {
+      if (!links.includes(address)) links.push(address);
+    } else if (raw.trim()) {
+      notLinks.push(raw.trim());
+    }
+  }
+
+  // What the other app put into the box is the page's title when there is
+  // one page to name: one link, one line
+  const title =
+    links.length === 1 && source && !source.includes("\n") && source.length <= MAX_TITLE_LENGTH && !webAddress(source)
+      ? source
+      : "";
+
+  const paragraphs: string[] = [];
+  const add = (text: string) => {
+    const trimmed = text.trim();
+    // The box, the title and an attachment often hold the same words: once is enough
+    if (trimmed && trimmed !== title && !paragraphs.includes(trimmed) && !links.includes(webAddress(trimmed) ?? "")) {
+      paragraphs.push(trimmed);
+    }
+  };
+  add(own);
+  // An attached text that is what the box started with was there to be edited
+  for (const text of item.texts) if (text.trim() !== source) add(text);
+  // Addresses that are not web addresses stay what they are: text
+  for (const text of notLinks) add(text);
+  for (const link of links) paragraphs.push(title ? `[${linkLabel(title)}](${link})` : link);
+  return paragraphs;
+}
+
+/**
+ * The text of an item's note: what was typed, then what was attached, then
+ * the links, then the pictures (`pictureLinks`: the markdown of each, in
+ * order). The same input always gives the same text; a second attempt at an
+ * item relies on that.
+ */
+export function shareNoteText(item: ShareItem, pictureLinks: string[]): string {
+  const body = [...shareParagraphs(item), ...pictureLinks].join("\n\n") + "\n";
+  // Shared text that happens to start like a settings block must stay text:
+  // read as frontmatter it would pin, archive or tag the note, and the phone
+  // would hide it
+  return splitFrontmatter(body).block ? `\n${body}` : body;
+}
+
+/** The file name (without `.md`) of an item's note: the name of an untitled note written at that time. */
+export function shareNoteStem(item: ShareItem): string {
+  return timestampName(new Date(item.created));
+}
+
+/** The file name of an item's `n`th picture (from 1). Named after the item, so a second attempt writes the same files. */
+export function sharePictureName(item: ShareItem, n: number, ext: string): string {
+  return `shared-${item.id}-${n}.${ext}`;
+}
+
+/** A file in an item's folder, beside `item.json`. */
+export interface ShareFile {
+  name: string;
+  size: number;
+}
+
+/** File access for a run. */
+export interface ShareInboxHost {
+  /** The ids of the items that are waiting, oldest first. */
+  list(): Promise<string[]>;
+  /** One item's `item.json` and the other files of its folder. Rejects when it cannot be read. */
+  read(id: string): Promise<{ json: string; files: ShareFile[] }>;
+  /** The bytes of one picture file of an item. */
+  picture(id: string, name: string): Promise<Uint8Array>;
+  /** Make a picture safe to keep. Rejects when it cannot be. */
+  prepare(bytes: Uint8Array): Promise<SafePicture>;
+  /**
+   * Save a picture under exactly `name` in the attachment folder, replacing a
+   * file of that name (it can only be this item's own, from an attempt that
+   * was cut short). Resolves to the markdown that shows it.
+   */
+  savePicture(name: string, picture: SafePicture): Promise<string>;
+  /** Write a new note named `stem` in the quick-notes folder, if nothing has that name. `modified`: ms. */
+  writeNote(stem: string, text: string, modified: number): Promise<PlaceResult>;
+  /** The item's note is written: remove the item. */
+  done(id: string): Promise<void>;
+  /** The item cannot become a note: move it out of the inbox, and keep it. */
+  setAside(id: string): Promise<void>;
+}
+
+export interface SetAside {
+  id: string;
+  problem: ShareProblem;
+}
+
+export interface DrainReport {
+  /** Notes this run wrote, or found already written by a run that was cut short. */
+  imported: number;
+  /** Items that cannot become notes. Each was moved out of the inbox and kept. */
+  setAside: SetAside[];
+  /** Items still in the inbox, because something could not be read or written just now. */
+  left: number;
+  /** True when the run ended before the last item: a write into the notes folder failed. */
+  stopped: boolean;
+}
+
+/** A write into the notes folder failed: the next item would fail the same way. */
+class VaultWriteError extends Error {
+  constructor(readonly cause: unknown) {
+    super("A write into the notes folder failed");
+    this.name = "VaultWriteError";
+  }
+}
+
+const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** What became of one item. */
+type Outcome = "imported" | "left" | ShareProblem;
+
+async function importItem(host: ShareInboxHost, id: string): Promise<Outcome> {
+  let stored: { json: string; files: ShareFile[] };
+  try {
+    stored = await host.read(id);
+  } catch (e) {
+    console.error(`[share] ${id}: could not be read just now:`, describe(e));
+    return "left";
+  }
+  const item = parseShareItem(id, stored.json);
+  if (typeof item === "string") return item;
+
+  // Every picture is made safe before anything is written: the slow part
+  // comes first, and a picture that cannot be used costs no half-made note
+  const pictures: SafePicture[] = [];
+  for (const name of item.pictures) {
+    const file = stored.files.find((f) => f.name === name);
+    if (!file) return "missing-picture";
+    if (file.size > MAX_SHARE_PICTURE_BYTES) return "too-large";
+    let bytes: Uint8Array;
+    try {
+      bytes = await host.picture(id, name);
+    } catch (e) {
+      console.error(`[share] ${id}: a picture could not be read just now:`, describe(e));
+      return "left";
+    }
+    try {
+      pictures.push(await host.prepare(bytes));
+    } catch (e) {
+      console.error(`[share] ${id}: a picture could not be made safe:`, describe(e));
+      return "picture";
+    }
+  }
+
+  try {
+    const links: string[] = [];
+    for (const [i, picture] of pictures.entries()) {
+      links.push(await host.savePicture(sharePictureName(item, i + 1, picture.ext), picture));
+    }
+    const text = shareNoteText(item, links);
+    const stem = shareNoteStem(item);
+    let placed: PlaceResult = "taken";
+    for (let n = 1; placed === "taken" && n <= MAX_NAME_TRIES; n++) {
+      placed = await host.writeNote(n === 1 ? stem : `${stem} ${n}`, text, item.created);
+    }
+    if (placed === "taken") throw new Error("No free name for the note");
+  } catch (e) {
+    throw new VaultWriteError(e);
+  }
+
+  try {
+    await host.done(id);
+  } catch (e) {
+    // The note is written. The next run finds it ("same") and removes the item then
+    console.error(`[share] ${id}: its note is written, but the item could not be removed:`, describe(e));
+  }
+  return "imported";
+}
+
+/**
+ * Turn every waiting item into a note, oldest first. Never rejects for an
+ * item's sake: what could not be done is in the report, and still in the
+ * inbox or set aside. Rejects only when the inbox itself cannot be listed.
+ *
+ * One run at a time: the caller makes sure of that.
+ */
+export async function drainShareInbox(host: ShareInboxHost): Promise<DrainReport> {
+  const report: DrainReport = { imported: 0, setAside: [], left: 0, stopped: false };
+  const ids = await host.list();
+  for (const [i, id] of ids.entries()) {
+    let outcome: Outcome;
+    try {
+      outcome = await importItem(host, id);
+    } catch (e) {
+      if (!(e instanceof VaultWriteError)) throw e;
+      console.error(`[share] ${id}: stopped, nothing removed:`, describe(e.cause));
+      report.left += ids.length - i;
+      report.stopped = true;
+      break;
+    }
+    if (outcome === "imported") {
+      report.imported++;
+    } else if (outcome === "left") {
+      report.left++;
+    } else {
+      try {
+        await host.setAside(id);
+        report.setAside.push({ id, problem: outcome });
+      } catch (e) {
+        console.error(`[share] ${id}: could not be set aside:`, describe(e));
+        report.left++;
+      }
+    }
+  }
+  return report;
+}

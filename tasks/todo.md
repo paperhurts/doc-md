@@ -1,5 +1,23 @@
 # Session scratchpad
 
+## 2026-12-22: M6, share into doc-md from other iPhone apps (#76). IN PROGRESS on `issue-76-share-extension`
+
+Plan approved by Sid 2026-12-22 (about 16:00). Branch cut from `main` at `bc827e3`; baseline `npm test`: 929 tests in 62 files. Worktree `.claude/worktrees/suspicious-shtern-800185`.
+
+- [x] 0. Branch, comment on #76, hand-over note, Rust cache seeded from the main checkout (read only)
+- [ ] 1. TypeScript core, tests first: fixtures, parse, note text, drain (`src/lib/services/shareInbox.ts`)
+- [ ] 2. Rust inbox (`src-tauri/src/share_inbox.rs`), tests first; `place` moves to `sync/files.rs`
+- [ ] 3. App wiring: store, start and foreground triggers, notice, Settings rows; browser check in mock mode
+- [ ] 4. Swift package `ShareInboxKit` with `swift test`; extension target in `project.yml`; `xcodegen generate`
+- [ ] 5. Go / no-go in the iOS 27.2 simulator (on Sid's word while her notes app is open)
+- [ ] 6. Simulator pass with the real share sheet
+- [ ] Independent review before the phone test
+- [ ] 7. Sid: three steps in Apple's developer portal; then the build on her iPhone and her test (`tasks/user.md`)
+- [ ] 8. On "test passed": push, pull request
+- [ ] 9. On her word: the iOS (TestFlight) workflow on the branch (proves CI builds and signs both targets)
+- [ ] 10. Merge on her word; close #76; follow-ups filed
+- [ ] Docs: README, `docs/MOBILE.md`, `docs/TECHNICAL_CONTEXT.md`, `RELEASING.md`, `PLAN.md` item 40, `PROJECT_STATUS.md`, `CHANGELOG.md`, `tasks/lessons.md` (also the missing "check the Mac is awake" lesson)
+
 ## 2026-12-22: M5, photos from the camera and photo library (#75). IN PROGRESS on `issue-75-photos`
 
 Plan approved by Sid 2026-12-22 (01:10). Branch cut from `main` at `d83a042`; baseline `npm test`: 850 tests in 59 files. Now: 929 in 62.

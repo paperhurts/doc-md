@@ -13,6 +13,7 @@ import {
   stripPngMetadata,
   sniffImage,
   preparePhoto,
+  makePictureSafe,
   PhotoError,
   type DecodedImage,
   type PhotoDeps,
@@ -387,5 +388,81 @@ describe("preparePhoto", () => {
       expect(error.message.length).toBeGreaterThan(20);
       expect(error.message).not.toMatch(/undefined|\[object/);
     }
+  });
+});
+
+describe("makePictureSafe (pasted and shared pictures)", () => {
+  const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  const chunk = (type: string, data: number[] = []) => [0, 0, 0, data.length, ...ascii(type), ...data, 0xaa, 0xbb, 0xcc, 0xdd];
+  const PNG_WITH_TEXT = new Uint8Array([
+    ...SIGNATURE,
+    ...chunk("IHDR", [0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]),
+    ...chunk("tEXt", ascii("Comment\0taken at home")),
+    ...chunk("IDAT", [1, 2, 3]),
+    ...chunk("IEND"),
+  ]);
+  const PNG_CLEAN = new Uint8Array([
+    ...SIGNATURE,
+    ...chunk("IHDR", [0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]),
+    ...chunk("IDAT", [1, 2, 3]),
+    ...chunk("IEND"),
+  ]);
+  const GIF = new Uint8Array(ascii("GIF89a\u0001\u0000\u0001\u0000"));
+
+  /** A decoder and encoder that must not be reached, or that hand back a clean JPEG. */
+  function deps(output: Uint8Array<ArrayBuffer> = CLEAN) {
+    return {
+      decode: vi.fn(async () => ({ width: 4000, height: 3000, source: {}, close: () => {} })),
+      encode: vi.fn(async () => new Blob([output], { type: "image/jpeg" })),
+    } satisfies PhotoDeps;
+  }
+  const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
+
+  it("a PNG keeps its pixels and loses its text chunk, without being decoded", async () => {
+    const d = deps();
+    const safe = await makePictureSafe(new Blob([PNG_WITH_TEXT]), d);
+    expect(safe.ext).toBe("png");
+    expect(safe.blob.type).toBe("image/png");
+    expect(await bytesOf(safe.blob)).toEqual(PNG_CLEAN);
+    expect(d.decode).not.toHaveBeenCalled();
+  });
+
+  it("a GIF is kept byte for byte", async () => {
+    const safe = await makePictureSafe(new Blob([GIF]), deps());
+    expect(safe.ext).toBe("gif");
+    expect(await bytesOf(safe.blob)).toEqual(GIF);
+  });
+
+  it("a camera JPEG is re-encoded, whatever it says it is", async () => {
+    const camera = jpeg(EXIF, QUANT, SOS, [1, 2, 3]);
+    for (const type of ["image/jpeg", "image/png", "image/gif", "", "text/plain"]) {
+      const d = deps();
+      const safe = await makePictureSafe(new Blob([camera], { type }), d);
+      expect(safe.ext, type).toBe("jpg");
+      expect(d.encode, type).toHaveBeenCalledTimes(1);
+      expect(checkJpeg(await bytesOf(safe.blob)), type).toBe("clean");
+    }
+  });
+
+  it("anything it has no rule for is treated as a camera's file", async () => {
+    const d = deps();
+    const safe = await makePictureSafe(new Blob([new Uint8Array(ascii("\0\0\0\u0018ftypheic"))]), d);
+    expect(safe.ext).toBe("jpg");
+    expect(d.decode).toHaveBeenCalledTimes(1);
+  });
+
+  it("a PNG that cannot be walked to its end is refused", async () => {
+    const cut = PNG_WITH_TEXT.slice(0, PNG_WITH_TEXT.length - 6);
+    await expect(makePictureSafe(new Blob([cut]), deps())).rejects.toMatchObject({ reason: "unreadable" });
+  });
+
+  it("a file no decoder can read is refused", async () => {
+    const d: PhotoDeps = {
+      decode: async () => {
+        throw new Error("not a picture");
+      },
+      encode: async () => new Blob([CLEAN]),
+    };
+    await expect(makePictureSafe(new Blob([new Uint8Array([1, 2, 3])]), d)).rejects.toBeInstanceOf(PhotoError);
   });
 });

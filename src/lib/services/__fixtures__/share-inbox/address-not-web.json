@@ -1,0 +1,13 @@
+{
+  "created": 1797954841000,
+  "id": "20261222T155401000Z-93a4b5c6",
+  "pictures": [],
+  "sourceText": null,
+  "text": "",
+  "texts": [],
+  "urls": [
+    "javascript:alert(1)",
+    "file:///etc/passwd"
+  ],
+  "version": 1
+}
