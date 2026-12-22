@@ -1,7 +1,7 @@
 # Mobile App Design (Phase 13)
 
 Goal: a doc-md app on Sid's iPhone good enough to **retire Google Keep**. Android follows.
-Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPhone from TestFlight. M2, the Keep-style shell (#73), is done (2026-12-11). M3 sync (#21) is done (2026-12-12): Mac and iPhone stay in step through `paperhurts/dm-notes` (see "Sync engine"). M4, the Google Keep import (#74), is built (2026-12-12) and waiting for the run against Sid's own export (see "Google Keep import from Takeout").
+Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPhone from TestFlight. M2, the Keep-style shell (#73), is done (2026-12-11). M3 sync (#21) is done (2026-12-12): Mac and iPhone stay in step through `paperhurts/dm-notes` (see "Sync engine"). M4, the Google Keep import (#74), is done (2026-12-21): Sid's own export was imported on the Mac and is on her phone, in Keep's order (see "Google Keep import from Takeout").
 
 ## Decisions
 

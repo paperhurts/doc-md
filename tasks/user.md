@@ -1,6 +1,8 @@
-# M4, import from Google Keep (#74): your export imports cleanly; the phone is the last step
+# M4, import from Google Keep (#74): DONE. Your test passed on 2026-12-21; your Keep notes are in doc-md and on your phone
 
-Branch `issue-74-keep-import`, in the worktree `.claude/worktrees/exciting-rosalind-015603`. Nothing is pushed. That checkout is now on `issue-126-preview-fixes`, which is the import branch plus the two Split-view fixes (next section), so the test app shows both. Your normal doc-md, your vault and your phone are untouched. **The commands in this file start from your doc-md folder** (the main checkout); I ran each of them with the full path to that folder in front.
+Branch `issue-74-keep-import`, pushed after your "test passed"; its pull request closes #74 and is merged when you say so. **The commands in this file start from your doc-md folder** (the main checkout). The steps below are kept for the record.
+
+**From now on:** your notes are in the notes folder you chose on 2026-12-21, which syncs with `paperhurts/dm-notes`. The test app that you used is a separate copy of doc-md with its own settings. In your normal doc-md, open that folder (Switch, in the sidebar). The connection is kept in the Mac's keychain per notes folder, so it should be found; macOS may ask once whether doc-md may use it. If Settings → Sync says it is not connected, connect again with the same repository and a token: connecting never deletes or overwrites.
 
 **What it is:** a command on the computer, **Import from Google Keep…** (command palette, Ctrl/⌘ + K). You choose the unzipped `Takeout/Keep` folder, it shows what it found, and after **Import** it writes one note per Keep note into `keep/`, pictures into `attachments/keep/`, and gives a report. Each note keeps the date it was last edited in Keep, so the phone's grid shows them in the order you know. It never replaces a file, and running it twice imports nothing twice.
 
@@ -59,7 +61,9 @@ Nothing reaches your real vault or your phone in this part. The scratch vault is
 6. Open one of your checklists, switch to **Preview** (top right of the editor) and tick a box: it stays ticked, and the note's file says `[x]`. Then switch to **Split**: the right-hand pane shows the boxes with their text, no `[ ]` beside a box, no heading made of "tags: …", and a note typed line by line shows line by line (the Split-view fixes in the section below).
 7. **Spot-check ten notes of your choice** against Keep: a long one, a checklist, one with labels, one with a picture, a pinned one, an archived one, an untitled one, one with an odd title, your oldest and your newest.
 
-## Part 3: for real, and onto the phone
+## Part 3: for real, and onto the phone. PASSED 2026-12-21
+
+**Passed.** The import into your notes folder was identical to the rehearsal. You took out what you did not want on GitHub, then connected sync yourself. The first sync carried the notes and pictures up in one commit, with Keep's date on every note; a change made on another device reached the Mac two minutes later; your phone's notes came down. On the phone the notes, their dates, pins, archive and labels were as expected, and you said "test passed".
 
 **This part puts the imported notes on GitHub, in your private notes repository `paperhurts/dm-notes`.** That is how they reach the phone; I checked on 2026-12-13 that the repository is private. Sync stores every note there as plain text, so the order below leaves a moment, before sync is connected, to take out anything that should not be there.
 
@@ -73,10 +77,12 @@ Nothing reaches your real vault or your phone in this part. The scratch vault is
 
 ## When it is all done: the copies of your export
 
-Each of these holds your Keep notes. I delete none of them without your word; when the import is on your phone, tell me which should go.
+Each of these holds your Keep notes, including the ones you took out before syncing. I delete none of them without your word; tell me which should go.
 
 - The `.zip` you downloaded on the Mac (Downloads) and the one in `sidignore/` in the main checkout (git ignores that folder on this Mac through a local rule).
-- `~/keep-takeout/`: the unzipped export (`export`), the rehearsal (`dry-run-vault`) and the scratch vault (`scratch-vault`).
+- `~/keep-takeout/`: the unzipped export (`export`), the two rehearsals (`dry-run-vault`, `dry-run-vault-2`), the scratch vault (`scratch-vault`) and the lists of notes to review.
+- The Mac's Trash, if you put pictures there during the clean-up.
+- Google Keep itself, once you trust what is in doc-md.
 - The copy on your Windows PC.
 
 ## To undo an import
@@ -90,9 +96,9 @@ Imported notes are in `keep/` and their attachments in `attachments/keep/`, and 
 - **Not carried over:** colours, who a note was shared with, reminders, and bold / italics / headings inside a note (the text comes over plain; #125).
 - **Split view:** the three things that looked wrong there with every note (a `[ ]` beside each checkbox, frontmatter as a big heading, lines run together) are fixed on this branch; see the next section.
 
-# Split view: `[ ]` beside checkboxes, frontmatter as a heading, lines run together (#126, #127, #124): fixed, waiting for your look
+# Split view: `[ ]` beside checkboxes, frontmatter as a heading, lines run together (#126, #127, #124): DONE, you looked at it on your own notes on 2026-12-21
 
-You asked for the bugs found on the way to be fixed while Takeout prepares the export. Branch `issue-126-preview-fixes`, stacked on the import branch in the same worktree. Not pushed.
+You asked for the bugs found on the way to be fixed while Takeout prepares the export. Branch `issue-126-preview-fixes`, stacked on the import branch in the same worktree. Pushed after your "test passed"; its pull request closes #126, #127 and #124 and is merged after the import's, when you say so.
 
 **What was wrong** (on `main`, with every note, only in the right-hand pane of Split view): a task line showed as "☐ [ ] Milk", and a note with frontmatter (pinned, labelled or imported) opened with a rule and a line like "pinned: true tags: [shopping]" in heading size.
 
@@ -116,13 +122,33 @@ cd .claude/worktrees/exciting-rosalind-015603 && npx vite --port 5426 --strictPo
 
 ---
 
+---
+
+# Windows pass (#88): done 2026-12-15, everything passed
+
+You ran sections B to E by hand on the Windows PC; I ran section A and checked the files, the repository and Credential Manager from the shell. Every box on #88 is ticked. The table is in `PROJECT_STATUS.md` → "Recent Work (2026-12-13 → 15, Windows pass #88)". One bug came out of it: **#129**, Esc in the command palette leaves the note without a cursor.
+
+## Left for you, none of it urgent
+- **Delete the test token** on github.com → Settings → Developer settings → Fine-grained tokens. It only reaches `paperhurts/dm-notes-wintest`, and the PC no longer stores it.
+- **The throwaway repository** `paperhurts/dm-notes-wintest` (private) and **the scratch vault** `.verify\win-pass-vault` are still there. Say the word and I delete them, or delete them yourself.
+- **Your real vault on Windows is not connected.** To connect it: open it in doc-md, Ctrl + `,` → Sync, repository `paperhurts/dm-notes`, a token for that repository, Connect. The app says what it will upload and download before it does anything.
+- **`cargo tauri` on this PC is 2.10.1**, older than the project's 2.13.0. Either run the app with `npx tauri dev`, or update once:
+
+```powershell
+cargo install tauri-cli --version 2.13.0 --locked
+```
+
+- **The installers** from this pass are in `src-tauri\target\release\bundle\` (`msi\doc-md_0.3.0_x64_en-US.msi`, `nsis\doc-md_0.3.0_x64-setup.exe`). They built; nobody installed them.
+
+---
+
 # M3 sync (#21): done, merged as PR #119; on your phone since 2026-12-12
 
 Your tests passed on the Mac and on the iPhone, and again on TestFlight build 0.3.0 (7). The steps you ran, and the results, are in this file's history at commit `41b3633`.
 
-- **The Mac test set-up is gone**, removed on your word (2026-12-12): the "doc-md (sync test)" app's settings, its keychain entry, its scratch vault and its worktree. Nothing on the Mac is connected to `paperhurts/dm-notes` at the moment; the phone is. The token you made for that test still exists on GitHub; revoke it there if the phone uses a different one.
+- **The Mac test set-up is gone**, removed on your word (2026-12-12): the "doc-md (sync test)" app's settings, its keychain entry, its scratch vault and its worktree. Since 2026-12-21 your notes folder on the Mac is connected to `paperhurts/dm-notes` (top of this file); the phone has been since 2026-12-12. The token you made for that test still exists on GitHub; revoke it there if the phone uses a different one.
 - **To connect a computer:** README → "Sync between devices". Connecting never deletes anything.
-- **Windows** is the one check left: #88.
+- **Windows** passed on 2026-12-15 with a scratch vault and a throwaway repository (#88, the section above). Your real vault there is still to connect.
 - The test left a few commits in `paperhurts/dm-notes`. It is private and the history does no harm.
 
 ---
@@ -148,7 +174,7 @@ After the PR merges: GitHub → Actions → **iOS (TestFlight)** → Run workflo
 
 ## Still open, when you have a moment
 - **Autocorrect in notes is on**, as you asked, since Return in checklists behaved on your phone. If it ever adds blank lines with an external keyboard, the switch is in ☰ → Settings (that case is #98).
-- **#88, Windows re-test** (about 10 minutes next time you're on the PC): `git pull`, `npm ci`, `cargo tauri dev`, then the #88 checklist. It now also covers this work's desktop changes: tabs reopening after a restart, "New note" never replacing an existing note, renames onto a taken name being refused.
+- **#88, Windows re-test:** done 2026-12-15, everything passed (the Windows pass section above).
 - **TestFlight builds expire after 90 days.** The current one, `0.3.0.7`, was uploaded on Dec 12, 2026, so it runs out around Mar 12, 2027 (TestFlight shows the exact date); a new build resets the clock.
 
 ## What's next (your pick)

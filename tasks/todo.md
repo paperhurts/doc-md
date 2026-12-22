@@ -1,8 +1,8 @@
 # Session scratchpad
 
-## 2026-12-12: #126, #127 and #124, Split-view preview. FIXED, waiting for Sid's look
+## 2026-12-12 → 2026-12-21: #126, #127 and #124, Split-view preview. DONE, Sid's look passed
 
-Branch `issue-126-preview-fixes`, stacked on `issue-74-keep-import`, same worktree. Not pushed.
+Branch `issue-126-preview-fixes`, stacked on `issue-74-keep-import`, same worktree. Pushed 2026-12-21, after the import branch.
 
 - [x] Failing tests first (`src/lib/editor/markdown.test.ts`, 16 tests, 10 failing on the old code)
 - [x] #126: the task marker is cut from the tokens, not from the source text while rendering
@@ -10,11 +10,12 @@ Branch `issue-126-preview-fixes`, stacked on `issue-74-keep-import`, same worktr
 - [x] #124, on Sid's yes (22:24): `breaks: true`, six tests first (four failing)
 - [x] `npm test` (743), `npm run build`, browser mock mode (Groceries, Welcome and the two-line note in Split)
 - [x] Docs: README, CHANGELOG, PLAN, PROJECT_STATUS, `tasks/user.md`
-- [ ] Sid's look (Part 1 of the import test, step 7, or the browser steps in `tasks/user.md`)
+- [x] Sid's look: 2026-12-21, on her own imported notes in the desktop test app (Part 2 of the import test)
 - [x] The unused checkout `.claude/worktrees/issue-126-split-preview` and its empty branch: removed on Sid's yes
-- [ ] On her go-ahead: push after the import branch, PR "Closes #126, closes #127, closes #124"
+- [x] On her "test passed": `main` and the import branch merged in, pushed, PR "Closes #126, closes #127, closes #124"
+- [ ] Merge after the import's pull request, when Sid asks
 
-## 2026-12-12: M4, Google Keep import from Takeout (#74). BUILT, waiting for Sid's test
+## 2026-12-12 → 2026-12-21: M4, Google Keep import from Takeout (#74). DONE, Sid's test passed
 
 Plan (approved by Sid 2026-12-12): `~/.claude/plans/tranquil-puzzling-frost-of-6c5363ca-f5f0-4cea-a33f-dc53830f6f83.md`.
 Branch `issue-74-keep-import` in the worktree `.claude/worktrees/exciting-rosalind-015603`. Not pushed.
@@ -33,8 +34,9 @@ Decided in the plan: file time = Keep's edit time (sync carries it); untitled no
 - [x] 9. Docs: README, MOBILE, TECHNICAL_CONTEXT, CHANGELOG, PLAN, PROJECT_STATUS, `tasks/user.md`
 - [x] 10. Sid, Part 1 (the invented export in the test app): skipped, by agreement; Part 2 goes through the same folder dialog and file code with the real export
 - [x] 11. Sid's export (2026-12-13 and 2026-12-21): survey (no unknown field, so no sample notes were read), rehearsal, empty notes skipped by her decision, import in the desktop test app into a scratch vault, identical to the rehearsal, verify, second run, her spot-checks. PASSED
-- [ ] 12. Sid's export into the vault that syncs; the phone shows the notes in Keep's order
-- [ ] 13. On "test passed": push, PR "Closes #74", bind it, merge when Sid asks
+- [x] 12. Sid's export into the vault that syncs; the phone shows the notes in Keep's order (2026-12-21: imported before sync was connected, cleaned up by her, then synced; "test passed")
+- [x] 13. On "test passed": `main` merged in, every check rerun, pushed, PR "Closes #74"
+- [ ] 14. Merge when Sid asks; then the copies of her export are removed on her word
 
 ## 2026-12-12: outside PR #109 for #100 (Ctrl/Cmd+I italic). DONE, merged as PR #109
 
@@ -70,7 +72,7 @@ Sid's calls: desktop and phone both automatic; conflicts = notice + list in Sett
 - [x] The Mac account name taken out of the handoff's paths, in the files and in the then-unpushed commits (the repository is public)
 - [x] Pushed; PR #119 ("Closes #21", "Closes #115"); note on #79 (Android needs its own way to finish a sync after the app is hidden)
 - [x] After the merge, Sid: TestFlight build 0.3.0 (7) installed over the development build; put-away check passed on it (saved 20:11:00.9, in the repository 20:11:06)
-- [ ] Windows, on #88
+- [x] Windows, on #88: passed 2026-12-15
 
 ## 2026-12-09 → 12-11: M2 mobile shell (#73) + reopen open notes (#84). DONE, pushed as a PR
 
@@ -157,7 +159,7 @@ Plan: ~/.claude/plans/vast-yawning-clover.md (three phases, two PRs).
 - [x] Desktop regression on the Mac: Sid passed it (tray, watcher, stickies, settings, zoom)
 - [x] Pushed + PR #85 (Phase A and B together: one PR instead of two, since the device work landed on the same branch)
 - [x] CI green on #85; merged (b9854c8)
-- [ ] Windows desktop re-test after the Tauri upgrade → split out as #88 (Sid, next time on the PC)
+- [x] Windows desktop re-test after the Tauri upgrade → #88, passed 2026-12-15
 - [x] Phase C: Sid's Apple setup + 3 secrets; TestFlight 0.3.0.3 (Xcode 26.6, default icon), then **0.3.0.5** (Xcode 27.2, MD icon, no warnings). Notes survived the updates
 - [x] PR #87 merged (94b9293): preflight API check, xcode-27 image, real icon, Rust cache keyed on Xcode; #86 closed
 - [x] #72 closed; follow-ups #84, #88
