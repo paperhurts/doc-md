@@ -5,11 +5,11 @@
 ### Prerequisites
 - **Node.js** 18+ (for frontend build)
 - **Rust** (stable toolchain, for Tauri backend)
-- **Tauri CLI**: `npm run tauri` (via `@tauri-apps/cli` devDependency)
+- **Tauri CLI**: `npx tauri …` or `npm run tauri …` (the `@tauri-apps/cli` devDependency). Use these and not a globally installed `cargo tauri`: that one is whatever version was installed on the machine (the Windows PC still had 2.10.1 after the project moved to 2.13.0, #134), and the CLI is also the bundler
 
 ### Development
 ```bash
-cargo tauri dev          # Full app with hot reload
+npx tauri dev            # Full app with hot reload
 npm run dev              # Frontend only (no Tauri shell)
 npm run build            # Frontend production build
 cargo build              # Rust backend only (from src-tauri/)
@@ -55,7 +55,7 @@ One codebase; desktop-only features are gated on both sides.
   - **No watcher.** `visibilitychange` → hidden calls `syncStore.beforeSuspend()` (`vaultStore.flushAll()`, then a sync pass if connected); → visible calls `vaultStore.refreshFromDisk()`, which re-reads only notes whose `modified` time moved (`linkIndex.syncWithTree`).
   - **Debug log.** `services/debugLog.ts`, installed from `main.ts` on mobile only; viewed in the phone's Settings.
   - **Old Safari.** The iOS minimum is 15.0: no regex lookbehind (a syntax error before Safari 16.4 would stop the whole bundle), no `Array.prototype.at`, no `dvh` units in new code.
-- **Generated-file churn**: tauri-build rewrites `src-tauri/gen/schemas/acl-manifests.json` for whichever target built last. An iOS build drops the desktop-only `global-shortcut` plugin from it. Don't commit that variant: `git checkout -- src-tauri/gen/schemas/acl-manifests.json`, or run a desktop `cargo check` before committing.
+- **Generated-file churn**: tauri-build rewrites `src-tauri/gen/schemas/acl-manifests.json` for whichever target built last. An iOS build drops the desktop-only `global-shortcut` plugin from it. Don't commit that variant: `git checkout -- src-tauri/gen/schemas/acl-manifests.json`, or run a desktop `cargo check` before committing. The per-platform schemas next to it (`windows-schema.json`, `macOS-schema.json`, `iOS-schema.json`) are each written only by a build on that platform: after a Tauri upgrade, build once on each and commit the result (the Windows one stayed at 2.10 until #134).
 
 ### Data flow
 ```
@@ -90,7 +90,7 @@ User action → Svelte component → VaultStore → Tauri IPC (file I/O only) �
 - Mock engine: `startTranscription()` outside Tauri runs a 1.2 s interval over a canned script, alternating sources, each line partial-then-final; model downloads emit fake progress. Fully drives the UI at :5420 and in Vitest (fake timers).
 
 ### Transcription engine (`src-tauri/src/transcription/`, Cargo feature `transcription`, default-ON)
-- **Feature gate**: `all(desktop, feature = "transcription")`; deps (`whisper-rs`, `cpal`, `ureq`) are optional + desktop-target-gated. Default-ON so CI/release always build it; `cargo tauri dev -- --no-default-features` for lean dev builds. **Build toolchain: CMake + LLVM/libclang** (whisper.cpp via CMake, bindgen needs libclang — the `WHISPER_DONT_GENERATE_BINDINGS` shortcut does NOT work on Windows: the shipped bindings are Linux-generated and their glibc struct-size asserts fail under MSVC).
+- **Feature gate**: `all(desktop, feature = "transcription")`; deps (`whisper-rs`, `cpal`, `ureq`) are optional + desktop-target-gated. Default-ON so CI/release always build it; `npx tauri dev -- --no-default-features` for lean dev builds. **Build toolchain: CMake + LLVM/libclang** (whisper.cpp via CMake, bindgen needs libclang — the `WHISPER_DONT_GENERATE_BINDINGS` shortcut does NOT work on Windows: the shipped bindings are Linux-generated and their glibc struct-size asserts fail under MSVC).
 - **audio.rs**: mic = default input device; system audio = WASAPI loopback — `build_input_stream` on the default *output* device using `default_output_config()` (input-config calls fail on render devices). Callbacks downmix + linear-resample to 16 kHz mono (`chunker::to_mono_16k`) and send over mpsc. Streams die on default-device switch: capture loop rebuilds with 1 s backoff, gives up with a status event after 5 straight failures (mic failure message includes the Windows privacy-settings hint).
 - **chunker.rs** (pure, unit-tested): energy-based VAD. Finals flush at a >= 700 ms trailing-silence boundary (natural pause = clean cut — the plan's overlap+dedup was dropped for v1 simplicity; hard cap 12 s can clip mid-word, documented tradeoff) or at the 12 s cap; partial snapshots of the growing buffer every >= 2.5 s (throttled to 3x the last inference cost so slow machines don't fall behind); all-silent audio is discarded. Timestamps derive from consumed-sample counts.
 - **Silence synthesis**: WASAPI loopback emits nothing while the machine is quiet — the engine thread synthesizes zero-samples from wall-clock gaps (> 400 ms) for the system source so pause-flushes fire and timestamps track real time.
