@@ -1,6 +1,6 @@
 # Session scratchpad
 
-## 2026-12-21: Windows pass follow-ups. FIXED, TESTED TWICE IN THE NATIVE APP, PUSHED on Sid's word; each pull request merges when CI passes
+## 2026-12-21: Windows pass follow-ups. FIXED, TESTED TWICE IN THE NATIVE APP, PUSHED on Sid's word as pull request #151, which merges when CI passes
 
 - [x] #129 palette gives focus back: failing test first, fix, 8 tests
 - [x] #131 search, Settings, graph, dialogs take focus and give it back (filed; found in the browser)
@@ -17,11 +17,12 @@
 - [x] All six branches with `main` on `test-windows-followups-2`: 851 frontend tests, 107 Rust tests, build, browser check, native app starts
 - [x] The nine keyboard steps once more in the native app, on the combined build (23:27 to 23:34): all passed; rename, delete and the no-pause checks too
 - [x] `main` moved a third time (PR #148): merged into all five branches; the two that carried my #145 fix take main's files instead
-- [x] Pushed on Sid's word ("test if you think it is needed, otherwise merge after CI passes"): five branches, one PR each, set to merge when CI passes; they close #101, #129, #131–#135, #144, #147
+- [x] Pushed on Sid's word ("test if you think it is needed, otherwise merge after CI passes"): the five branches together as one pull request, #151 (branch `issue-129-windows-pass-followups`), set to merge when CI passes; it closes #101, #129, #131–#135, #144, #147, #150. One pull request and not five: `main` wants each one up to date with it
+- [x] #150 filed and fixed in the same pull request (two `tsc` errors that came with #148's test file)
 - [x] #149 filed (after deleting the open note the keyboard is on nothing until a click; seen in the second test, not a regression)
 - [ ] Sid: answer the Windows dialog waiting on the PC ("Let Claude turn off the screenshot border…"); I clicked past it and did not answer it
-- [ ] After the merges: last docs pass (PR numbers, the Open Issues list), and the main checkout on the PC back on `main`
-- [ ] After the merges, on Sid's word: delete `test-windows-followups`, `test-windows-followups-2`, `issue-145-windows-reserved-fixture` and the worktrees under `.claude/worktrees/`
+- [ ] After the merge: the main checkout on the PC back on `main` (`git checkout main`, `git pull`)
+- [ ] After the merge, on Sid's word: delete `test-windows-followups`, `test-windows-followups-2`, `issue-145-windows-reserved-fixture`, the five issue branches, `issue-129-windows-pass-followups` and the worktrees under `.claude/worktrees/`
 
 ## 2026-12-12 → 2026-12-21: #126, #127 and #124, Split-view preview. DONE, Sid's look passed
 
