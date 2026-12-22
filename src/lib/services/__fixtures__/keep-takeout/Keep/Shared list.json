@@ -1,0 +1,28 @@
+{
+  "color": "DEFAULT",
+  "isTrashed": false,
+  "isPinned": false,
+  "isArchived": false,
+  "listContent": [
+    {
+      "textHtml": "<p dir=\"ltr\" style=\"line-height:1.38;margin-top:0.0pt;margin-bottom:0.0pt;\"><span style=\"font-size:7.2pt;font-family:'Google Sans';color:#000000;background-color:transparent;font-weight:400;font-style:normal;font-variant:normal;text-decoration:none;vertical-align:baseline;white-space:pre;white-space:pre-wrap;\">Tent pegs</span></p>",
+      "text": "Tent pegs",
+      "isChecked": false
+    }
+  ],
+  "title": "Shared list",
+  "userEditedTimestampUsec": 1714550400000000,
+  "createdTimestampUsec": 1714550400000000,
+  "sharees": [
+    {
+      "isOwner": true,
+      "type": "USER",
+      "email": "owner@example.com"
+    },
+    {
+      "isOwner": false,
+      "type": "USER",
+      "email": "friend@example.com"
+    }
+  ]
+}

@@ -7,6 +7,7 @@
   import { popOutSticky, toggleAllStickies } from "../services/stickyWindows";
   import { triggerCapture } from "../services/screenshot";
   import { dialogStore } from "../stores/dialogs.svelte";
+  import { keepImportStore } from "../stores/keepImport.svelte";
   import { isMobile } from "../services/platform";
   import { rememberFocus } from "../services/focusReturn";
 
@@ -56,6 +57,7 @@
     { label: "Graph view", shortcut: "Ctrl+Shift+G", action: () => ongraph() },
     { label: "Pop out as sticky note", action: () => { onclose(); if (vaultStore.activeFilePath) popOutSticky(vaultStore.activeFilePath); }, desktopOnly: true },
     { label: "Toggle sticky notes", action: () => { onclose(); toggleAllStickies(); }, desktopOnly: true },
+    { label: "Import from Google Keep…", action: () => { onclose(); keepImportStore.start(); }, desktopOnly: true },
     { label: "Switch theme...", action: () => { mode = "themes"; query = ""; selectedIndex = 0; } },
     { label: "Settings", shortcut: "Ctrl+,", action: () => onsettings() },
   ];

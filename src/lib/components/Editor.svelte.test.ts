@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { mount, unmount, flushSync, tick } from "svelte";
 import { EditorView } from "@codemirror/view";
 import { undo } from "@codemirror/commands";
@@ -127,6 +127,49 @@ describe("Editor external content and undo (#91)", () => {
     // The typing is gone, the appended line stays
     expect(view.state.doc.toString()).toBe("line one\n[me] appended\n");
     expect(changes).toEqual(["TYPED line one\n", "line one\n[me] appended\n"]);
+    await cleanup();
+  });
+});
+
+describe("Editor save shortcut (#137)", () => {
+  async function mountEditor() {
+    const target = document.createElement("div");
+    document.body.appendChild(target);
+    const onsave = vi.fn();
+    const app = mount(Editor, { target, props: { content: "hello", onsave } });
+    flushSync();
+    await tick();
+    const view = EditorView.findFromDOM(target)!;
+    /** A key typed in the editor, bubbling like a real one. */
+    const press = (init: KeyboardEventInit) =>
+      view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+    const cleanup = async () => {
+      await unmount(app);
+      target.remove();
+    };
+    return { onsave, press, cleanup };
+  }
+
+  it("Ctrl+S and ⌘S save", async () => {
+    const { onsave, press, cleanup } = await mountEditor();
+    press({ key: "s", ctrlKey: true });
+    press({ key: "s", metaKey: true });
+    expect(onsave).toHaveBeenCalledTimes(2);
+    await cleanup();
+  });
+
+  it("Ctrl+S saves with Caps Lock on, when the key arrives as S", async () => {
+    const { onsave, press, cleanup } = await mountEditor();
+    press({ key: "S", ctrlKey: true });
+    expect(onsave).toHaveBeenCalledTimes(1);
+    await cleanup();
+  });
+
+  it("Shift+S with Ctrl or ⌘ (strikethrough) is not Save", async () => {
+    const { onsave, press, cleanup } = await mountEditor();
+    press({ key: "S", ctrlKey: true, shiftKey: true }); // Windows, Linux, and Control on a Mac
+    press({ key: "s", metaKey: true, shiftKey: true }); // ⌘Shift+S as macOS sends it
+    expect(onsave).not.toHaveBeenCalled();
     await cleanup();
   });
 });
