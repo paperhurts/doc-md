@@ -36,11 +36,10 @@ function mountPalette() {
 const input = () => target.querySelector("input") as HTMLInputElement;
 const backdrop = () => target.firstElementChild as HTMLElement;
 
-/** Open the palette and let it take focus (it does so after a short timer). */
+/** Open the palette. It takes focus as it opens: no timer is advanced here (#147). */
 function open(props: { open: boolean }) {
   props.open = true;
   flushSync();
-  vi.advanceTimersByTime(50);
   expect(document.activeElement).toBe(input());
 }
 

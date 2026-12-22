@@ -14,18 +14,24 @@
   $effect(() => {
     if (req) {
       value = req.initial ?? "";
-      if (req.kind === "prompt") {
+      // The phone focuses a prompt's text box from a timer, as it was tested
+      // there. The desktop does it in the effect below, at once.
+      if (req.kind === "prompt" && isMobile()) {
         setTimeout(() => inputEl?.focus(), 30);
       }
     }
   });
 
   // A dialog takes keyboard focus while it is up, and gives it back to
-  // whatever had it when it goes (#131). A prompt focuses its text box (the
-  // timer above). A confirm or an alert has no text box, so the dialog itself
-  // is focused: without that, Enter and Esc never reached it, and typing went
-  // into the note behind it. `req` is the only trigger; a queued request that
-  // takes over runs this again.
+  // whatever had it when it goes (#131). A prompt focuses its text box. A
+  // confirm or an alert has no text box, so the dialog itself is focused:
+  // without that, Enter and Esc never reached it, and typing went into the
+  // note behind it. `req` is the only trigger; a queued request that takes
+  // over runs this again.
+  //
+  // What had focus is read first, then the dialog is focused, in the same
+  // effect and with no timer: the prompt's old 30 ms timer left the keyboard
+  // in the note for that long (#147).
   //
   // Desktop only. On the phone a focus made outside a tap does not raise the
   // keyboard, so handing focus back to a note would leave it focused with no
@@ -33,7 +39,8 @@
   $effect(() => {
     if (!req || isMobile()) return;
     const giveFocusBack = rememberFocus();
-    if (req.kind !== "prompt") untrack(() => panelEl)?.focus({ preventScroll: true });
+    const takesKeys = req.kind === "prompt" ? untrack(() => inputEl) : untrack(() => panelEl);
+    takesKeys?.focus({ preventScroll: true });
     return () => giveFocusBack(backdropEl);
   });
 

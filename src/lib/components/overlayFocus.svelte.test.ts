@@ -80,7 +80,7 @@ function type(input: HTMLInputElement, text: string) {
   flushSync();
 }
 
-/** Let an overlay's "focus my text box" timer run. */
+/** Let the page settle, timers included (only the phone's prompt still focuses from one, #147). */
 function settle() {
   flushSync();
   vi.advanceTimersByTime(60);
@@ -281,5 +281,64 @@ describe("in-app dialogs", () => {
     flushSync();
     expect(await answer).toBe(false);
     expect(document.activeElement).toBe(note);
+  });
+});
+
+// The palette, search and a prompt used to focus their text box from a timer
+// (50, 50 and 30 ms). Until it ran, the keyboard was still in the note: a key
+// sent right behind the shortcut was typed into the note, and Esc did not
+// close what had just opened (#147). Fake timers are on and none is advanced
+// in these tests, so a focus that waits for a timer never happens here.
+describe("the keyboard moves as the overlay appears, not a moment later (#147)", () => {
+  it("the command palette", () => {
+    const app = renderApp();
+    app.state.palette = true;
+    flushSync();
+
+    expect(document.activeElement).toBe(paletteInput(app.palette));
+  });
+
+  it("search", () => {
+    const app = renderApp();
+    app.state.search = true;
+    flushSync();
+
+    expect(document.activeElement).toBe(app.search.querySelector("input"));
+  });
+
+  it("a prompt", async () => {
+    const app = renderApp();
+    const answer = dialogStore.prompt("Note name:");
+    flushSync();
+
+    expect(document.activeElement).toBe(app.dialogs.querySelector("input"));
+    dialogStore.cancel();
+    flushSync();
+    expect(await answer).toBeNull();
+  });
+
+  it("Esc sent straight after the palette's shortcut closes the palette", () => {
+    const app = renderApp();
+    app.state.palette = true;
+    flushSync();
+    press("Escape");
+
+    expect(app.state.palette).toBe(false);
+    expect(document.activeElement).toBe(note);
+  });
+
+  // The phone focuses a prompt the way it was tested there: from the timer.
+  it("on the phone, a prompt is still focused from its timer", async () => {
+    window.history.replaceState(null, "", "/?mobile=1");
+    const app = renderApp();
+    const answer = dialogStore.prompt("Note name:");
+    flushSync();
+    expect(document.activeElement).toBe(note);
+
+    vi.advanceTimersByTime(30);
+    expect(document.activeElement).toBe(app.dialogs.querySelector("input"));
+    dialogStore.cancel();
+    flushSync();
+    expect(await answer).toBeNull();
   });
 });

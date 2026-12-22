@@ -127,18 +127,23 @@
       mode = "commands";
       query = "";
       selectedIndex = 0;
-      setTimeout(() => inputEl?.focus(), 50);
     }
   });
 
   // The palette takes keyboard focus while it is open. When it closes, by
   // Esc, a click outside, a command or Ctrl+K again, focus goes back to
   // whatever had it, so typing carries on in the note (#129). `open` is the
-  // only trigger: what had focus is read once, as the palette opens and before
-  // the timer above moves focus to the text box; the cleanup runs on close.
+  // only trigger; the cleanup runs on close.
+  //
+  // The order matters: what had focus is read first, then the text box is
+  // focused, in the same effect and with no timer. An effect runs once the
+  // palette is on the page, so the text box is there to focus. A timer left
+  // the keyboard in the note for its 50 ms: a key sent right behind Ctrl+K was
+  // typed into the note, and Esc did not close the palette (#147).
   $effect(() => {
     if (!open) return;
     const giveFocusBack = rememberFocus();
+    inputEl?.focus();
     return () => giveFocusBack(backdropEl);
   });
 

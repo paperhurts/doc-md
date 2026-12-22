@@ -18,17 +18,18 @@
     if (open && inputEl) {
       query = "";
       results = [];
-      setTimeout(() => inputEl?.focus(), 50);
     }
   });
 
   // Search takes keyboard focus while it is open; when it closes, focus goes
-  // back to whatever had it (#131). `open` is the only trigger: what had focus
-  // is read once, as search opens and before the timer above moves focus to
-  // the text box; the cleanup runs on close.
+  // back to whatever had it (#131). `open` is the only trigger; the cleanup
+  // runs on close. What had focus is read first, then the text box is focused,
+  // in the same effect and with no timer: a timer left the keyboard in the
+  // note for its 50 ms (#147).
   $effect(() => {
     if (!open) return;
     const giveFocusBack = rememberFocus();
+    inputEl?.focus();
     return () => giveFocusBack(backdropEl);
   });
 
