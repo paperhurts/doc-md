@@ -1,3 +1,21 @@
+# #145: `main` could not be checked out on Windows. Fixed; one command on the PC shows it
+
+**What was wrong.** The Google Keep import (#142) added invented test notes. One of them tests a note titled `CON`, and its file was named `CON.json`. Windows keeps `CON` for a device, with any extension, so on the PC `git pull`, `git checkout main` and every new branch stopped with `error: invalid path '…/Keep/CON.json'`. The Mac and CI (Linux) accept the name, so nothing here noticed. It was found on the Windows PC an hour after the merge.
+
+**What changed.** The file is now `Device name.json`; the title `CON` is still inside it, so the import is tested as before. A new test (`src/lib/services/repoFileNames.test.ts`) fails when any file in the project has a name Windows cannot hold. I wrote it first and it failed on `CON.json`. All 790 tests and the build pass. Nothing in the app changed.
+
+**What I could not check:** the checkout on Windows itself. This session is on the Mac.
+
+**Your check, on the Windows PC, in your doc-md folder** (after the pull request is merged):
+
+```powershell
+git pull
+```
+
+**Expected:** it finishes and lists the changed files, with no "invalid path". If your folder was left half-way by the failed pull, `git status` says so; tell me what it prints before doing anything else.
+
+---
+
 # M4, import from Google Keep (#74): DONE. Your test passed on 2026-12-21; your Keep notes are in doc-md and on your phone
 
 Merged on 2026-12-21 as pull request #142, on your word (it landed with #143, which contained it); #74 is closed. **The commands in this file start from your doc-md folder** (the main checkout). The steps below are kept for the record.
