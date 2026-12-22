@@ -161,7 +161,7 @@ fn apple_reason(code: i32, phone: bool) -> Option<&'static str> {
             "macOS could not show the keychain's permission prompt just then: the Mac was asleep or its screen was locked.",
         ),
         // errSecUserCanceled
-        (-128, _) => Some("The keychain's permission prompt was closed without an answer."),
+        (-128, _) => Some("The keychain's permission prompt was cancelled or closed, so nothing was handed over."),
         // errSecAuthFailed
         (-25293, _) => Some(
             "The keychain did not hand it over: its permission prompt was denied, or the password typed into it was not right.",
@@ -307,7 +307,7 @@ mod tests {
 
     #[test]
     fn a_prompt_that_was_closed_or_denied_is_named() {
-        assert!(apple_reason(-128, false).unwrap().contains("closed without an answer"));
+        assert!(apple_reason(-128, false).unwrap().contains("cancelled or closed"));
         assert!(apple_reason(-25293, false).unwrap().contains("denied"));
         // A locked screen (interaction not allowed) on the Mac, a phone not yet unlocked
         assert!(apple_reason(-25308, false).unwrap().contains("screen was locked"));

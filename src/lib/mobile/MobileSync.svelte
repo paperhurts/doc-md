@@ -190,8 +190,12 @@
       </div>
       <p class="hint">
         If this phone was connected, its connection is still saved and nothing about it has
-        changed: there is nothing to set up again. doc-md asks the keychain again by itself when
-        you come back to the app.
+        changed: there is nothing to set up again.
+        {#if syncStore.status.keychain === "waiting"}
+          Sync carries on by itself as soon as the keychain answers.
+        {:else}
+          doc-md asks the keychain again by itself when you come back to the app.
+        {/if}
       </p>
     {:else}
       <p class="intro">

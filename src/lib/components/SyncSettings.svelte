@@ -210,8 +210,13 @@
       </div>
       <p class="text-xs" style="color: var(--text-secondary);">
         If this vault was connected, its connection is still saved and nothing about it has changed:
-        there is nothing to set up again. doc-md asks the keychain again by itself when you come
-        back to this window, and every few minutes.
+        there is nothing to set up again.
+        {#if syncStore.status.keychain === "waiting"}
+          Sync carries on by itself as soon as the keychain answers.
+        {:else}
+          doc-md asks the keychain again by itself when you come back to this window, and every few
+          minutes.
+        {/if}
       </p>
     </div>
   {:else}

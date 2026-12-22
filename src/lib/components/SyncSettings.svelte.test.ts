@@ -149,6 +149,7 @@ describe("a keychain that cannot be read (#158)", () => {
     expect(q('[data-testid="sync-status"]')?.textContent).toBe("Keychain could not be read");
     expect(text()).toContain(MOCK_ASLEEP);
     expect(text()).toContain("nothing to set up again");
+    expect(text()).toContain("asks the keychain again by itself");
     expect(q("#sync-repo")).toBeNull();
     expect(q("#sync-token")).toBeNull();
     expect(q("form")).toBeNull();
@@ -169,6 +170,7 @@ describe("a keychain that cannot be read (#158)", () => {
 
     expect(q('[data-testid="sync-status"]')?.textContent).toBe("Waiting for the keychain");
     expect(text()).toContain("answer that prompt");
+    expect(text()).toContain("carries on by itself as soon as the keychain answers");
     expect(q("#sync-token")).toBeNull();
     expect(button("Try again")).toBeDefined();
 
