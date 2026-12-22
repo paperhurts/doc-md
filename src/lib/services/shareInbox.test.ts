@@ -8,6 +8,19 @@
  * drift apart.
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+
+/** When set, working out the note name of a share made at this time throws: a stand-in for any bug that one odd item trips. */
+const trip = vi.hoisted(() => ({ at: null as number | null }));
+vi.mock("./noteNames", async (original) => {
+  const actual = await original<typeof import("./noteNames")>();
+  return {
+    ...actual,
+    timestampName: (date: Date) => {
+      if (trip.at !== null && date.getTime() === trip.at) throw new RangeError("tripped on purpose");
+      return actual.timestampName(date);
+    },
+  };
+});
 import { renderMarkdown } from "../editor/markdown";
 import { isPinned, splitFrontmatter } from "./frontmatter";
 import type { PlaceResult } from "./keepImportRun";
@@ -266,6 +279,18 @@ describe("the text of a note", () => {
       expect(dom(note).querySelector("code")?.textContent).toBe(address);
     },
   );
+
+  // Found by the automated review of the commit: the longest run of backticks
+  // was found by spreading every run into one call, which throws when there
+  // are more runs than a call can take arguments
+  it("an attached address made of hundreds of thousands of backtick runs is still only text", () => {
+    const address = "x:" + "`a".repeat(300_000);
+    const note = shareNoteText({ ...item("link-bare"), urls: [address] }, []);
+    // Fenced with one backtick more than its longest run
+    expect(note.startsWith("``x:`a`a")).toBe(true);
+    expect(note.endsWith("`a``\n")).toBe(true);
+    expect(note.length).toBe(address.length + 5);
+  });
 
   it("shared text is kept as it was: markdown in it stays markdown, as if it had been pasted", () => {
     const text = "**Agenda**\n- [ ] one\n- [x] two\n\nSee [the plan](https://example.com/plan).";
@@ -595,6 +620,25 @@ describe("the run", () => {
 
       expect(report).toEqual({ imported: 0, setAside: [{ id, problem: "too-large" }], left: 0, stopped: false });
       expect(phone.aside.has(id)).toBe(true);
+    });
+
+    // One odd item must never stop the run, at this start or any later one:
+    // whatever goes wrong in working an item out, the item is set aside
+    it("an item that trips a bug in working it out is set aside, and the run goes on", async () => {
+      const phone = new Phone();
+      phone.put("link-with-title");
+      const odd = phone.put("text");
+      phone.put("picture", { "1.jpg": JPEG(1) });
+      trip.at = Date.UTC(2026, 11, 22, 15, 48, 1, 0);
+      try {
+        const report = await drainShareInbox(new FakeHost(phone));
+
+        expect(report).toEqual({ imported: 2, setAside: [{ id: odd, problem: "unreadable" }], left: 0, stopped: false });
+        expect(phone.aside.get(odd)?.json).toBe(fixture("text"));
+        expect(phone.inbox.size).toBe(0);
+      } finally {
+        trip.at = null;
+      }
     });
 
     it("stays in the inbox when it cannot even be set aside", async () => {

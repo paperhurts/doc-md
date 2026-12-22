@@ -206,7 +206,10 @@ function linkLabel(title: string): string {
  */
 function literal(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim();
-  const longest = Math.max(0, ...(flat.match(/`+/g) ?? []).map((run) => run.length));
+  // A loop, not `Math.max(...runs)`: the text is whatever another app sent,
+  // and a call cannot take a few hundred thousand arguments
+  let longest = 0;
+  for (const run of flat.match(/`+/g) ?? []) longest = Math.max(longest, run.length);
   const fence = "`".repeat(longest + 1);
   const pad = flat.startsWith("`") || flat.endsWith("`") ? " " : "";
   return `${fence}${pad}${flat}${pad}${fence}`;
@@ -415,6 +418,28 @@ async function writeItem(host: ShareInboxHost, item: ShareItem, pictures: SafePi
   return "imported";
 }
 
+/**
+ * Read an item and work out everything about its note that depends only on
+ * the item: that it parses, its name, its text. Whatever goes wrong here is
+ * the item's own doing (it is what another app sent), so the item is
+ * unreadable and set aside. Left to escape, one odd item would end this run
+ * and every later one at the same place.
+ */
+function workOut(id: string, json: string): ShareItem | ShareProblem {
+  try {
+    const item = parseShareItem(id, json);
+    if (typeof item === "string") return item;
+    shareNoteStem(item);
+    // With stand-ins for the picture links, which are the app's own strings
+    shareNoteText(item, item.pictures.map(() => "![](x)"));
+    return item;
+  } catch (e) {
+    // The error's kind only: its message could quote what was shared
+    console.error(`[share] ${id}: could not be worked out (${e instanceof Error ? e.name : "error"})`);
+    return "unreadable";
+  }
+}
+
 async function importItem(host: ShareInboxHost, id: string): Promise<Outcome> {
   let stored: { json: string; files: ShareFile[]; tooLarge?: boolean };
   try {
@@ -424,7 +449,7 @@ async function importItem(host: ShareInboxHost, id: string): Promise<Outcome> {
     return "left";
   }
   if (stored.tooLarge) return "too-large";
-  const item = parseShareItem(id, stored.json);
+  const item = workOut(id, stored.json);
   if (typeof item === "string") return item;
   if (item.pictures.length === 0) return writeItem(host, item, []);
 
