@@ -30,6 +30,34 @@ export function childNames(tree: VaultEntry[], vaultPath: string, dir: string): 
   return children.map((e) => e.name);
 }
 
+/** True when two names are one name to a disk that ignores capitals and how accents are written. */
+function sameOnDisk(a: string, b: string): boolean {
+  return a.normalize("NFC").toLowerCase() === b.normalize("NFC").toLowerCase();
+}
+
+/**
+ * A vault-relative, `/`-separated folder path, spelled the way the folders
+ * that already exist are spelled on disk. Where capitals do not tell names
+ * apart (macOS, Windows), `keep/x.md` would land inside an existing `Keep`,
+ * and the backend refuses a path that is spelled differently from the disk;
+ * links written into notes must use the real spelling too, or they break on
+ * a device that does tell capitals apart. The part of the path that does not
+ * exist yet is returned as given.
+ */
+export function folderAsOnDisk(tree: VaultEntry[], relDir: string): string {
+  let level: VaultEntry[] | null = tree;
+  return relDir
+    .split("/")
+    .filter(Boolean)
+    .map((part) => {
+      const folders: VaultEntry[] = level?.filter((e) => e.is_dir) ?? [];
+      const hit = folders.find((e) => e.name === part) ?? folders.find((e) => sameOnDisk(e.name, part));
+      level = hit ? (hit.children ?? []) : null;
+      return hit ? hit.name : part;
+    })
+    .join("/");
+}
+
 /** A markdown file in the vault tree. */
 export interface NoteFile {
   path: string;

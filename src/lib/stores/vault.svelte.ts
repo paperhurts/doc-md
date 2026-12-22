@@ -237,6 +237,15 @@ class VaultStore {
     return run;
   }
 
+  /**
+   * Run a write that some other part of the app makes in the vault (the
+   * Google Keep import creating a note) in turn with our own saves, renames
+   * and deletes. Nothing of ours can then be half-way through the same name.
+   */
+  queued<T>(task: () => Promise<T>): Promise<T> {
+    return this.enqueue(task);
+  }
+
   private cancelSave(path: string) {
     clearTimeout(this.saveTimers.get(path));
     this.saveTimers.delete(path);
@@ -675,6 +684,17 @@ class VaultStore {
       linkIndex.markStale(path);
     }
     await this.refreshFromDisk();
+  }
+
+  /**
+   * Take in files that were just added to the vault from outside the editor
+   * (an import): the tree, the index and search catch up, and whoever
+   * listens for changes (sync) hears of them. The files keep their own
+   * modified times: nothing here counts as an edit made now.
+   */
+  async filesAdded() {
+    await this.refreshFromDisk();
+    this.announceChange();
   }
 
   // ------------------------------------------------------------------ notes
