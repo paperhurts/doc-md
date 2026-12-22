@@ -17,6 +17,7 @@ Branch `issue-137-mac-cmd-shift-shortcuts` in the worktree `.claude/worktrees/ep
 - [x] Sid (2026-12-21): "yes add one entry". #101's second case: tests first (2 failed), `Shift-Mod-g` added to `appShortcutGuard`; 651 vitest, build clean; browser pane: ⌘Shift+G and Ctrl+Shift+G open the graph alone, ⌘F and ⌘G still open the find bar
 - [x] Sid: the check in `tasks/user.md`, in the test window started from the worktree's terminal: "137 passed" (2026-12-21)
 - [x] Pushed; pull request #141 ("Closes #137"; #101 stays open for its Ctrl/Cmd+D case). Test window closed
+- [x] Leftovers of the check deleted on Sid's word: scratch vault, the test app's settings folder, the worktree's Rust build, the preview setting
 - [ ] Sid: merge #141
 
 ## 2026-12-12: outside PR #109 for #100 (Ctrl/Cmd+I italic). DONE, merged as PR #109

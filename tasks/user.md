@@ -35,12 +35,11 @@ You should see two notes in the sidebar: "Second note" and "Shortcut test". I co
 
 To close the test window: ⌘Q in it, or Ctrl+C in the terminal that started it.
 
-## What this left on the Mac (say the word and I remove any of it; none of it is needed any more)
+## What this left on the Mac: removed on your word, 2026-12-21
 
-- `.claude/worktrees/epic-newton-7f5050/.verify/shortcut-test-vault/`: the scratch vault, two notes (git-ignored).
-- `~/Library/Application Support/com.docmd.app.keystest/vault-config.json`: one small file that tells the test window which vault to open.
-- `.claude/worktrees/epic-newton-7f5050/src-tauri/target/`: the test app's build, about 2.5 GB. It started as a copy-on-write copy of the main checkout's build cache, so only what had to be recompiled takes space.
-- `.claude/worktrees/epic-newton-7f5050/.claude/launch.json`: the preview setting I used for the browser check (not in git).
+Deleted after the check, when you said "yes delete them": the scratch vault (`.verify/shortcut-test-vault` in the worktree), the test window's settings folder (`~/Library/Application Support/com.docmd.app.keystest/`), the worktree's Rust build (`src-tauri/target`, which gave 1.5 GB back) and the preview setting (`.claude/launch.json` in the worktree). Your own doc-md, your vault and the main checkout's build cache were not touched.
+
+So the start command above is a record now. Run again, it would compile the Rust side from nothing (about ten minutes) and open with no vault.
 
 ---
 
