@@ -354,7 +354,9 @@ class SyncStore {
       await this.disconnect();
       return;
     }
-    await this.request();
+    // Only a connection that was read leads to a pass. For an unread one,
+    // `request()` would ask the keychain again, from inside its own answer.
+    if (this.status.connected) await this.request();
   }
 
   private async refreshStatus() {
