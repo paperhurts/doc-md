@@ -6,6 +6,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { isTauri } from "./env";
 import { mockBackend } from "./mock";
 import { writeBinaryFile } from "./tauri";
+import { uniqueFileName } from "./noteNames";
 
 /** <prefix>YYYYMMDD-HHmmss-mmm.png (millisecond suffix avoids collisions). */
 export function imageFileName(now: Date = new Date(), ext = "png", prefix = "pasted-"): string {
@@ -52,17 +53,33 @@ export function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+export interface SaveImageOptions {
+  /** File name to save under. Default: pasted-<time>.<ext for the blob's type>. */
+  name?: string;
+  /**
+   * Names already in the folder. The file is saved under a name that differs
+   * from all of them (capitals ignored), so it can never replace one.
+   */
+  taken?: Iterable<string>;
+}
+
 /**
- * Save a pasted image blob into <vault>/<attachmentFolder>/ and return the
- * markdown to insert at the cursor.
+ * Save an image blob (pasted, or a photo) into <vault>/<attachmentFolder>/
+ * and return the markdown to insert at the cursor.
  */
 export async function savePastedImage(
   blob: Blob,
   vaultPath: string,
   attachmentFolder: string,
   now: Date = new Date(),
+  options: SaveImageOptions = {},
 ): Promise<{ relPath: string; markdown: string }> {
-  const name = imageFileName(now, extForMime(blob.type));
+  let name = options.name ?? imageFileName(now, extForMime(blob.type));
+  if (options.taken) {
+    const dot = name.lastIndexOf(".");
+    const stem = dot > 0 ? name.slice(0, dot) : name;
+    name = uniqueFileName(stem, dot > 0 ? name.slice(dot) : "", options.taken);
+  }
   const relPath = `${attachmentFolder}/${name}`;
   const sep = vaultPath.includes("\\") ? "\\" : "/";
   const absPath = `${vaultPath}${sep}${attachmentFolder}${sep}${name}`;

@@ -16,6 +16,8 @@
   import { syncStore } from "./lib/stores/sync.svelte";
   import { themeStore } from "./lib/stores/theme.svelte";
   import { settingsStore, type AppSettings } from "./lib/stores/settings.svelte";
+  import { dialogStore } from "./lib/stores/dialogs.svelte";
+  import { savePhoto, photoFailureMessage } from "./lib/mobile/photo";
 
   /** Where the phone differs from the built-in defaults until the user says otherwise. */
   const PHONE_DEFAULTS: Partial<AppSettings> = { editorFontSize: 17 };
@@ -85,6 +87,40 @@
     focusEditor?.(true);
   }
 
+  /**
+   * Start a new note from a picture (the 📷 button on the home bar, #75).
+   * The picker has already closed: there is no note until a picture came
+   * back, so cancelling leaves nothing. The picture is written first and the
+   * note second; a note on disk never points at a picture that is not there.
+   */
+  let photoBusy = $state(false);
+  async function newPhotoNote(picked: File) {
+    const dir = vaultStore.quickNoteDir();
+    if (!dir || photoBusy) return;
+    photoBusy = true;
+    try {
+      let markdown: string;
+      try {
+        markdown = await savePhoto(picked);
+      } catch (e) {
+        console.error("[photo] new note from a photo failed:", e);
+        await dialogStore.alert(photoFailureMessage(e));
+        return;
+      }
+      const draft = vaultStore.createDraft(dir, `${markdown}\n`);
+      try {
+        if (draft) await vaultStore.flush(draft.path);
+      } catch (e) {
+        console.error("[photo] saving the new note failed:", e);
+        await dialogStore.alert(
+          "The photo was saved, but its note could not be just now. The note is open; it is saved again when you leave it.",
+        );
+      }
+    } finally {
+      photoBusy = false;
+    }
+  }
+
   // ---- status bar contrast (see .m-statusbar in mobile.css) ----
   let shellEl: HTMLDivElement;
   let statusBarContrast = $state(false);
@@ -124,7 +160,7 @@
   <!-- Home stays mounted under an open note, so its scroll position and
        filters are as you left them when you come back -->
   <div class="m-layer" class:m-layer-covered={!!note || settingsOpen} inert={!!note || settingsOpen}>
-    <MobileHome onnew={newNote} onsettings={() => openSettings()} />
+    <MobileHome onnew={newNote} onphoto={newPhotoNote} {photoBusy} onsettings={() => openSettings()} />
   </div>
 
   {#if note}

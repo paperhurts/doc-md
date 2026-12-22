@@ -1,5 +1,18 @@
 # Session scratchpad
 
+## 2026-12-22: M5, photos from the camera and photo library (#75). IN PROGRESS on `issue-75-photos`
+
+Plan approved by Sid 2026-12-22 (01:10). Branch cut from `main` at `d83a042`; baseline `npm test`: 850 tests in 59 files.
+
+- [x] 1. Pure pieces with tests first: `src/lib/services/photos.ts` (`fitWithin`, `photoFileName`, `hasExif`, `preparePhoto`, `blockInsertion`)
+- [x] 2. Saving: file-name prefix and no-overwrite in `images.ts`; the attachment folder as the disk spells it
+- [x] 3. Editor: `oninsertready` (insert a block at the cursor)
+- [x] 4. Photo into the open note: `PhotoPicker.svelte`, the 📷 toolbar button, `MobileNote.svelte`
+- [x] 5. Photo into a new note: the home bar, `MobileApp.svelte`
+- [ ] 6. Canvas code checked in a real browser with generated pictures (`scripts/make-test-photos.mjs`)
+- [ ] 7. iOS simulator (ask Sid first: 8 GB, her notes app is open)
+- [ ] 8. Docs, handoff in `tasks/user.md`, Sid's iPhone test, then push
+
 ## 2026-12-21: Windows pass follow-ups. FIXED, TESTED TWICE IN THE NATIVE APP, MERGED on Sid's word as pull request #151 (2026-12-21, 23:56)
 
 - [x] #129 palette gives focus back: failing test first, fix, 8 tests

@@ -82,6 +82,53 @@ export function runEditorCommand(view: EditorView, command: EditorCommand): void
   }
 }
 
+/**
+ * Where a block of markdown (an image link, #75) goes when it replaces the
+ * selection `from`..`to` in `doc`: on a line of its own, with the cursor on
+ * the line below it.
+ *
+ * - Text before the cursor on its line stays above the block, text after it
+ *   goes below: a line break is added on each side that needs one.
+ * - Blanks alone on either side are dropped with the selection. Left in
+ *   place, an indent in front of the block would turn it into a code block.
+ *
+ * Pure, so the rules can be tested without an editor. `doc` uses "\n" line
+ * breaks, as a CodeMirror document does.
+ */
+export function blockInsertion(
+  doc: string,
+  from: number,
+  to: number,
+  block: string,
+): { from: number; to: number; insert: string; cursor: number } {
+  from = Math.max(0, Math.min(from, doc.length));
+  to = Math.max(from, Math.min(to, doc.length));
+  const lineStart = doc.lastIndexOf("\n", from - 1) + 1;
+  const nextBreak = doc.indexOf("\n", to);
+  const lineEnd = nextBreak === -1 ? doc.length : nextBreak;
+
+  const before = doc.slice(lineStart, from);
+  const after = doc.slice(to, lineEnd);
+  const textBefore = before.trim() !== "";
+  if (!textBefore) from = lineStart;
+  if (after.trim() === "") to = lineEnd;
+
+  const insert = `${textBefore ? "\n" : ""}${block}\n`;
+  return { from, to, insert, cursor: from + insert.length };
+}
+
+/** Put a block of markdown on its own line at the cursor (see `blockInsertion`). */
+export function insertBlock(view: EditorView, block: string): void {
+  const { from, to } = view.state.selection.main;
+  const change = blockInsertion(view.state.doc.toString(), from, to, block);
+  view.dispatch({
+    changes: { from: change.from, to: change.to, insert: change.insert },
+    selection: { anchor: change.cursor },
+    scrollIntoView: true,
+    userEvent: "input",
+  });
+}
+
 /** Apply a markdown formatting action to the current selection. */
 export function applyFormat(view: EditorView, action: FormatAction): void {
   const { from, to } = view.state.selection.main;

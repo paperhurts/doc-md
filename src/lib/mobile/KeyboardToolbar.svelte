@@ -4,12 +4,19 @@
 
   let {
     oncommand,
+    onphoto,
+    photoBusy = false,
   }: {
     oncommand: (command: EditorCommand) => void;
+    /** The photo button was tapped. Called inside the tap, so a picker may open. */
+    onphoto: () => void;
+    /** A photo is being prepared: the button waits. */
+    photoBusy?: boolean;
   } = $props();
 
   interface ToolbarButton {
-    command: EditorCommand;
+    /** An editor command, or "photo", which is not about the text and goes to `onphoto`. */
+    command: EditorCommand | "photo";
     title: string;
     text?: string;
     icon?: IconName;
@@ -24,6 +31,7 @@
     { command: "italic", title: "Italic", text: "I", style: "font-style: italic;" },
     { command: "link-note", title: "Link to a note", text: "[[", style: "font-family: var(--font-mono);" },
     { command: "tag", title: "Label", text: "#" },
+    { command: "photo", title: "Add a photo", icon: "camera" },
     { command: "undo", title: "Undo", icon: "undo" },
     { command: "redo", title: "Redo", icon: "redo" },
   ];
@@ -42,8 +50,9 @@
         class="kb-btn"
         style={button.style}
         aria-label={button.title}
+        disabled={button.command === "photo" && photoBusy}
         onmousedown={(e) => e.preventDefault()}
-        onclick={() => oncommand(button.command)}
+        onclick={() => (button.command === "photo" ? onphoto() : oncommand(button.command))}
       >
         {#if button.icon}
           <Icon name={button.icon} size={20} />
@@ -96,10 +105,10 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    /* Nine buttons share the row; 38px is the narrowest that still fits them
-       all on a 390px phone next to the hide button */
-    flex: 1 0 38px;
-    min-width: 38px;
+    /* Ten buttons share the row; 34px is the widest that still fits them
+       all on a 390px phone next to the hide button. Narrower phones scroll. */
+    flex: 1 0 34px;
+    min-width: 34px;
     height: 46px;
     padding: 0 4px;
     border: none;
@@ -111,6 +120,9 @@
   .kb-btn:active {
     background: var(--accent-subtle);
     color: var(--accent);
+  }
+  .kb-btn:disabled {
+    opacity: 0.35;
   }
 
   .kb-hide {

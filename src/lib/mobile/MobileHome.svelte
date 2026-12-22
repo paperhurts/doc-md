@@ -27,15 +27,24 @@
   import LabelsSheet from "./LabelsSheet.svelte";
   import Drawer from "./Drawer.svelte";
   import Icon from "./Icon.svelte";
+  import PhotoPicker from "./PhotoPicker.svelte";
 
   let {
     onnew,
+    onphoto,
+    photoBusy = false,
     onsettings,
   }: {
     /** Start a new note (a checklist when true). Called inside the tap. */
     onnew: (checklist?: boolean) => void;
+    /** A picture was taken or chosen with the 📷 button: start a note from it (#75). */
+    onphoto: (file: File) => void;
+    /** That note is being made: the button waits. */
+    photoBusy?: boolean;
     onsettings: () => void;
   } = $props();
+
+  let photoPicker: PhotoPicker;
 
   /** Cards are rendered a page at a time; a large vault should not build 1,000 at once. */
   const PAGE = 60;
@@ -255,10 +264,24 @@
   </div>
 
   <div class="bottom">
-    <button type="button" class="take-note" onclick={() => onnew(false)}>Take a note…</button>
+    <button type="button" class="take-note" disabled={photoBusy} onclick={() => onnew(false)}>
+      <span role="status">{photoBusy ? "Adding photo…" : "Take a note…"}</span>
+    </button>
     <button type="button" class="m-icon-btn" aria-label="New checklist" onclick={() => onnew(true)}>
       <Icon name="checklist" />
     </button>
+    <!-- The picker opens first; the note is made only when a picture comes
+         back, so cancelling leaves nothing behind -->
+    <button
+      type="button"
+      class="m-icon-btn"
+      aria-label="New note from a photo"
+      disabled={photoBusy}
+      onclick={() => photoPicker.open()}
+    >
+      <Icon name="camera" />
+    </button>
+    <PhotoPicker bind:this={photoPicker} onpick={onphoto} />
   </div>
   <button type="button" class="fab" aria-label="New note" onclick={() => onnew(false)}>
     <Icon name="plus" size={26} />
