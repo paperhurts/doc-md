@@ -1,6 +1,6 @@
 # Session scratchpad
 
-## 2026-12-21: Windows pass follow-ups. FIXED, TESTED TWICE IN THE NATIVE APP, PUSHED on Sid's word as pull request #151, which merges when CI passes
+## 2026-12-21: Windows pass follow-ups. FIXED, TESTED TWICE IN THE NATIVE APP, MERGED on Sid's word as pull request #151 (2026-12-21, 23:56)
 
 - [x] #129 palette gives focus back: failing test first, fix, 8 tests
 - [x] #131 search, Settings, graph, dialogs take focus and give it back (filed; found in the browser)
@@ -21,7 +21,9 @@
 - [x] #150 filed and fixed in the same pull request (two `tsc` errors that came with #148's test file)
 - [x] #149 filed (after deleting the open note the keyboard is on nothing until a click; seen in the second test, not a regression)
 - [ ] Sid: answer the Windows dialog waiting on the PC ("Let Claude turn off the screenshot border…"); I clicked past it and did not answer it
-- [ ] After the merge: the main checkout on the PC back on `main` (`git checkout main`, `git pull`)
+- [x] `ios-check` failed on the pull request (`npm ci` on macOS: two lock file entries lost by `npm audit fix` on Windows); the entries were restored from main's lock file, and both checks passed
+- [x] #151 merged by itself at 23:56; it closed #101, #129, #131–#135, #144, #147, #150
+- [x] After the merge, on Sid's word: the main checkout on the PC is back on `main` (`591270e`, level with GitHub); `git pull` works; 850 tests, build and `npm audit` (0) pass there
 - [ ] After the merge, on Sid's word: delete `test-windows-followups`, `test-windows-followups-2`, `issue-145-windows-reserved-fixture`, the five issue branches, `issue-129-windows-pass-followups` and the worktrees under `.claude/worktrees/`
 
 ## 2026-12-12 → 2026-12-21: #126, #127 and #124, Split-view preview. DONE, Sid's look passed
@@ -64,7 +66,7 @@ Decided in the plan: file time = Keep's edit time (sync carries it); untitled no
 - [ ] 15. The copies of her export, removed on her word
 - [x] 16. #145, found after the merge: the fixture `CON.json` stopped a checkout of `main` on Windows. Test first (`repoFileNames.test.ts`), fixture renamed to `Device name.json`, 790 tests, build
 - [x] 17. #145: pushed on Sid's word (2026-12-21), pull request "Closes #145", set to merge when CI passes
-- [x] 18. #145 on the Windows PC (2026-12-21, by the Windows session): `main` at `594ce4e` was fetched and merged into the follow-up branches there; Git wrote every file, no "invalid path". Sid's own `git pull` there is still open (the main checkout is on a test branch until the follow-ups are merged)
+- [x] 18. #145 on the Windows PC (2026-12-21, by the Windows session): `main` at `594ce4e` was fetched and merged into the follow-up branches there; Git wrote every file, no "invalid path". After #151 had merged, `git pull` on `main` ran in the main checkout there: up to date, no "invalid path"
 
 ## 2026-12-21: #137 ⌘Shift+F / G / E on macOS, and Caps Lock. DONE, merged as pull request #141
 

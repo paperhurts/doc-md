@@ -1,6 +1,6 @@
-# Windows pass follow-ups (2026-12-21): tested twice on the Windows PC, pushed on your word as pull request #151. It merges when CI passes
+# Windows pass follow-ups (2026-12-21): tested twice on the Windows PC, merged on your word as pull request #151 (23:56, when CI passed)
 
-You asked me to fix #129, then to file and fix everything I found, then to run the hands-on test on Minerva myself. At 23:19 you wrote: test again if I think it is needed, otherwise merge after CI passes. I thought it was needed: the 50 ms fix (#147) and the merge with `main` had both changed the code the nine steps exercise, after the first run. So I ran them again in the native app on the combined build. They passed. The five branches are pushed together as one pull request, #151, which merges by itself when CI passes.
+You asked me to fix #129, then to file and fix everything I found, then to run the hands-on test on Minerva myself. At 23:19 you wrote: test again if I think it is needed, otherwise merge after CI passes. I thought it was needed: the 50 ms fix (#147) and the merge with `main` had both changed the code the nine steps exercise, after the first run. So I ran them again in the native app on the combined build. They passed. The five branches are pushed together as one pull request, #151. It merged by itself at 23:56, when CI had passed.
 
 | Issue | What was wrong | Now |
 |---|---|---|
@@ -48,17 +48,18 @@ Also in the second run:
 - **hurricane-party:** its hands-on test had ended at 22:34 and the PC had seen no input for 50 minutes when I started. Its report mentions two input events at 22:17 and 22:27 that it could not place; they were not mine (I sent nothing to the screen between 22:00 and 23:20).
 - **Seen in the test, filed, not a regression:** after a note is deleted from the tree the keyboard is on nothing until you click (#149). A tab you switch back to starts with its cursor at the top (#95, already filed).
 - **Found by the last checks before pushing, fixed in the same pull request:** the type checker reported two new errors in the file-name test that came with #148 (#150). The test itself was fine.
+- **CI caught one fault in my dependency update before the merge:** `npm audit fix` on Windows had dropped two lock file entries that `npm ci` on a Mac requires. Nothing on the PC noticed; the pull request's iOS check failed on it within seconds. I put the two entries back exactly as `main` had them, and both checks passed.
 
 ## What I need from you
 
-**1. Nothing for the merge.** Pull request #151 holds all five branches, each as its own merge commit, and merges by itself when CI passes. It closes #129, #131, #132, #147, #101, #144, #135, #133, #134 and #150. I had planned one pull request per branch. `main` requires a pull request to be up to date with it, so five would have meant five rounds of update-and-wait; they travel together instead, and any one of them can still be reverted alone.
+**1. Nothing for the merge.** Pull request #151 holds all five branches, each as its own merge commit. It merged at 23:56, when both CI checks had passed, and closed #129, #131, #132, #147, #101, #144, #135, #133, #134 and #150. I had planned one pull request per branch. `main` requires a pull request to be up to date with it, so five would have meant five rounds of update-and-wait; they travel together instead, and any one of them can still be reverted alone.
 
 **2. The Windows dialog on the PC** (above).
 
-**3. Things only you can decide to delete** (none urgent): the throwaway repository `paperhurts/dm-notes-wintest`; the scratch vault `.verify\win-pass-vault`; the local branches `test-windows-followups`, `test-windows-followups-2` and `issue-145-windows-reserved-fixture`; once #151 is merged, the five issue branches and `issue-129-windows-pass-followups` (that one is on GitHub too); the worktrees under `.claude\worktrees\`; and the test token on GitHub (yours to delete).
+**3. Things only you can decide to delete** (none urgent): the throwaway repository `paperhurts/dm-notes-wintest`; the scratch vault `.verify\win-pass-vault`; the local branches `test-windows-followups`, `test-windows-followups-2` and `issue-145-windows-reserved-fixture`; now that #151 is merged, the five issue branches and `issue-129-windows-pass-followups` (that one is on GitHub too); the worktrees under `.claude\worktrees\`; and the test token on GitHub (yours to delete).
 
 ## Worth knowing
-- Your doc-md folder on the PC is on the local branch `test-windows-followups-2` (the build I tested) until it is switched back: `git checkout main`, then `git pull`. Both work again on Windows now that #145 is fixed.
+- Your doc-md folder on the PC is back on `main` (switched after the merge, on your word): `591270e`, level with GitHub. `git pull` works there again, and the 850 tests, the build and `npm audit` (0) pass on it.
 - The installed doc-md and the test build share their settings, so the installed one still opens the scratch vault, as it has since the Windows pass.
 
 ## To try it yourself
@@ -80,7 +81,7 @@ The nine steps are the table above. For #144: open a note, right-click it in the
 
 **What I could not check from the Mac:** the checkout on Windows itself. **The Windows session checked it the same night:** it fetched `main` with this fix (`594ce4e`) and merged it into the follow-up branches on the PC; Git wrote every file, with no "invalid path".
 
-**Your check, on the Windows PC, in your doc-md folder** (optional now; that folder is on the test branch `test-windows-followups-2` until the follow-ups above are merged, so switch first with `git checkout main`):
+**Your check, on the Windows PC, in your doc-md folder** (done by the Windows session on 2026-12-22, after #151 had merged: `git pull` on `main` there answers "Already up to date", with no "invalid path"; run it yourself if you like):
 
 ```powershell
 git pull
