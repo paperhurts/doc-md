@@ -25,7 +25,7 @@ Importing it gives 27 notes, 3 pictures and 1 other file, 1 note skipped from Ke
 | `Remember the milk` | a title and nothing else: imported |
 | `Ideas`, `Ideas(1)` | two notes with the same title |
 | `Summer party` | emoji, accents and Japanese in the title |
-| `Q3_ plan_ideas_`, `Reserved name`, `Ends with dots`, `Long title` | titles that are not legal file names (`Reserved name` is the note titled `CON`) |
+| `Q3_ plan_ideas_`, `Device name`, `Ends with dots`, `Long title` | titles that are not legal file names (`Device name` holds the title `CON`) |
 | `Reading list` | link previews (annotations), one without a title, one with brackets in the URL |
 | `Looks like frontmatter` | text that starts with `---`, with Windows line endings |
 | `Shared list` | `sharees` (never written to the note) |
@@ -36,4 +36,6 @@ Importing it gives 27 notes, 3 pictures and 1 other file, 1 note skipped from Ke
 | `No edit time`, `String times` | no edit time; times written as text |
 | `Not a note`, `Broken` | JSON that is not a note; a file cut off mid-way |
 
-When Takeout's format changes, add a note here that has the new shape, with made-up content. Give its file a name every system can hold and put an awkward title inside the JSON: a file called `CON.json` cannot be checked out on Windows at all (#145), and `scripts/repo-file-names.test.mjs` fails on one.
+When Takeout's format changes, add a note here that has the new shape, with made-up content.
+
+**A fixture's own file name must be one every system can hold.** A note that tests an awkward title keeps the title inside the JSON and gets a plain file name: a file called `CON.json` cannot be checked out on Windows (#145). `repoFileNames.test.ts` fails on such a name.
