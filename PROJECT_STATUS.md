@@ -580,7 +580,7 @@ Started as "fix #129"; Sid's instruction on the way: file everything you find, a
 
 **Math (#135).** Found while checking KaTeX 0.19: the app's own block rule only knew the three-line form. `src/lib/editor/markdown.ts` now ends a block at the first line that ends with `$$`, which may be the opening line; `$$…$$` inside a paragraph is a display formula.
 
-**Dependencies (#133).** vite 8.0 → 8.4.5, vitest 4.1.12, undici 7.30.5, svelte 5.55 → 5.63.0, devalue 6.0.4, markdown-it 14.3.4, linkify-it 5.0.4, katex 0.19.1. KaTeX's breaking change is the names of its own CSS classes, which ship with its stylesheet; the app styles only `.math-block`.
+**Dependencies (#133).** vite 8.0 → 8.4.5, vitest 4.1.12, undici 7.30.5, svelte 5.55 → 5.63.0, devalue 6.0.4, markdown-it 14.3.4, linkify-it 5.0.4, katex 0.19.1. KaTeX's breaking change is the names of its own CSS classes, which ship with its stylesheet; the app styles only `.math-block`. **The lock file needed one repair after the push:** `npm audit fix` on Windows had dropped two entries (`@emnapi/core`, `@emnapi/runtime`) that `npm ci` on macOS insists on. Nothing on Windows noticed (`npm install`, the tests, the build and even `npm ci --dry-run` pass); the pull request's `ios-check` job, the only place that runs `npm ci` on a Mac, failed on it in 12 seconds. The two entries were put back exactly as `main`'s lock file has them; every other line of the lock file is unchanged.
 
 **Tauri leftovers (#134).** The Windows PC's global `cargo tauri` is now 2.13.0 (`cargo install tauri-cli --version 2.13.0 --locked`), so the machine's server-start entry runs the right CLI too.
 
