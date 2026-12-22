@@ -326,7 +326,7 @@ The 📷 button uses `<input type="file" accept="image/*">`, which on iOS offers
 
 ### As built (2026-12-22, branch `issue-75-photos`)
 
-Checked so far: unit and component tests, and a real browser in mock mode with generated pictures. **Not checked yet: the iOS simulator and a real iPhone** (the camera itself, memory with a 48 MP photo, what format the picker hands over).
+Checked so far: unit and component tests, a real browser in mock mode, and the iOS 27.2 simulator (WebKit, the real picker), all with generated pictures. **Not checked yet: a real iPhone** (the camera itself, memory on the device with a real 48 MP photo, a HEIC from the library).
 
 | Piece | Where | What it does |
 |---|---|---|
@@ -362,6 +362,21 @@ Measured in a browser (Chromium, mock mode, 390×844), 2026-12-22:
 | The same, labelled as a PNG, pasted | re-encoded as a JPEG all the same |
 | The PNG, pasted | the same PNG, byte for byte (it had nothing to strip) |
 | A text file named `.heic` | a message, nothing saved |
+
+Measured in the iOS simulator (iPhone 18 Pro Max, iOS 27.2, development build, pictures put into its photo library with `xcrun simctl addmedia`), 2026-12-22. The saved files were read from the app's container on the Mac:
+
+| Step | Result |
+|---|---|
+| 📷 on the home bar | iOS's own menu: Photo Library, Take Photo, Choose File |
+| Photo Library | The picker opens; no permission prompt and no crash. It shows "Location Included" by default, so the app is handed the position |
+| The rotated JPEG with GPS, into a new note | `photo-….jpg`, 1536×2048, upright, JFIF only: no EXIF, no GPS. The note holds the link and opens |
+| The 48 MP JPEG, through the toolbar button into that note | 2048×1536, JFIF only, on its own line under the text. About 6 s from confirming to the file on disk; the page was not reloaded (one "app started" line in the debug log for the whole run) |
+| The transparent PNG | 1000×600 JPEG, white background |
+| Take Photo, then close | The simulator's stand-in camera opens (no crash, no missing-permission error). Closing it leaves no note and no file |
+| Home | The new note's card shows the picture |
+| Ten buttons above the keyboard | All visible at this width, no scrolling |
+
+All three saved files hold JFIF and the picture, nothing else. Whether WebKit's encoder wrote more than that before the cut was not measured: the cut runs before the file is written, so only its result can be read from disk. In the iOS 27 picker a tap on a picture selects it and a second tap on the ✓ confirms.
 
 Not in M5: several pictures at once (#156), a full-screen view on tap (#157), the extra height of a picture's line in live preview (#155, older than M5).
 

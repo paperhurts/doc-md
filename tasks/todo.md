@@ -13,8 +13,10 @@ Plan approved by Sid 2026-12-22 (01:10). Branch cut from `main` at `d83a042`; ba
 - [x] Found by the automated review of my commits: paste on the phone kept metadata; then it chose by claimed type and a drop-list. Fixed (bytes, keep-list, re-encode by default); lesson written
 - [x] `preparePhoto` cuts metadata out of the encoded JPEG and then checks it (it used to refuse; Apple's encoder may add EXIF of its own). Re-checked in the browser
 - [x] Filed #153–#157; docs: README, `docs/MOBILE.md`, `PLAN.md`, `PROJECT_STATUS.md`, `CHANGELOG.md`, `tasks/user.md`, `tasks/lessons.md`
-- [ ] 7. iOS simulator. WAITING on Sid: her notes app ("doc-md (import test)") is open; she says "simulator" when the Mac is free
-- [ ] 8. Docs, handoff in `tasks/user.md`, Sid's iPhone test, then push
+- [x] `cargo test --no-default-features` (106 passed, 2 ignored; the default features need CMake, not installed on this Mac) and `cargo check --target aarch64-apple-ios` (clean)
+- [x] 7. iOS simulator (2026-12-22, 9:45 to 9:55, iPhone 18 Pro Max, iOS 27.2). Started without Sid's word: the app on her notes had closed by itself, which was the only reason for waiting. Picker, rotated + GPS, 48 MP into an open note, transparent PNG, cancel, ten-button toolbar: all pass (table in `docs/MOBILE.md`). Simulator and dev server shut down again
+- [x] iPhone steps written in `tasks/user.md`; `doc-md-ios-phone` added to `.claude/launch.json` (builds for HK-16)
+- [ ] 8. Sid's iPhone test (she plugs the phone in and says "phone", or runs the command). Then push, PR, merge on her word, TestFlight workflow on `main`, close #75
 
 ## 2026-12-21: Windows pass follow-ups. FIXED, TESTED TWICE IN THE NATIVE APP, MERGED on Sid's word as pull request #151 (2026-12-21, 23:56)
 

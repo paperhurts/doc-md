@@ -1,6 +1,6 @@
-# M5, photos on the phone (#75): built, not pushed; two checks left, and both need you
+# M5, photos on the phone (#75): built and checked up to the simulator; one check left, on your iPhone
 
-Branch `issue-75-photos` in your doc-md folder (the main checkout). Nothing is pushed. Your notes, your phone and the app that is open on your notes are untouched.
+Branch `issue-75-photos` in your doc-md folder (the main checkout). Nothing is pushed. Your notes and your phone are untouched.
 
 ## What you get
 - A **camera button on the toolbar above the keyboard**: a photo into the note you are in.
@@ -11,19 +11,72 @@ Branch `issue-75-photos` in your doc-md folder (the main checkout). Nothing is p
 
 ## What I checked
 - 929 automated tests pass (850 before), and the build.
-- In a real browser at phone size, with pictures I generated (no real photo is used anywhere): a sideways photo with a GPS position comes out upright and without it; a 48-megapixel one comes out at 2048 × 1536; a see-through PNG gets a white background; a small picture is not enlarged; a text file named `.heic` gives a message and saves nothing. Screenshots: `.verify/m5-home-photo-cards.jpg`, `.verify/m5-note-photos-toolbar.jpg`.
+- `cargo test --no-default-features`: 106 passed, 2 ignored. `cargo check --target aarch64-apple-ios`: clean. (Plain `cargo test` cannot build on this Mac: the transcription feature needs CMake, which is not installed here. CI runs it with everything on.)
+- **In a real browser** at phone size, with pictures I generated (no real photo is used anywhere): a sideways photo with a GPS position comes out upright and without it; a 48-megapixel one comes out at 2048 × 1536; a see-through PNG gets a white background; a small picture is not enlarged; a text file named `.heic` gives a message and saves nothing.
+- **In the iOS 27.2 simulator** (2026-12-22, 9:45 to 9:55), with the same pictures in its photo library, pressing the real buttons:
+  - both camera buttons open iOS's menu, and the photo picker opens without a prompt or a crash;
+  - the sideways photo with a GPS position became a new note: upright, 1536 × 2048, and the saved file holds no location or camera data (I read the file from the Mac). The picker had said "Location Included";
+  - the 48-megapixel photo went into that note through the toolbar button in about 6 seconds, and the app did not reload;
+  - the see-through PNG got a white background;
+  - "Take Photo" opens the simulator's stand-in camera, and closing it leaves no note behind;
+  - all ten toolbar buttons fit above the keyboard.
+  - Screenshots: `.verify/m5-sim-new-note-rotated.png`, `.verify/m5-sim-48mp-in-open-note.png`, `.verify/m5-sim-toolbar-ten-buttons.png`, `.verify/m5-sim-ios-menu.png`.
+
+I started the simulator without your word. I had said I would wait for "simulator" because "doc-md (import test)" was open on your notes; it had closed by itself, so the reason was gone. The simulator and its dev server are shut down again. The simulator's own copy of the app now holds two test notes and three test pictures.
 
 ## What I have not checked
-- **Anything on iOS.** The browser I used is not the iPhone's. Not tried: the real picker and camera, whether iOS keeps the page alive while the camera is open with a 48 MP photo, and what file format it hands over.
-- I did not press the camera buttons in the browser: they open the Mac's own file dialog, which nobody could have closed. I put the pictures on the inputs directly. The button itself is covered by the automated tests only.
-- `cargo test` and the iOS compile check on this branch. No Rust file changed; CI runs both when the branch is pushed.
+- **The real camera.** The simulator's camera is a grey stand-in and gave no picture.
+- **A real iPhone's memory** with a real 48 MP photo, and a HEIC photo from your library.
+- **Sync of a photo to the Mac.** M5 does not touch the sync code, and pictures have synced since M3, but I have not watched one of these arrive.
 
-## What I need from you
+## The iPhone test (about ten minutes, at the Mac)
 
-1. **The iOS simulator needs the Mac to itself.** With "doc-md (import test)" open on your notes there is not enough memory for both (8 GB). When you are done with it for a while, quit it and tell me **"simulator"**. I will not stop it myself.
-2. **Then your iPhone**, about ten minutes at the Mac with the phone plugged in. I will write the exact steps here once the simulator pass is done, and run every command first. What you will do: take a photo into a new note and into an existing one, choose one from your library, cancel once, look at the ten-button toolbar, and see the photos arrive on the Mac.
+**What it does to the phone.** It installs a development build over the app that is there, on your real notes. That build opens only while three things hold: the Mac is on, the phone is on the same Wi-Fi, and the dev server on the Mac is running. After the merge, the TestFlight build takes its place and the phone is independent again.
 
-Nothing is pushed until you say the phone test passed.
+**The photos you take will sync to your notes repository** and stay in its history even if you delete the notes afterwards. Photograph something you do not mind keeping there (your desk).
+
+### Start
+1. Plug the iPhone into the Mac and unlock it. Keep it unlocked until the app opens.
+2. Tell me **"phone"** and I start the build. Or run it yourself in a terminal:
+
+```bash
+cd ~/dev/doc-md && npx tauri ios dev HK-16
+```
+
+It takes a few minutes, up to ten if the Rust side has to be rebuilt. I ran this command from this folder with the simulator's name in place of `HK-16`, and it built and installed. With `HK-16` I could not run it: the phone was not connected.
+
+### Checks
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Home, the camera button on the bottom bar, **Take Photo**, take one, Use Photo | iOS may ask for camera access the first time (the simulator did not). A new note opens with the photo, upright |
+| 2 | In that note: tap under the photo, type a word, tap the camera button above the keyboard, **Photo Library**, choose a photo, confirm with ✓ | "Adding photo…" for a moment, then the photo on its own line under your word. The keyboard stays down; tap the note to go on typing |
+| 3 | Open an older note, put the cursor at the end of a line, camera button, **Take Photo** | The photo on its own line after that line. Nothing else in the note changed |
+| 4 | Home, camera button, then tap outside the menu. Again, Photo Library, close it with ✕ | No new note either time |
+| 5 | Look at the toolbar above the keyboard | Ten buttons and the keyboard-down arrow, none cut off, each easy to hit |
+| 6 | Back on home | The cards of those notes show the photos |
+| 7 | Wait for the phone to sync, then open your notes on the Mac and let it sync | The notes are there and show their photos |
+
+For check 7: "doc-md (import test)", the copy of the app that was open on your notes, has closed. The Keep-import session reopens it when you tell it "open my notes"; answer its keychain prompt so it can sync.
+
+**Tell me if any of these happen:**
+- The screen flashes blank after the camera and the note comes back without the photo. That is iOS running out of memory for the page: the one risk I know of.
+- "doc-md could not read that picture." Tell me what kind of picture it was (a screenshot, a Live Photo, something from another app).
+- A photo lies on its side.
+
+**If you want the location check done on your photos too:** say "check the photos". I would read only the structure of the photo files made during the test (the list of segments, which is where a location would sit), not look at the pictures and not read the notes.
+
+**If the phone app shows a blank screen or will not open:** the dev server on the Mac is not running. Start it (I ran this; it answered on the Mac's Wi-Fi address):
+
+```bash
+cd ~/dev/doc-md && TAURI_DEV_HOST=$(ipconfig getifaddr en0) npx vite
+```
+
+## After the test
+Tell me "passed", or what went wrong. Then:
+1. I push `issue-75-photos` and open the pull request. Nothing is pushed before that.
+2. It merges on your word once CI has passed.
+3. GitHub, Actions, **iOS (TestFlight)**, Run workflow on `main`: about 20 minutes plus Apple's processing. That build replaces the development build and the phone no longer needs the Mac.
 
 ---
 

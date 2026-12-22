@@ -188,6 +188,12 @@ template. Diff the result before committing. Each build also merges
     the `doc-md-debug-log` row of the webview's `localstorage.sqlite3` under
     `$(xcrun simctl get_app_container <udid> com.paperhurts.docmd data)/Library/WebKit/`,
     and saved notes are plain files in that container's `Documents/`.
+    Ask for the container again after each install: its path changes.
+  - Pictures for the photo picker: `node scripts/make-test-photos.mjs`, then
+    `xcrun simctl addmedia <udid> .verify/m5-photos/*`. The picker's first
+    opening takes about a minute here. "Take Photo" opens a stand-in camera
+    (a grey preview); two taps on its shutter gave no picture, so the camera
+    itself is tested on a phone.
 
 ## Icons
 
