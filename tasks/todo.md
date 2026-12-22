@@ -1,5 +1,26 @@
 # Session scratchpad
 
+## 2026-12-22: #158, a keychain read that fails once shows the empty Connect form. IN PROGRESS on `issue-158-keychain-read-failed`
+
+Branch cut from `main` at `f937dbd`; baseline `npm test`: 929 tests in 62 files. Worktree `.claude/worktrees/great-satoshi-58b479`.
+
+**Plan.** The backend answers one of four things about a vault's connection, and the page stops treating three of them as "not connected":
+
+| Answer | `connected` | `keychain` | What the Sync screen shows |
+|---|---|---|---|
+| Connected | true | `ok` | Status, Sync now, Disconnect (as before) |
+| No saved connection | false | `ok` | The Connect form (as before) |
+| The keychain could not be read | false | `failed` | The reason in plain words and **Try again**. No form, no token field |
+| The keychain has not answered yet (a permission prompt is open) | false | `waiting` | "Waiting for the keychain" and **Try again**. No form |
+
+- [ ] 1. Failing tests first: Rust (a store that fails once and then answers; a store that does not answer in time; a connection made or removed while a read is under way), `sync.test.ts`, `describe.test.ts`, both Sync screens
+- [ ] 2. Rust: `credentials.rs` says why a read failed in plain words (dark wake, prompt closed, denied, locked); `mod.rs` reads the keychain on a thread of its own, one read per vault at a time, `sync_status` waits a few seconds at most and answers `waiting`, the late answer goes to the page as the event `sync-status`; an open that failed is tried again instead of being remembered for the whole run
+- [ ] 3. Page: `keychain` in the status; the store asks again on window focus (30 s after the last answer at the earliest, so a prompt that closes cannot open the next one), on the 5-minute clock, when the phone app is shown, and on **Try again**; `connect()` is refused while the keychain is unread; a status call that fails is "could not be read", not "not connected"
+- [ ] 4. Screens: desktop `SyncSettings.svelte`, phone `MobileSync.svelte`, the status chip in `App.svelte`; mock keychain for tests and the browser (`window.__mockKeychain`)
+- [ ] 5. `npm test`, `npm run build`, `cargo test --no-default-features`, `cargo check --target aarch64-apple-ios`; both screens in a real browser (mock mode)
+- [ ] 6. Docs: `README.md`, `docs/MOBILE.md`, `docs/TECHNICAL_CONTEXT.md`, `PROJECT_STATUS.md`, `CHANGELOG.md`; Sid's steps in `tasks/user.md`
+- [ ] 7. Sid's check in the real app with the real keychain; push only after it passed
+
 ## 2026-12-22: M5, photos from the camera and photo library (#75). IN PROGRESS on `issue-75-photos`
 
 Plan approved by Sid 2026-12-22 (01:10). Branch cut from `main` at `d83a042`; baseline `npm test`: 850 tests in 59 files. Now: 929 in 62.

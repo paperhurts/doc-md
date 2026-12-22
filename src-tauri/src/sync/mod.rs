@@ -84,9 +84,11 @@ pub struct SyncHost {
     /// sync never syncs its own bookkeeping.
     data_dir: PathBuf,
     agent: ureq::Agent,
+    /// Opens the keychain. A field so that tests can hand in a store of their own.
+    open: Box<dyn Fn() -> Result<Arc<dyn TokenStore>, String> + Send + Sync>,
     /// Opened on first use: opening can fail (no Secret Service on a Linux
     /// session), and that should surface when connecting, not at start-up.
-    keychain: OnceLock<Result<Box<dyn TokenStore>, String>>,
+    keychain: OnceLock<Result<Arc<dyn TokenStore>, String>>,
     /// vault id → its keychain entry, so the keychain is asked once per run.
     stored: Mutex<HashMap<String, Stored>>,
     /// vault id → what GitHub has said about its repository during this run
@@ -104,20 +106,30 @@ impl SyncHost {
         Self {
             data_dir,
             agent: github::agent(),
+            open: Box::new(|| Keychain::open().map(|k| Arc::new(k) as Arc<dyn TokenStore>)),
             keychain: OnceLock::new(),
             stored: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
         }
     }
 
+    /// A host whose keychain is `store`.
     #[cfg(test)]
-    fn for_tests(data_dir: PathBuf, store: Box<dyn TokenStore>) -> Self {
-        let keychain = OnceLock::new();
-        let _ = keychain.set(Ok(store));
+    fn for_tests(data_dir: PathBuf, store: Arc<dyn TokenStore>) -> Self {
+        Self::for_tests_opening(data_dir, Box::new(move || Ok(store.clone())))
+    }
+
+    /// A host that opens its keychain with `open`, which may fail.
+    #[cfg(test)]
+    fn for_tests_opening(
+        data_dir: PathBuf,
+        open: Box<dyn Fn() -> Result<Arc<dyn TokenStore>, String> + Send + Sync>,
+    ) -> Self {
         Self {
             data_dir,
             agent: github::agent(),
-            keychain,
+            open,
+            keychain: OnceLock::new(),
             stored: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
         }
@@ -125,7 +137,7 @@ impl SyncHost {
 
     fn store(&self) -> Result<&dyn TokenStore, String> {
         self.keychain
-            .get_or_init(|| Keychain::open().map(|k| Box::new(k) as Box<dyn TokenStore>))
+            .get_or_init(|| (self.open)())
             .as_ref()
             .map(|store| store.as_ref())
             .map_err(|e| e.clone())
@@ -296,6 +308,16 @@ pub struct SyncStatus {
     branch: Option<String>,
     /// Set when the keychain entry exists but cannot be used.
     problem: Option<String>,
+    keychain: KeychainRead,
+}
+
+/// What the keychain said when it was asked for a vault's connection.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum KeychainRead {
+    Ok,
+    Failed,
+    Waiting,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -414,11 +436,24 @@ fn status(host: &SyncHost, vault_id: &str) -> SyncStatus {
             repo: Some(stored.connection.repo),
             branch: Some(stored.connection.branch),
             problem: None,
+            keychain: KeychainRead::Ok,
         },
-        Ok(None) => SyncStatus { vault_id, connected: false, repo: None, branch: None, problem: None },
-        Err(problem) => {
-            SyncStatus { vault_id, connected: false, repo: None, branch: None, problem: Some(problem) }
-        }
+        Ok(None) => SyncStatus {
+            vault_id,
+            connected: false,
+            repo: None,
+            branch: None,
+            problem: None,
+            keychain: KeychainRead::Ok,
+        },
+        Err(problem) => SyncStatus {
+            vault_id,
+            connected: false,
+            repo: None,
+            branch: None,
+            problem: Some(problem),
+            keychain: KeychainRead::Ok,
+        },
     }
 }
 
@@ -779,14 +814,30 @@ pub async fn sync_save_state(
 
 #[cfg(test)]
 mod tests {
-    use super::credentials::MemoryStore;
+    use super::credentials::{MemoryStore, MoodyStore};
     use super::*;
 
-    fn test_host(tag: &str) -> (SyncHost, PathBuf) {
+    fn test_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("docmd-sync-host-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        (SyncHost::for_tests(dir.clone(), Box::new(MemoryStore::default())), dir)
+        dir
     }
+
+    fn test_host(tag: &str) -> (SyncHost, PathBuf) {
+        let dir = test_dir(tag);
+        (SyncHost::for_tests(dir.clone(), Arc::new(MemoryStore::default())), dir)
+    }
+
+    /// A host on a keychain that can be made to fail or to keep its answer back.
+    fn moody_host(tag: &str) -> (SyncHost, Arc<MoodyStore>, PathBuf) {
+        let dir = test_dir(tag);
+        let store = Arc::new(MoodyStore::default());
+        (SyncHost::for_tests(dir.clone(), store.clone()), store, dir)
+    }
+
+    /// What macOS made of a read while the Mac was asleep (2026-12-22).
+    const ASLEEP: &str =
+        "The Mac was asleep when doc-md asked the keychain, so macOS could not show its permission prompt.";
 
     fn connection() -> Connection {
         Connection { repo: "paperhurts/dm-notes".to_string(), branch: "main".to_string() }
@@ -799,7 +850,14 @@ mod tests {
         let (host, dir) = test_host("fresh");
         assert_eq!(
             status(&host, "v1"),
-            SyncStatus { vault_id: "v1".to_string(), connected: false, repo: None, branch: None, problem: None }
+            SyncStatus {
+                vault_id: "v1".to_string(),
+                connected: false,
+                repo: None,
+                branch: None,
+                problem: None,
+                keychain: KeychainRead::Ok,
+            }
         );
         assert!(host.stored("v1").unwrap().is_none());
         let _ = fs::remove_dir_all(&dir);
@@ -913,6 +971,100 @@ mod tests {
             assert!(status.problem.unwrap().contains("connect again"));
             assert!(host.connection("v1").is_none());
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // ---- #158: the keychain could not be read. Seen on the Mac on
+    // 2026-12-22: the app was started while the Mac was asleep, macOS could
+    // not show its permission prompt, and the vault was reported as not
+    // connected. The Connect form came up, and connecting again dropped the
+    // sync state.
+
+    #[test]
+    fn a_keychain_that_cannot_be_read_is_not_a_vault_without_a_connection() {
+        let (host, store, dir) = moody_host("unread");
+        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        host.save_state("v1", r#"{"version":1,"base":{"a.md":"abc"}}"#).unwrap();
+        // A new run of the app, and the Mac is asleep
+        host.stored.lock().unwrap().clear();
+        store.fail_next(ASLEEP);
+
+        let status = status(&host, "v1");
+
+        assert_eq!(
+            status,
+            SyncStatus {
+                vault_id: "v1".to_string(),
+                connected: false,
+                repo: None,
+                branch: None,
+                problem: Some(ASLEEP.to_string()),
+                keychain: KeychainRead::Failed,
+            }
+        );
+        assert!(serde_json::to_string(&status).unwrap().contains(r#""keychain":"failed""#));
+        // Nothing was given up on: the entry and the sync state are where they were
+        assert!(store.get("v1").unwrap().unwrap().contains("paperhurts/dm-notes"));
+        assert_eq!(host.load_state("v1").unwrap().as_deref(), Some(r#"{"version":1,"base":{"a.md":"abc"}}"#));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_read_that_fails_once_and_then_answers_brings_the_connection_back() {
+        let (host, store, dir) = moody_host("fails-once");
+        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        let state = r#"{"version":1,"base":{"a.md":"abc"}}"#;
+        host.save_state("v1", state).unwrap();
+        host.stored.lock().unwrap().clear();
+        store.fail_next(ASLEEP);
+
+        let first = status(&host, "v1");
+        assert!(!first.connected);
+        assert_eq!(first.keychain, KeychainRead::Failed);
+        assert_eq!(first.problem.as_deref(), Some(ASLEEP));
+
+        // Asked again, in the same run of the app
+        let second = status(&host, "v1");
+        assert!(second.connected);
+        assert_eq!(second.keychain, KeychainRead::Ok);
+        assert_eq!(second.repo.as_deref(), Some("paperhurts/dm-notes"));
+        assert_eq!(second.branch.as_deref(), Some("main"));
+        assert_eq!(second.problem, None);
+        // The sync state is the one from before: the next pass is not a first connect
+        assert_eq!(host.load_state("v1").unwrap().as_deref(), Some(state));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_keychain_that_could_not_be_opened_is_opened_again_the_next_time() {
+        // A Linux session whose Secret Service starts after the app does
+        let dir = test_dir("open-later");
+        let store = Arc::new(MemoryStore::default());
+        store
+            .set("v1", &serde_json::to_string(&Stored { connection: connection(), token: TOKEN.to_string() }).unwrap())
+            .unwrap();
+        let tries = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (opened, counter) = (store.clone(), tries.clone());
+        let host = SyncHost::for_tests_opening(
+            dir.clone(),
+            Box::new(move || {
+                if counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                    return Err("Could not open the system keychain: no Secret Service is running".to_string());
+                }
+                Ok(opened.clone() as Arc<dyn TokenStore>)
+            }),
+        );
+
+        let first = status(&host, "v1");
+        assert_eq!(first.keychain, KeychainRead::Failed);
+        assert!(first.problem.unwrap().contains("no Secret Service"));
+
+        let second = status(&host, "v1");
+        assert!(second.connected);
+        assert_eq!(second.repo.as_deref(), Some("paperhurts/dm-notes"));
+        // Once open, it stays open
+        let _ = status(&host, "v1");
+        assert_eq!(tries.load(std::sync::atomic::Ordering::SeqCst), 2);
         let _ = fs::remove_dir_all(&dir);
     }
 

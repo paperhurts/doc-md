@@ -75,6 +75,25 @@ describe("describeSync", () => {
     expect(summary.detail).toContain("connect again");
   });
 
+  // #158: an unread keychain says nothing about the connection
+  it("a keychain that could not be read is not 'not connected'", () => {
+    const asleep = "The Mac was asleep when doc-md asked the keychain, so macOS could not show its permission prompt.";
+    expect(describeSync(snapshot({ connected: false, repo: null, keychain: "failed", problem: asleep }))).toEqual({
+      label: "Keychain could not be read",
+      tone: "error",
+      detail: asleep,
+    });
+  });
+
+  it("a keychain that has not answered yet is waited for", () => {
+    const waiting = "The keychain has not answered yet. If your computer is asking for permission to use it, answer that prompt.";
+    expect(describeSync(snapshot({ connected: false, repo: null, keychain: "waiting", problem: waiting }))).toEqual({
+      label: "Waiting for the keychain",
+      tone: "warn",
+      detail: waiting,
+    });
+  });
+
   it("does not say 'Synced' when a file could not be written here", () => {
     const summary = describeSync(
       snapshot({ writeProblems: ["Write error: No space left on device."], lastResult: result({ deferred: ["a.md"] }) }),

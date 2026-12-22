@@ -9,6 +9,7 @@ import { vaultStore } from "../stores/vault.svelte";
 import { settingsStore } from "../stores/settings.svelte";
 import { dialogStore } from "../stores/dialogs.svelte";
 import { resetMock } from "../services/mock";
+import { MOCK_ASLEEP, mockKeychain } from "../services/mockSync";
 
 const TOKEN = "github_pat_TESTONLY_not_a_real_token_1234567890";
 
@@ -123,6 +124,58 @@ describe("Settings → Sync (desktop)", () => {
     q("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await settle();
     expect(q('[role="alert"]')?.textContent).toContain("public repository");
+  });
+});
+
+// #158: the Mac was asleep when the app started, the keychain could not be
+// read, and this screen showed the empty Connect form with a red line above
+// it. The natural reading was "enter everything again".
+describe("a keychain that cannot be read (#158)", () => {
+  /** Connected and synced; then the app is started again and cannot read its keychain. */
+  async function restartedWith(keychain: () => void) {
+    await connect();
+    click(button("Combine and sync"));
+    await settle();
+    keychain();
+    syncStore.resetForTests();
+    await vaultStore.init();
+    await settle();
+  }
+
+  it("says why and offers Try again, and nowhere to type the token", async () => {
+    await restartedWith(() => mockKeychain.fails(MOCK_ASLEEP, 1));
+
+    expect(q('[data-testid="sync-unread"]')).not.toBeNull();
+    expect(q('[data-testid="sync-status"]')?.textContent).toBe("Keychain could not be read");
+    expect(text()).toContain(MOCK_ASLEEP);
+    expect(text()).toContain("nothing to set up again");
+    expect(q("#sync-repo")).toBeNull();
+    expect(q("#sync-token")).toBeNull();
+    expect(q("form")).toBeNull();
+    expect(button("Connect")).toBeUndefined();
+    expect(button("Disconnect")).toBeUndefined();
+
+    click(button("Try again"));
+    await settle();
+
+    expect(q('[data-testid="sync-unread"]')).toBeNull();
+    expect(q('[data-testid="sync-status"]')?.textContent).toBe("Synced just now");
+    expect(text()).toContain("sid/notes");
+    expect(button("Sync now")).toBeDefined();
+  });
+
+  it("while the keychain's prompt is open it says so, and carries on once it is answered", async () => {
+    await restartedWith(() => mockKeychain.waits());
+
+    expect(q('[data-testid="sync-status"]')?.textContent).toBe("Waiting for the keychain");
+    expect(text()).toContain("answer that prompt");
+    expect(q("#sync-token")).toBeNull();
+    expect(button("Try again")).toBeDefined();
+
+    mockKeychain.answers();
+    await settle();
+
+    expect(q('[data-testid="sync-status"]')?.textContent).toBe("Synced just now");
   });
 });
 

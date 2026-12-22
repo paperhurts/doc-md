@@ -10,11 +10,16 @@
  * In a browser the fake repo is reachable as `window.__mockGitHub` (never
  * inside the real app), so a scripted check can play "the other device":
  * `__mockGitHub.commitFiles({ "Ideas.md": "edited elsewhere\n" }, "Sync from Mac")`.
+ *
+ * The pretend keychain can be made to fail or to keep its answer back
+ * (`mockKeychain`, in a browser `window.__mockKeychain`), which is how the
+ * real one behaves when the computer is asleep or its permission prompt is
+ * left open (#158).
  */
 import { FakeGitHub } from "../sync/fakeGitHub";
 import { base64ToBytes, bytesToBase64, decodeUtf8, gitBlobSha, utf8 } from "../sync/gitBlob";
 import type { ApiResponse, HttpMethod } from "../sync/types";
-import { MOCK_VAULT_PATH, mockBackend, onMockReset } from "./mock";
+import { MOCK_VAULT_PATH, emitMockEvent, mockBackend, onMockReset } from "./mock";
 import { toAbsolute, toRelative } from "./paths";
 import type {
   ConnectInfo,
@@ -30,6 +35,29 @@ let github = new FakeGitHub();
 let connection: { repo: string; branch: string } | null = null;
 let hasToken = false;
 let state: string | null = null;
+
+/** The event the backend sends when a keychain read it was still waiting for has ended. */
+const STATUS_EVENT = "sync-status";
+
+/** What the real backend says for a Mac that was asleep when the keychain was asked. */
+export const MOCK_ASLEEP =
+  "The Mac was asleep when doc-md asked the keychain, so macOS could not show its permission prompt.";
+const MOCK_WAITING =
+  "The keychain has not answered yet. If your computer is asking for permission to use it, answer that prompt.";
+
+/**
+ * How the pretend keychain answers when asked for the saved connection:
+ * at once, with a failure (`fails`: for that many reads), or not at all
+ * (a permission prompt nobody has answered yet).
+ */
+let keychain: { mood: "ok" } | { mood: "failed"; reason: string; left: number } | { mood: "waiting" } = {
+  mood: "ok",
+};
+/** The app has read the connection during this run and keeps it in memory, as the Rust host does. */
+let known = false;
+/** A read that has started and not ended (the waiting mood). */
+let reading = false;
+let keychainReads = 0;
 
 /** What "the Mac" already pushed to the demo repo. */
 function seedRepo() {
@@ -59,6 +87,10 @@ function reset() {
   connection = null;
   hasToken = false;
   state = null;
+  keychain = { mood: "ok" };
+  known = false;
+  reading = false;
+  keychainReads = 0;
   seedRepo();
 }
 reset();
@@ -76,6 +108,65 @@ function isSkipped(rel: string): boolean {
   return rel.split("/").some((part) => part.startsWith(".") || part === "node_modules" || part === "target");
 }
 
+/** The status for a connection that was read from the keychain, or for none. */
+function readStatus(): SyncStatusInfo {
+  if (!connection) {
+    return { vaultId: "mock", connected: false, repo: null, branch: null, problem: null, keychain: "ok" };
+  }
+  return {
+    vaultId: "mock",
+    connected: hasToken,
+    repo: connection.repo,
+    branch: connection.branch,
+    problem: hasToken ? null : "The token for this repository is no longer in the keychain. Connect again.",
+    keychain: "ok",
+  };
+}
+
+const unread = (keychainState: "failed" | "waiting", problem: string): SyncStatusInfo => ({
+  vaultId: "mock",
+  connected: false,
+  repo: null,
+  branch: null,
+  problem,
+  keychain: keychainState,
+});
+
+/**
+ * The pretend keychain's switches (tests, and `window.__mockKeychain` for a
+ * scripted browser check). Each of `fails` and `waits` also forgets what the
+ * app had in memory, as a restart of the real app does.
+ */
+export const mockKeychain = {
+  /** The next `times` reads fail with `reason`; without `times`, every read until `answers()`. */
+  fails(reason: string = MOCK_ASLEEP, times = Number.POSITIVE_INFINITY) {
+    keychain = { mood: "failed", reason, left: times };
+    known = false;
+    reading = false;
+  },
+  /** Reads get no answer until `answers()`: a permission prompt that is left open. */
+  waits() {
+    keychain = { mood: "waiting" };
+    known = false;
+    reading = false;
+  },
+  /** The keychain can be read again. A read that was waiting ends now, and the page is told. */
+  answers() {
+    keychain = { mood: "ok" };
+    if (!reading) return;
+    reading = false;
+    known = connection !== null;
+    emitMockEvent(STATUS_EVENT, readStatus());
+  },
+  /** How many reads of the saved connection were started. */
+  get reads(): number {
+    return keychainReads;
+  },
+};
+if (typeof window !== "undefined") {
+  (window as unknown as { __mockKeychain?: typeof mockKeychain }).__mockKeychain = mockKeychain;
+}
+
 export const mockSync = {
   /** The fake repository (tests and scripted browser checks edit it as "another device"). */
   get github(): FakeGitHub {
@@ -83,14 +174,22 @@ export const mockSync = {
   },
 
   async status(): Promise<SyncStatusInfo> {
-    if (!connection) return { vaultId: "mock", connected: false, repo: null, branch: null, problem: null };
-    return {
-      vaultId: "mock",
-      connected: hasToken,
-      repo: connection.repo,
-      branch: connection.branch,
-      problem: hasToken ? null : "The token for this repository is no longer in the keychain. Connect again.",
-    };
+    // Like the Rust host: what was read once is answered from memory
+    if (known) return readStatus();
+    if (keychain.mood === "waiting") {
+      // One read, however often it is asked for while it is under way
+      if (!reading) keychainReads++;
+      reading = true;
+      return unread("waiting", MOCK_WAITING);
+    }
+    keychainReads++;
+    if (keychain.mood === "failed") {
+      const { reason } = keychain;
+      if (--keychain.left <= 0) keychain = { mood: "ok" };
+      return unread("failed", reason);
+    }
+    known = connection !== null;
+    return readStatus();
   },
 
   async connect(repo: string, token: string): Promise<ConnectInfo> {
@@ -111,6 +210,7 @@ export const mockSync = {
     }
     connection = { repo: name, branch: github.defaultBranch };
     hasToken = true;
+    known = true;
     state = null;
     return {
       repo: name,
@@ -124,6 +224,7 @@ export const mockSync = {
   async disconnect(): Promise<void> {
     connection = null;
     hasToken = false;
+    known = false;
     state = null;
   },
 

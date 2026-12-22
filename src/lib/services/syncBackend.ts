@@ -19,8 +19,25 @@ export interface SyncStatusInfo {
   /** `owner/name`, when a connection exists. */
   repo: string | null;
   branch: string | null;
-  /** Why a saved connection cannot be used (its keychain entry is unreadable). */
+  /** Why there is no usable connection, in words for the user; null when there is nothing to say. */
   problem: string | null;
+  /**
+   * What the keychain said when it was asked for this vault's connection:
+   *
+   * - `ok`: it answered. The vault is connected, or has no saved connection,
+   *   or has one that is damaged (`problem` says so).
+   * - `failed`: it could not be read (the computer was asleep, its permission
+   *   prompt was closed or denied, it is locked). `problem` has the reason.
+   * - `waiting`: it has not answered yet, usually because the system is
+   *   asking the user for permission. The answer follows as a `sync-status`
+   *   event.
+   *
+   * `failed` and `waiting` say nothing about the connection: if one was
+   * saved it is still there, unchanged. They must never be shown as "not
+   * connected", and never lead to the Connect form: connecting again starts
+   * over as a first connect and drops the sync state (#158).
+   */
+  keychain: "ok" | "failed" | "waiting";
 }
 
 /**
