@@ -32,7 +32,7 @@ Branch `issue-126-preview-fixes`, stacked on `issue-74-keep-import`, same worktr
 - [x] Sid's look: 2026-12-21, on her own imported notes in the desktop test app (Part 2 of the import test)
 - [x] The unused checkout `.claude/worktrees/issue-126-split-preview` and its empty branch: removed on Sid's yes
 - [x] On her "test passed": `main` and the import branch merged in, pushed, PR "Closes #126, closes #127, closes #124"
-- [ ] Merge after the import's pull request, when Sid asks
+- [x] Merged 2026-12-21 as PR #143, on Sid's word; #126, #127 and #124 closed
 
 ## 2026-12-12 → 2026-12-21: M4, Google Keep import from Takeout (#74). DONE, Sid's test passed
 
@@ -55,9 +55,11 @@ Decided in the plan: file time = Keep's edit time (sync carries it); untitled no
 - [x] 11. Sid's export (2026-12-13 and 2026-12-21): survey (no unknown field, so no sample notes were read), rehearsal, empty notes skipped by her decision, import in the desktop test app into a scratch vault, identical to the rehearsal, verify, second run, her spot-checks. PASSED
 - [x] 12. Sid's export into the vault that syncs; the phone shows the notes in Keep's order (2026-12-21: imported before sync was connected, cleaned up by her, then synced; "test passed")
 - [x] 13. On "test passed": `main` merged in, every check rerun, pushed, PR "Closes #74"
-- [ ] 14. Merge when Sid asks; then the copies of her export are removed on her word
+- [x] 14. Merged 2026-12-21 as PR #142, on Sid's word (it landed with #143, which contained it); #74 closed
+- [ ] 15. The copies of her export, removed on her word
+- [ ] 16. #145, found after the merge: the fixture `CON.json` stops a checkout of `main` on Windows (fixed on `issue-145-windows-reserved-fixture` on the Windows PC the same evening; not pushed)
 
-## 2026-12-21: #137 ⌘Shift+F / G / E on macOS, and Caps Lock. DONE, pull request #141 (auto-merge on)
+## 2026-12-21: #137 ⌘Shift+F / G / E on macOS, and Caps Lock. DONE, merged as pull request #141
 
 Plan approved by Sid 2026-12-21 (`~/.claude/plans/greedy-crunching-peacock-of-457b1b9e-d707-4af9-998c-b0706f5740d4.md`).
 Branch `issue-137-mac-cmd-shift-shortcuts` in the worktree `.claude/worktrees/epic-newton-7f5050`.
@@ -76,7 +78,7 @@ Branch `issue-137-mac-cmd-shift-shortcuts` in the worktree `.claude/worktrees/ep
 - [x] Pushed; pull request #141 ("Closes #137"; #101 stays open for its Ctrl/Cmd+D case). Test window closed
 - [x] Leftovers of the check deleted on Sid's word: scratch vault, the test app's settings folder, the worktree's Rust build, the preview setting
 - [x] `main` (PRs #142 and #143) merged into the branch: four docs conflicts, both sides kept; 787 vitest in 53 files, build clean
-- [x] Merging: auto-merge is on for #141 (switched on from the import session on Sid's word), so nothing is left to do by hand
+- [x] Merged 2026-12-21 as pull request #141 (auto-merge, switched on from the import session on Sid's word); #137 closed
 
 ## 2026-12-12: outside PR #109 for #100 (Ctrl/Cmd+I italic). DONE, merged as PR #109
 
