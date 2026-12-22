@@ -905,6 +905,36 @@ describe("a keychain that cannot be read (#158)", () => {
     expect(syncStore.status.connected).toBe(true);
   });
 
+  it("a late answer for the vault that was open before is not taken for the one that is open now", async () => {
+    await connected();
+    mockKeychain.waits();
+    await restarted();
+    // Another vault is opened, and its keychain entry needs a prompt as
+    // well. While that is being asked, the first vault's read ends.
+    vi.spyOn(mockSync, "status").mockImplementation(async () => {
+      emitMockEvent(STATUS_EVENT, {
+        vaultId: "mock",
+        connected: true,
+        repo: REPO,
+        branch: "main",
+        problem: null,
+        keychain: "ok",
+      });
+      return {
+        vaultId: "other-vault",
+        connected: false,
+        repo: null,
+        branch: null,
+        problem: "The keychain has not answered yet.",
+        keychain: "waiting",
+      };
+    });
+
+    await syncStore.retryKeychain();
+
+    expect(syncStore.status).toMatchObject({ vaultId: "other-vault", connected: false, keychain: "waiting" });
+  });
+
   it("does not connect again while the keychain is unread: that would drop the sync state", async () => {
     await connected();
     const state = await mockSync.loadState();

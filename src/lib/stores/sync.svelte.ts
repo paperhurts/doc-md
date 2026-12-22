@@ -363,8 +363,11 @@ class SyncStore {
     try {
       const status = await syncStatus();
       // "Still waiting", while the read's own answer arrived meanwhile
-      // (`hearStatus`): the two travel separately, and that one is newer
-      this.adopt(status.keychain === "waiting" && this.heard ? this.heard : status);
+      // (`hearStatus`): the two travel separately, and that one is newer.
+      // Only for the same vault: another one may have been opened since.
+      const late = this.heard;
+      this.heard = null;
+      this.adopt(status.keychain === "waiting" && late?.vaultId === status.vaultId ? late : status);
     } catch (e) {
       // "Could not ask" is not "not connected": the Connect form must not
       // come up for a vault whose connection is merely out of reach (#158)
