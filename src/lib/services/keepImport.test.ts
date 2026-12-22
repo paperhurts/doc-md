@@ -185,7 +185,7 @@ describe("keepStem", () => {
 
   it("makes a title with characters no file name can have into a legal one", () => {
     expect(keepStem(note("Q3_ plan_ideas_"))).toBe("Q3 plan ideas draft v2 notes");
-    expect(keepStem(note("CON"))).toBe("CON_");
+    expect(keepStem(note("Reserved name"))).toBe("CON_");
     expect(keepStem(note("Ends with dots"))).toBe("Ends with dots");
   });
 
