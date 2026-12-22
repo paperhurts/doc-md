@@ -164,6 +164,7 @@ The token is stored in the operating system's keychain (Keychain on macOS and iO
 **On macOS, press ⌘ wherever this table says Ctrl** (⌘K, ⌘D, ⌘Shift+F, and so on). Settings → Keyboard Shortcuts shows the keys for the computer you are on.
 
 - Ctrl also works on a Mac for the app's own shortcuts: command palette, settings, save, daily note, search, graph, view mode and zoom.
+- Those shortcuts work with Caps Lock on, too.
 - Formatting and following a wikilink need ⌘ on a Mac. Ctrl+B, Ctrl+E and the like keep their usual Mac meaning there (move the cursor), and Ctrl+Click is a right-click.
 - Two keys are the same on every platform: the system-wide screenshot hotkey is **Ctrl+Shift+S**, and zooming with the scroll wheel is **Ctrl+Scroll**.
 

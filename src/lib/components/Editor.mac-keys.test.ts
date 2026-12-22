@@ -156,6 +156,31 @@ describe("Editor on macOS: app shortcuts pressed with Ctrl (#97)", () => {
     });
   }
 
+  // #137: with ⌘ held, macOS reports the letter without Shift applied, so
+  // ⌘Shift+F arrives as key "f" (CodeMirror works the real key out from
+  // keyCode). The app's window shortcuts answer to these now; the editor must
+  // still leave the note alone when they are pressed in it.
+  const cmdShift = [
+    { name: "⌘Shift+F (search notes)", key: "f" },
+    { name: "⌘Shift+E (cycle view mode)", key: "e" },
+  ];
+
+  for (const { name, key } of cmdShift) {
+    it(`${name}, arriving in lower case, leaves the text and selection alone`, async () => {
+      const { view, onchange } = await openEditor();
+
+      const event = press(view, { key, metaKey: true, shiftKey: true });
+
+      expect(view.state.doc.toString()).toBe(DOC);
+      expect(onchange).not.toHaveBeenCalled();
+      expect(view.state.selection.main.empty).toBe(true);
+      expect(view.state.selection.main.head).toBe(CURSOR);
+      // The app's window listener must still get the key, or the shortcut is dead.
+      expect(windowKeys).toHaveLength(1);
+      expect(windowKeys[0]).toBe(event);
+    });
+  }
+
   it("Cmd+D and Cmd+K leave the note's text alone", async () => {
     const { view, onchange } = await openEditor();
 

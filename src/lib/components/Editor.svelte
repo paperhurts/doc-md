@@ -7,6 +7,7 @@
   import { runEditorCommand, type SelectionInfo, type EditorCommand } from "../editor/toolbar";
   import { minimalChange, isPureAppend } from "../editor/diff";
   import { transcriptFollow } from "../stores/transcriptFollow.svelte";
+  import { isShortcut } from "../services/shortcuts";
   import { Transaction } from "@codemirror/state";
 
   let {
@@ -76,7 +77,7 @@
   }
 
   function handleKeydown(e: KeyboardEvent) {
-    if ((e.ctrlKey || e.metaKey) && e.key === "s") {
+    if (isShortcut(e, "s")) {
       e.preventDefault();
       onsave?.();
     }

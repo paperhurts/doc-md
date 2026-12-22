@@ -1,5 +1,21 @@
 # Session scratchpad
 
+## 2026-12-21: #137 ⌘Shift+F / G / E on macOS, and Caps Lock. Built; waiting for Sid's check
+
+Plan approved by Sid 2026-12-21 (`~/.claude/plans/greedy-crunching-peacock-of-457b1b9e-d707-4af9-998c-b0706f5740d4.md`).
+Branch `issue-137-mac-cmd-shift-shortcuts` in the worktree `.claude/worktrees/epic-newton-7f5050`. Not pushed.
+
+- [x] Cause confirmed: WebKit's `keyForKeyEvent` (key from `characters`, from `charactersIgnoringModifiers` only under Control) + this Mac's layout asked with `UCKeyTranslate` (⌘Shift+F → "f"). Six letter comparisons in all: `App.svelte` F, G, K, D; `EditorPane.svelte` E; `Editor.svelte` S
+- [x] Tests first: `src/App.shortcuts.test.ts` (whole desktop app in mock mode; 9 of 15 failed), `Editor.svelte.test.ts` (+3; 2 failed), `Editor.mac-keys.test.ts` (+2 guards), `shortcuts.test.ts` (10)
+- [x] Fix: `isShortcut()` in `src/lib/services/shortcuts.ts`, used at all six places
+- [x] `npm test`: 646 in 47 files (616 in 45 before). `npm run build` clean. `tsc`: the same two errors as before
+- [x] Browser pane, mock mode, this worktree's Vite on 5428: ⌘Shift+F / G / E, the Ctrl versions, Ctrl+K as "K", ⌘F and ⌘Shift+D not answering; no console errors
+- [x] Docs: README (Caps Lock line), CHANGELOG, TECHNICAL_CONTEXT, PROJECT_STATUS, lessons, `tasks/user.md`
+- [x] Issues: notes on #137, #102 (Caps Lock point covered), #101 (⌘Shift+G now reaches the graph on a Mac, so the find bar shows there too), #104 (a second `tsc` error); filed #139 (non-Latin layouts)
+- [x] Test window: scratch vault, own identifier, port 5428; the handoff command run once (50 s to the window), then closed
+- [ ] Sid: the check in `tasks/user.md`
+- [ ] After her go-ahead: push, pull request ("Closes #137")
+
 ## 2026-12-12: outside PR #109 for #100 (Ctrl/Cmd+I italic). DONE, merged as PR #109
 
 - [x] Reviewed the diff (2 files, no workflow, dependency or config changes; two commits, one file each)
