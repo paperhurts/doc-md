@@ -31,8 +31,8 @@ Decided in the plan: file time = Keep's edit time (sync carries it); untitled no
 - [x] 7. `scripts/keep-check.mjs` (survey, verify), tried on the fixtures and on a damaged copy
 - [x] 8. Independent review of the change; findings fixed
 - [x] 9. Docs: README, MOBILE, TECHNICAL_CONTEXT, CHANGELOG, PLAN, PROJECT_STATUS, `tasks/user.md`
-- [ ] 10. Sid, Part 1: the invented export through the real folder dialog in the desktop test app
-- [ ] 11. Sid's export: survey, compare fixtures with her 2–3 sample notes, import into a scratch vault, verify, spot-check ten
+- [x] 10. Sid, Part 1 (the invented export in the test app): skipped, by agreement; Part 2 goes through the same folder dialog and file code with the real export
+- [x] 11. Sid's export (2026-12-13 and 2026-12-21): survey (no unknown field, so no sample notes were read), rehearsal, empty notes skipped by her decision, import in the desktop test app into a scratch vault, identical to the rehearsal, verify, second run, her spot-checks. PASSED
 - [ ] 12. Sid's export into the vault that syncs; the phone shows the notes in Keep's order
 - [ ] 13. On "test passed": push, PR "Closes #74", bind it, merge when Sid asks
 
