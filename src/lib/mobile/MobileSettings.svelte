@@ -5,6 +5,8 @@
   import { dialogStore } from "../stores/dialogs.svelte";
   import { getDebugLog, debugLogText, clearDebugLog } from "../services/debugLog";
   import { syncStore } from "../stores/sync.svelte";
+  import { shareInboxStore } from "../stores/shareInbox.svelte";
+  import { discardQuestion, setAsideRowText, waitingRowText } from "../services/shareInboxText";
   import Icon from "./Icon.svelte";
   import MobileSync from "./MobileSync.svelte";
 
@@ -52,6 +54,12 @@
     logCount = 0;
   }
 
+  /** Delete what could not be turned into notes, after asking: there is no way back. */
+  async function discardShared() {
+    if (!(await dialogStore.confirm(discardQuestion(shareInboxStore.setAside)))) return;
+    await shareInboxStore.discard();
+  }
+
   /** Keep the folder a plain vault-relative path: no leading slash, no "..", forward slashes. */
   function setQuickNoteFolder(raw: string) {
     const folder = raw
@@ -73,6 +81,44 @@
     </header>
 
     <div class="settings-scroll">
+      <!-- Only there when something shared from another app is not a note yet (#76) -->
+      {#if shareInboxStore.setAside > 0 || shareInboxStore.waiting > 0}
+        <h3>Shared items</h3>
+        <div class="group" data-testid="shared-items">
+          {#if shareInboxStore.waiting > 0}
+            <div class="sheet-row">
+              <span class="row-main">
+                <span class="row-name">{waitingRowText(shareInboxStore.waiting)}</span>
+              </span>
+            </div>
+          {/if}
+          {#if shareInboxStore.setAside > 0}
+            <div class="sheet-row">
+              <span class="row-main">
+                <span class="row-name">{setAsideRowText(shareInboxStore.setAside)}</span>
+                <span class="row-note">Kept on this phone. The debug log says why.</span>
+              </span>
+            </div>
+            <button
+              type="button"
+              class="sheet-row"
+              disabled={shareInboxStore.busy}
+              onclick={() => shareInboxStore.retry()}
+            >
+              <span class="row-main"><span class="row-name">Try again</span></span>
+            </button>
+            <button
+              type="button"
+              class="sheet-row sheet-row-danger"
+              disabled={shareInboxStore.busy}
+              onclick={discardShared}
+            >
+              <span class="row-main"><span class="row-name">Delete…</span></span>
+            </button>
+          {/if}
+        </div>
+      {/if}
+
       <h3>Theme</h3>
       <div class="group">
         {#each themeStore.themes as theme (theme.id)}
@@ -281,6 +327,13 @@
     line-height: 1.35;
     color: var(--text-secondary);
     white-space: normal;
+  }
+  /* The row's own colour does not reach the name, which sets one itself */
+  :global(.sheet-row-danger) .row-name {
+    color: var(--error, #ef4444);
+  }
+  .group > :global(button.sheet-row:disabled) {
+    opacity: 0.5;
   }
   .row-check {
     display: flex;
