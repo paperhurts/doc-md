@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { findEntry, childNames, collectNotes, collectFolders } from "./vaultTree";
+import { findEntry, childNames, collectNotes, collectFolders, folderAsOnDisk } from "./vaultTree";
 import type { VaultEntry } from "../types";
 
 const tree: VaultEntry[] = [
@@ -63,5 +63,30 @@ describe("vaultTree", () => {
       { path: "/v/inbox", name: "inbox", depth: 0, notes: 2 },
       { path: "/v/inbox/old", name: "old", depth: 1, notes: 1 },
     ]);
+  });
+  it("spells a folder the way the disk does, as far down as it exists", () => {
+    const disk: VaultEntry[] = [
+      {
+        name: "Keep",
+        path: "/v/Keep",
+        is_dir: true,
+        children: [{ name: "Old", path: "/v/Keep/Old", is_dir: true, children: [] }],
+      },
+      { name: "Attachments", path: "/v/Attachments", is_dir: true, children: [] },
+      // A letter plus a combining accent, as some disks store "é"
+      { name: "Cafe\u0301", path: "/v/Cafe\u0301", is_dir: true, children: [] },
+      { name: "notes.md", path: "/v/notes.md", is_dir: false },
+    ];
+    // Other capitals: the disk's spelling wins, or the name would be refused as "spelled differently"
+    expect(folderAsOnDisk(disk, "keep")).toBe("Keep");
+    expect(folderAsOnDisk(disk, "KEEP/old")).toBe("Keep/Old");
+    // The part that does not exist yet stays as asked for
+    expect(folderAsOnDisk(disk, "attachments/keep")).toBe("Attachments/keep");
+    expect(folderAsOnDisk(disk, "brand/new")).toBe("brand/new");
+    // The same accent written the other way
+    expect(folderAsOnDisk(disk, "Caf\u00e9/x")).toBe("Cafe\u0301/x");
+    // A file of that name is not a folder to go into
+    expect(folderAsOnDisk(disk, "Notes.md/x")).toBe("Notes.md/x");
+    expect(folderAsOnDisk([], "keep")).toBe("keep");
   });
 });

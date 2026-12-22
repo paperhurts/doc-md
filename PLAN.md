@@ -200,7 +200,8 @@ Design + rationale: `docs/MOBILE.md`. Tauri 2 iOS reusing the Svelte frontend; C
     - 36b. Follow-ups filed from 36: #91 desktop undo after a tab switch overwrites the note (fixed, PR #99), #98 Return in lists adds a blank line with autocorrect on and a hardware keyboard (fine with the on-screen keyboard), #92 wikilink taps + backlinks on the phone, #93 atomic note writes, #94 one frontmatter detector
 37. M3 Sync via private GitHub repo (#21): **DONE 2026-12-12** (PR #119). Passed on the Mac and on Sid's iPhone; still to check: the put-away fix on a TestFlight build, and Windows (#88). Pure-TS sync core (`src/lib/sync/`: three-way plan, line merge, conflict copies, edit times in commit messages) tested against a fake GitHub; Rust host (`src-tauri/src/sync/`: token in the OS keychain, GitHub calls checked for shape, content and order, guarded atomic writes); phone and desktop screens, automatic on both. As built: `docs/MOBILE.md` → "Sync engine"
     - 37a. Follow-ups filed from 37: #111 rename on one device + edit on another gives two notes, #112 pull-to-refresh on the phone, #113 side-by-side conflict screen, #114 GitHub device-flow sign-in, #115 sticky windows can save over a pulled change; Windows test added to #88, Android keystore noted on #79
-38. M4 Google Keep import from Takeout (#74): pure-TS converter, desktop command — independent; reaches the phone via 37
+38. M4 Google Keep import from Takeout (#74): **DONE 2026-12-21, merged as PR #142** (built 2026-12-12; Sid's own export imported, synced, and on her phone; her test passed). Pure-TS converter and run (`src/lib/services/keepImport.ts`, `keepImportRun.ts`), Rust host that reads only the folder chosen in the system dialog and only creates files (`src-tauri/src/keep_import.rs`), desktop command "Import from Google Keep…" with a preview and a report. Notes keep their Keep edit time as the file time, which 37 carries to the phone
+    - 38a. Follow-ups filed from 38: #124 the split preview joins single line breaks (Sid: turn it on; **done 2026-12-12** on `issue-126-preview-fixes`), #125 Keep's rich formatting comes over as plain text, #126 the split preview shows `[ ]` next to each checkbox, #127 the split preview shows frontmatter as a heading (126 and 127 are on `main`, found while checking the import; both **fixed 2026-12-12** on `issue-126-preview-fixes`, stacked on 38's branch, waiting for the same test); #128 warn when the export sits inside the vault; #137 Cmd+Shift+F on macOS; #138 a vault inside a cloud-synced folder; #140 deleting a note leaves its pictures behind
 39. M5 Photos from camera/library (#75) — depends on 35 (Info.plist) + 36 (toolbar). Includes the photo buttons on the home bottom bar and the keyboard toolbar
 40. M6 iOS Share Extension (#76) — depends on 35 (committed gen/apple, signing); App Group + Swift target, last because most native-heavy
 
@@ -208,6 +209,7 @@ Design + rationale: `docs/MOBILE.md`. Tauri 2 iOS reusing the Svelte frontend; C
 41. Home-screen widget (#77) — depends on 40 (App Group plumbing)
 42. Reminders via local notifications (#78)
 43. Android build + share intent (#79) — reuses 36–39; APK sideload via CI
+44. Secret notes (#136): notes marked secret stay out of the GitHub sync and are backed up to a server the user runs. An idea to brainstorm, not designed. Depends on 37 (sync). Could ship in two parts: "leave out of sync" (small), "own-server backup" (large)
 
 ```
 35 M1 foundation ──┬──► 39 M5 photos

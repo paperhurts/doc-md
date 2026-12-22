@@ -8,8 +8,11 @@
 
 /** Characters Windows forbids in file names, plus the ones that break `[[wikilinks]]`. */
 const ILLEGAL = /[\\/:*?"<>|[\]#^\u0000-\u001f\u007f]/g;
-/** Device names Windows reserves, with or without an extension. */
-const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+/**
+ * Device names Windows reserves. It reserves them with any extension too:
+ * "aux.notes.md" is still the AUX device, so the match stops at the first dot.
+ */
+const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?=\.|$)/i;
 /** Most file systems cap a name at 255 bytes; leave room for ".md" and a " 12" suffix. */
 const MAX_BYTES = 200;
 
@@ -27,7 +30,7 @@ export function sanitizeTitle(raw: string): string {
     // A leading dot hides the file from the tree; Windows drops trailing dots and spaces
     .replace(/^[. ]+/, "")
     .replace(/[. ]+$/, "");
-  if (RESERVED.test(name)) name = `${name}_`;
+  name = name.replace(RESERVED, "$&_");
   if (encoder.encode(name).length > MAX_BYTES) {
     const chars = [...name];
     while (chars.length && encoder.encode(chars.join("")).length > MAX_BYTES) chars.pop();

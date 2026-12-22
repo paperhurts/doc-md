@@ -192,12 +192,10 @@ pub fn matches_expected(path: &Path, expect: Option<&str>) -> bool {
     }
 }
 
-/// Write a file so that a reader sees either the old content or the new,
-/// never part of each: the bytes go to a temporary file beside the target,
-/// which is then renamed over it. `modified_ms` sets the file's
-/// last-modified time (a pulled note keeps the time it was edited on the
-/// other device).
-pub fn write_atomic(path: &Path, bytes: &[u8], modified_ms: Option<u64>) -> Result<(), String> {
+/// Write `bytes` to a new temporary file beside `path` and return where it
+/// is. `modified_ms` sets its last-modified time, which stays with the bytes
+/// when the file is renamed or linked into place.
+fn write_temp(path: &Path, bytes: &[u8], modified_ms: Option<u64>) -> Result<PathBuf, String> {
     let parent = path.parent().ok_or_else(|| format!("No folder for {}", path.display()))?;
     let name = path
         .file_name()
@@ -212,24 +210,90 @@ pub fn write_atomic(path: &Path, bytes: &[u8], modified_ms: Option<u64>) -> Resu
         // `create_new`: never write through something already sitting at the
         // temporary name (a link planted there would lead out of the vault)
         let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
-        file.write_all(bytes)?;
-        // Best effort: a wrong time only affects the "last edited" order. A
-        // time the platform cannot represent (it comes from a commit message)
-        // is skipped rather than allowed to stop the write.
-        if let Some(time) = modified_ms.and_then(|ms| UNIX_EPOCH.checked_add(Duration::from_millis(ms))) {
-            let _ = file.set_modified(time);
-        }
-        file.sync_all()?;
-        // The replacement keeps the old file's permissions
-        if let Ok(meta) = fs::metadata(path) {
-            let _ = fs::set_permissions(&temp, meta.permissions());
-        }
-        fs::rename(&temp, path)
+        write_and_stamp(&mut file, bytes, modified_ms)
     })();
 
-    written.map_err(|e| {
+    match written {
+        Ok(()) => Ok(temp),
+        Err(e) => {
+            let _ = fs::remove_file(&temp);
+            Err(format!("Write error: {}", e))
+        }
+    }
+}
+
+/// Fill an open, empty file and set its last-modified time.
+fn write_and_stamp(file: &mut fs::File, bytes: &[u8], modified_ms: Option<u64>) -> std::io::Result<()> {
+    file.write_all(bytes)?;
+    // Best effort: a wrong time only affects the "last edited" order. A time
+    // the platform cannot represent (it may come from a commit message or an
+    // export file) is skipped rather than allowed to stop the write.
+    if let Some(time) = modified_ms.and_then(|ms| UNIX_EPOCH.checked_add(Duration::from_millis(ms))) {
+        let _ = file.set_modified(time);
+    }
+    file.sync_all()
+}
+
+/// Write a file so that a reader sees either the old content or the new,
+/// never part of each: the bytes go to a temporary file beside the target,
+/// which is then renamed over it. `modified_ms` sets the file's
+/// last-modified time (a pulled note keeps the time it was edited on the
+/// other device).
+pub fn write_atomic(path: &Path, bytes: &[u8], modified_ms: Option<u64>) -> Result<(), String> {
+    let temp = write_temp(path, bytes, modified_ms)?;
+    // The replacement keeps the old file's permissions
+    if let Ok(meta) = fs::metadata(path) {
+        let _ = fs::set_permissions(&temp, meta.permissions());
+    }
+    fs::rename(&temp, path).map_err(|e| {
         let _ = fs::remove_file(&temp);
         format!("Write error: {}", e)
+    })
+}
+
+/// How `write_new` can fail.
+#[derive(Debug, PartialEq)]
+pub enum NewFileError {
+    /// Something already has that name. Nothing was written.
+    Exists,
+    Other(String),
+}
+
+/// Create a file that must not exist yet, and never replace one that does:
+/// the opposite promise to `write_atomic`, for bringing in files from
+/// outside (the Google Keep import). Whatever is at `path`, a file, a folder
+/// or a link, stays as it is and the answer is `Exists`.
+///
+/// The bytes go to a temporary file first and are then *linked* into place.
+/// Unlike a rename, creating a link fails when the name is taken, so there is
+/// no moment in which another program's new file could be written over, and
+/// a reader never sees half a file. On a volume without hard links (FAT,
+/// exFAT, some network shares) the file is created directly instead, which
+/// keeps the promise that matters here: nothing is replaced.
+pub fn write_new(path: &Path, bytes: &[u8], modified_ms: Option<u64>) -> Result<(), NewFileError> {
+    let temp = write_temp(path, bytes, modified_ms).map_err(NewFileError::Other)?;
+    let linked = fs::hard_link(&temp, path);
+    let _ = fs::remove_file(&temp);
+    match linked {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Err(NewFileError::Exists),
+        Err(_) => create_exclusive(path, bytes, modified_ms),
+    }
+}
+
+/// Create `path` and fill it, failing with `Exists` if anything has the name.
+/// If filling it fails, the part that was written is removed again.
+fn create_exclusive(path: &Path, bytes: &[u8], modified_ms: Option<u64>) -> Result<(), NewFileError> {
+    let mut file = match fs::OpenOptions::new().write(true).create_new(true).open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => return Err(NewFileError::Exists),
+        Err(e) => return Err(NewFileError::Other(format!("Write error: {}", e))),
+    };
+    write_and_stamp(&mut file, bytes, modified_ms).map_err(|e| {
+        drop(file);
+        // Ours: `create_new` made it a moment ago
+        let _ = fs::remove_file(path);
+        NewFileError::Other(format!("Write error: {}", e))
     })
 }
 
@@ -488,6 +552,86 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
             .collect();
         assert_eq!(names, ["note.md"]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn names_in(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn write_new_creates_the_file_its_folders_and_sets_the_time() {
+        let root = temp_vault("new");
+        let target = root.join("keep").join("Groceries.md");
+        let when = 1_707_673_510_000u64;
+
+        write_new(&target, b"- [ ] Milk\n", Some(when)).unwrap();
+
+        assert_eq!(fs::read_to_string(&target).unwrap(), "- [ ] Milk\n");
+        let modified = modified_ms(&fs::metadata(&target).unwrap());
+        assert!(modified.abs_diff(when) < 2_000, "{modified} vs {when}");
+        // No temporary file is left beside it
+        assert_eq!(names_in(&root.join("keep")), ["Groceries.md"]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn write_new_never_replaces_what_is_there() {
+        let root = temp_vault("new-exists");
+        let note = root.join("note.md");
+        fs::write(&note, "mine").unwrap();
+        let an_hour_ago = SystemTime::now() - Duration::from_secs(3600);
+        fs::File::options().write(true).open(&note).unwrap().set_modified(an_hour_ago).unwrap();
+        let before = modified_ms(&fs::metadata(&note).unwrap());
+        fs::create_dir_all(root.join("folder.md")).unwrap();
+
+        assert_eq!(write_new(&note, b"theirs", Some(1_000)), Err(NewFileError::Exists));
+        assert_eq!(write_new(&root.join("folder.md"), b"theirs", None), Err(NewFileError::Exists));
+
+        // Untouched, down to its time, and nothing temporary left behind
+        assert_eq!(fs::read_to_string(&note).unwrap(), "mine");
+        assert_eq!(modified_ms(&fs::metadata(&note).unwrap()), before);
+        assert_eq!(names_in(&root), ["folder.md", "note.md"]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_new_does_not_write_through_a_link() {
+        let root = temp_vault("new-link");
+        let outside = temp_vault("new-link-outside");
+        fs::write(outside.join("target.md"), "outside the vault").unwrap();
+        std::os::unix::fs::symlink(outside.join("target.md"), root.join("link.md")).unwrap();
+        // A link that points at nothing is still a name that is taken
+        std::os::unix::fs::symlink(outside.join("missing.md"), root.join("dangling.md")).unwrap();
+
+        assert_eq!(write_new(&root.join("link.md"), b"x", None), Err(NewFileError::Exists));
+        assert_eq!(write_new(&root.join("dangling.md"), b"x", None), Err(NewFileError::Exists));
+
+        assert_eq!(fs::read_to_string(outside.join("target.md")).unwrap(), "outside the vault");
+        assert!(!outside.join("missing.md").exists());
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn creating_directly_keeps_the_same_promises() {
+        // The path taken on a volume without hard links
+        let root = temp_vault("exclusive");
+        let target = root.join("note.md");
+        let when = 1_707_673_510_000u64;
+
+        create_exclusive(&target, b"first", Some(when)).unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "first");
+        assert!(modified_ms(&fs::metadata(&target).unwrap()).abs_diff(when) < 2_000);
+
+        assert_eq!(create_exclusive(&target, b"second", None), Err(NewFileError::Exists));
+        assert_eq!(fs::read_to_string(&target).unwrap(), "first");
         let _ = fs::remove_dir_all(&root);
     }
 

@@ -1,0 +1,11 @@
+{
+  "color": "DEFAULT",
+  "isTrashed": true,
+  "isPinned": false,
+  "isArchived": false,
+  "textContent": "This one was in Keep's trash",
+  "textContentHtml": "<p dir=\"ltr\" style=\"line-height:1.38;margin-top:0.0pt;margin-bottom:0.0pt;\"><span style=\"font-size:7.2pt;font-family:'Google Sans';color:#000000;background-color:transparent;font-weight:400;font-style:normal;font-variant:normal;text-decoration:none;vertical-align:baseline;white-space:pre;white-space:pre-wrap;\">This one was in Keep's trash</span></p>",
+  "title": "Deleted thing",
+  "userEditedTimestampUsec": 1709251200000000,
+  "createdTimestampUsec": 1709251200000000
+}

@@ -1,5 +1,6 @@
 mod background;
 mod commands;
+mod keep_import;
 mod screenshot;
 mod sync;
 mod transcription;
@@ -10,6 +11,9 @@ use commands::{
     set_current_vault, write_binary_file, write_file,
 };
 use commands::vault::VaultState;
+use keep_import::{
+    keep_import_close, keep_import_copy, keep_import_pick, keep_import_read, keep_import_write,
+};
 use screenshot::{
     cancel_capture, finish_capture, get_capture_frame, get_capture_shortcut_error,
     set_capture_shortcut, show_capture_overlay, trigger_capture,
@@ -109,6 +113,9 @@ pub fn run() {
             // Vault sync (#21): keychain, GitHub client, per-vault sync files
             app.manage(std::sync::Arc::new(sync::SyncHost::new(&handle)));
 
+            // Google Keep import (#74): the export folder of an import in progress
+            app.manage(keep_import::KeepImportState::default());
+
             // iOS: time to finish a sync after the app is put away (#21)
             background::init(&handle);
 
@@ -161,7 +168,21 @@ pub fn run() {
             sync_download_blob,
             sync_load_state,
             sync_save_state,
+            keep_import_pick,
+            keep_import_read,
+            keep_import_copy,
+            keep_import_write,
+            keep_import_close,
         ])
+        .on_page_load(|webview, payload| {
+            // A page that starts over has no import in progress: nothing of
+            // an export folder chosen earlier may stay readable for it (#74)
+            if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Started {
+                if let Some(state) = webview.try_state::<keep_import::KeepImportState>() {
+                    state.forget();
+                }
+            }
+        })
         .on_window_event(|window, event| {
             // However the capture overlay dies (finish, Escape, Alt+F4),
             // drop the frozen frame and restore the main window
