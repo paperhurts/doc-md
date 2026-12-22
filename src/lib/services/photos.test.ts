@@ -10,6 +10,7 @@ import {
   photoFileName,
   checkJpeg,
   stripPngMetadata,
+  sniffImage,
   preparePhoto,
   PhotoError,
   type DecodedImage,
@@ -167,9 +168,50 @@ describe("stripPngMetadata", () => {
     expect(stripPngMetadata(withMetadata)).toEqual(png(IHDR, IDAT, IEND));
   });
 
-  it("keeps what describes colours and size", () => {
-    const colour = png(IHDR, chunk("sRGB", [0]), chunk("gAMA", [0, 0, 0xb1, 0x8f]), chunk("pHYs", [0, 0, 0x0b, 0x13, 0, 0, 0x0b, 0x13, 1]), chunk("iCCP", [1, 2]), IDAT, IDAT, IEND);
-    expect(stripPngMetadata(colour)).toEqual(colour);
+  it("keeps what a picture needs to be drawn: colours, size, transparency, animation", () => {
+    const drawn = png(
+      IHDR,
+      chunk("sRGB", [0]),
+      chunk("gAMA", [0, 0, 0xb1, 0x8f]),
+      chunk("cHRM", [1]),
+      chunk("iCCP", [1, 2]),
+      chunk("cICP", [9, 16, 0, 1]),
+      chunk("sBIT", [8, 8, 8]),
+      chunk("pHYs", [0, 0, 0x0b, 0x13, 0, 0, 0x0b, 0x13, 1]),
+      chunk("PLTE", [1, 2, 3]),
+      chunk("tRNS", [0]),
+      chunk("bKGD", [0]),
+      chunk("acTL", [0, 0, 0, 2, 0, 0, 0, 0]),
+      chunk("fcTL", [0]),
+      IDAT,
+      IDAT,
+      chunk("fdAT", [1]),
+      IEND,
+    );
+    expect(stripPngMetadata(drawn)).toEqual(drawn);
+  });
+
+  it("drops every other chunk, known to it or not", () => {
+    // Kept chunks are a list; everything else goes. Tools invent chunks
+    // (Photoshop, Fireworks, ImageMagick), and a list of bad ones is never complete.
+    const extra = png(
+      IHDR,
+      chunk("prVW", [1, 2, 3]),
+      chunk("vpAg", [1]),
+      chunk("caNv", [1]),
+      chunk("orNT", [6]),
+      chunk("meTa", ascii("lat=51.4778")),
+      chunk("hIST", [1, 2]),
+      chunk("sPLT", [1]),
+      IDAT,
+      IEND,
+    );
+    expect(stripPngMetadata(extra)).toEqual(png(IHDR, IDAT, IEND));
+  });
+
+  it("refuses a chunk it does not know and the picture cannot do without", () => {
+    // A capital first letter marks a chunk as critical: dropping it would break the picture
+    expect(() => stripPngMetadata(png(IHDR, chunk("ABCD", [1]), IDAT, IEND))).toThrow(/ABCD/);
   });
 
   it("drops metadata that comes after the picture data too", () => {
@@ -185,6 +227,20 @@ describe("stripPngMetadata", () => {
     expect(() => stripPngMetadata(new Uint8Array([...SIGNATURE, ...IHDR, 0, 0, 0xff, 0xff, ...ascii("IDAT"), 1, 2]))).toThrow();
     // Bytes after the end chunk: something is hiding there
     expect(() => stripPngMetadata(new Uint8Array([...png(IHDR, IDAT, IEND), 1, 2, 3]))).toThrow();
+  });
+});
+
+describe("sniffImage", () => {
+  it("goes by the bytes, whatever the file says it is", () => {
+    expect(sniffImage(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]))).toBe("png");
+    expect(sniffImage(new Uint8Array(ascii("GIF89a....")))).toBe("gif");
+    expect(sniffImage(new Uint8Array(ascii("GIF87a....")))).toBe("gif");
+    expect(sniffImage(CLEAN)).toBe("other");
+    expect(sniffImage(new Uint8Array(ascii("<svg xmlns=")))).toBe("other");
+    expect(sniffImage(new Uint8Array([]))).toBe("other");
+    // Nearly a signature is not a signature
+    expect(sniffImage(new Uint8Array(ascii("GIF88a....")))).toBe("other");
+    expect(sniffImage(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBe("other");
   });
 });
 

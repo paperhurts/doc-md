@@ -81,17 +81,42 @@ export function checkJpeg(bytes: Uint8Array): JpegCheck {
 }
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-/** PNG chunks that describe the person or the moment, not the picture: EXIF, the three text kinds (XMP lives in iTXt), and the time. */
-const PNG_METADATA = new Set(["eXIf", "iTXt", "tEXt", "zTXt", "tIME"]);
 
 /**
- * A PNG without its metadata chunks. Every other chunk is copied as it is,
- * so the pixels (and a screenshot's sharpness) are untouched; no decoding,
- * no re-encoding.
+ * What a file is, by its first bytes. A file's own claim (its name, its MIME
+ * type) decides nothing here: a camera JPEG labelled as something else must
+ * not get around the re-encode.
+ */
+export function sniffImage(bytes: Uint8Array): "png" | "gif" | "other" {
+  if (bytes.length >= 8 && PNG_SIGNATURE.every((byte, i) => bytes[i] === byte)) return "png";
+  const head = String.fromCharCode(...bytes.subarray(0, 6));
+  return head === "GIF87a" || head === "GIF89a" ? "gif" : "other";
+}
+
+/**
+ * The PNG chunks that are kept: the picture itself, and what is needed to
+ * draw it as it was meant (colours, transparency, size, animation). A list
+ * of what to keep, not of what to drop: EXIF (eXIf), text and XMP (tEXt,
+ * zTXt, iTXt), the time (tIME) and whatever chunk a tool invents tomorrow
+ * all go, because they are not on it.
+ */
+const PNG_KEPT = new Set([
+  "IHDR", "PLTE", "IDAT", "IEND", // the picture
+  "tRNS", "bKGD", // transparency, background
+  "gAMA", "cHRM", "sRGB", "iCCP", "cICP", "sBIT", // colour
+  "pHYs", // pixel size
+  "acTL", "fcTL", "fdAT", // animation (APNG)
+]);
+
+/**
+ * A PNG with only the chunks of PNG_KEPT, each copied as it is, so the
+ * pixels (and a screenshot's sharpness) are untouched; no decoding, no
+ * re-encoding.
  *
  * Throws when the bytes are not a PNG that can be walked from its signature
- * to its end chunk with nothing after it: then nothing can be said about
- * what they hold, and the caller must not save them as a picture.
+ * to its end chunk with nothing after it, or when they hold a chunk that is
+ * unknown here and marked as one the picture cannot do without: then nothing
+ * can be said about them, and the caller must not save them as a picture.
  */
 export function stripPngMetadata(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   if (bytes.length < 8 || PNG_SIGNATURE.some((byte, i) => bytes[i] !== byte)) {
@@ -109,7 +134,9 @@ export function stripPngMetadata(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
     // Length, type and checksum are four bytes each, around the data
     const end = at + 12 + length;
     if (end > bytes.length) throw new Error("A PNG chunk is cut short");
-    if (!PNG_METADATA.has(type)) kept.push(bytes.subarray(at, end));
+    if (PNG_KEPT.has(type)) kept.push(bytes.subarray(at, end));
+    // A capital first letter means "critical": without it the rest is not a picture
+    else if (type[0] >= "A" && type[0] <= "Z") throw new Error(`Unknown PNG chunk ${type}`);
     ended = type === "IEND";
     at = end;
   }

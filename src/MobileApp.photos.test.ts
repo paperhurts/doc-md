@@ -485,6 +485,58 @@ describe("a picture pasted into a note on the phone", () => {
     expect(fileCount()).toBe(files);
   });
 
+  it("goes by what the file is, not what it says it is", async () => {
+    click(card("Groceries"));
+    await settle();
+
+    // A camera JPEG that arrives labelled as a GIF, and one labelled as a PNG
+    paste(new File([EXIF_JPEG], "IMG_0044.gif", { type: "image/gif" }));
+    await settle();
+    paste(new File([EXIF_JPEG], "IMG_0045.png", { type: "image/png" }));
+    await settle();
+    await vaultStore.flushAll();
+
+    // Both went through the canvas and came out as clean JPEGs
+    expect(drawnAt).toEqual([
+      [2048, 1536],
+      [2048, 1536],
+    ]);
+    const after = await mockBackend.readFile(GROCERIES);
+    const names = [...after.matchAll(/attachments\/(pasted-[\d-]+(?:%20\d+)?\.jpg)/g)].map((m) => decodeURIComponent(m[1]));
+    expect(names, after).toHaveLength(2);
+    for (const name of names) {
+      expect(mockBackend.getBinaryFile(`${MOCK_VAULT_PATH}\\attachments\\${name}`)).toEqual(CLEAN_JPEG);
+    }
+    expect(after).not.toMatch(/pasted-[\d-]+\.(gif|png)/);
+  });
+
+  it("a format it has no rule for is re-encoded, or refused if it cannot be read", async () => {
+    click(card("Groceries"));
+    await settle();
+    const before = await mockBackend.readFile(GROCERIES);
+    const files = fileCount();
+
+    // Readable: saved as a clean JPEG
+    paste(new File([new Uint8Array([0x42, 0x4d, 1, 2, 3])], "old.bmp", { type: "image/bmp" }));
+    await settle();
+    await vaultStore.flushAll();
+    const after = await mockBackend.readFile(GROCERIES);
+    expect(after).toMatch(/attachments\/pasted-[\d-]+\.jpg/);
+    expect(fileCount()).toBe(files + 1);
+
+    // Unreadable: nothing saved
+    decodeFails = true;
+    paste(new File([new Uint8Array([1, 2, 3])], "what.xyz", { type: "image/x-unknown" }));
+    await settle();
+    expect(dialogStore.current?.kind).toBe("alert");
+    dialogStore.submit();
+    await settle();
+    await vaultStore.flushAll();
+    expect(await mockBackend.readFile(GROCERIES)).toBe(after);
+    expect(fileCount()).toBe(files + 1);
+    expect(before).not.toBe(after);
+  });
+
   it("a GIF is saved as it comes", async () => {
     click(card("Groceries"));
     await settle();
