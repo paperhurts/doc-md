@@ -14,7 +14,7 @@
   import { noteStem } from "../services/paths";
   import { isTimestampName } from "../services/noteNames";
   import { blockInsertion, type EditorCommand } from "../editor/toolbar";
-  import { saveToAttachments, savePhoto, photoFailureMessage } from "./photo";
+  import { savePastedPicture, savePhoto, photoFailureMessage } from "./photo";
   import { phoneEditorExtensions } from "./editorExtensions";
   import { editedLabel } from "./format";
 
@@ -62,9 +62,11 @@
 
   async function handlePasteImage(blob: File): Promise<string | null> {
     try {
-      return await saveToAttachments(blob);
+      return await savePastedPicture(blob);
     } catch (e) {
       console.error("[note] paste image failed:", e);
+      // Nothing was saved; a paste that silently does nothing looks like a bug
+      void dialogStore.alert(photoFailureMessage(e));
       return null;
     }
   }

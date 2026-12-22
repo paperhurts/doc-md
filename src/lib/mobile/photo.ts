@@ -6,7 +6,7 @@
 import { vaultStore } from "../stores/vault.svelte";
 import { settingsStore } from "../stores/settings.svelte";
 import { savePastedImage } from "../services/images";
-import { preparePhoto, photoFileName, PhotoError } from "../services/photos";
+import { preparePhoto, photoFileName, stripPngMetadata, PhotoError } from "../services/photos";
 import { attachmentDirAsOnDisk, childNames } from "../services/vaultTree";
 import { joinPath } from "../services/paths";
 
@@ -36,7 +36,41 @@ export async function savePhoto(file: Blob): Promise<string> {
   return saveToAttachments(await preparePhoto(file), photoFileName());
 }
 
-/** What to tell the person when `savePhoto` rejects. */
+/** The formats a camera or a photo library hands out. They carry EXIF: the place, the time, the device. */
+const CAMERA_TYPES = new Set([
+  "image/jpeg",
+  "image/heic",
+  "image/heif",
+  "image/webp",
+  "image/avif",
+  "image/tiff",
+]);
+
+/**
+ * Save a pasted image. A pasted photo must not be a way around what the
+ * photo button does, so:
+ * - a camera format goes through the same shrink-and-re-encode as a photo;
+ * - a PNG keeps its pixels and loses its metadata chunks (a screenshot stays
+ *   sharp);
+ * - anything else (a GIF, an SVG) is saved as it comes.
+ * Rejects with a PhotoError, and writes nothing, when a picture of the first
+ * two kinds cannot be made safe.
+ */
+export async function savePastedPicture(blob: Blob): Promise<string> {
+  if (CAMERA_TYPES.has(blob.type)) return saveToAttachments(await preparePhoto(blob));
+  if (blob.type === "image/png") {
+    let stripped: Uint8Array<ArrayBuffer>;
+    try {
+      stripped = stripPngMetadata(new Uint8Array(await blob.arrayBuffer()));
+    } catch (cause) {
+      throw new PhotoError("unreadable", { cause });
+    }
+    return saveToAttachments(new Blob([stripped], { type: "image/png" }));
+  }
+  return saveToAttachments(blob);
+}
+
+/** What to tell the person when `savePhoto` or `savePastedPicture` rejects. */
 export function photoFailureMessage(error: unknown): string {
   return error instanceof PhotoError
     ? error.message

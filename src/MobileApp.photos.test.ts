@@ -394,6 +394,114 @@ describe("a photo into the open note", () => {
   });
 });
 
+describe("a picture pasted into a note on the phone", () => {
+  const PASTED = /!\[\]\(attachments\/(pasted-\d{8}-\d{6}-\d{3}\.(?:jpg|png))\)/;
+
+  /** What the browser hands the editor when an image is pasted. */
+  function paste(file: File) {
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: { items: [{ type: file.type, getAsFile: () => file }] },
+    });
+    const content = q(".m-note .cm-content");
+    if (!content) throw new Error("no editor");
+    content.dispatchEvent(event);
+  }
+
+  const pngChunk = (type: string, data: number[] = []) => [
+    0, 0, 0, data.length, ...[...type].map((c) => c.charCodeAt(0)), ...data, 1, 2, 3, 4,
+  ];
+  const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  const IHDR = pngChunk("IHDR", [0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
+  const IDAT = pngChunk("IDAT", [9, 8, 7]);
+  const IEND = pngChunk("IEND");
+
+  it("a camera JPEG goes the same way as the photo button: shrunk, and without its metadata", async () => {
+    click(card("Groceries"));
+    await settle();
+
+    paste(cameraFile());
+    await settle();
+    await vaultStore.flushAll();
+
+    const after = await mockBackend.readFile(GROCERIES);
+    const name = PASTED.exec(after)?.[1];
+    expect(name, after).toMatch(/\.jpg$/);
+    expect(drawnAt).toEqual([[2048, 1536]]);
+    // Not the pasted bytes (they carry EXIF), the re-encoded ones
+    expect(mockBackend.getBinaryFile(`${MOCK_VAULT_PATH}\\attachments\\${name}`)).toEqual(CLEAN_JPEG);
+  });
+
+  it("a PNG keeps its pixels and loses its EXIF and text chunks", async () => {
+    click(card("Groceries"));
+    await settle();
+    const screenshot = new Uint8Array([
+      ...PNG_SIGNATURE,
+      ...IHDR,
+      ...pngChunk("eXIf", [0x4d, 0x4d, 0, 0x2a]),
+      ...pngChunk("iTXt", [0x58, 0x4d, 0x4c]),
+      ...IDAT,
+      ...IEND,
+    ]);
+
+    paste(new File([screenshot], "shot.png", { type: "image/png" }));
+    await settle();
+    await vaultStore.flushAll();
+
+    const after = await mockBackend.readFile(GROCERIES);
+    const name = PASTED.exec(after)?.[1];
+    expect(name, after).toMatch(/\.png$/);
+    // Not sent through the canvas: a screenshot stays sharp
+    expect(drawnAt).toEqual([]);
+    expect(mockBackend.getBinaryFile(`${MOCK_VAULT_PATH}\\attachments\\${name}`)).toEqual(
+      new Uint8Array([...PNG_SIGNATURE, ...IHDR, ...IDAT, ...IEND]),
+    );
+  });
+
+  it("a pasted picture that cannot be made safe is not saved, and says so", async () => {
+    click(card("Groceries"));
+    await settle();
+    const before = await mockBackend.readFile(GROCERIES);
+    const files = fileCount();
+    decodeFails = true;
+
+    paste(cameraFile());
+    await settle();
+
+    expect(dialogStore.current?.kind).toBe("alert");
+    expect(dialogStore.current?.title).toMatch(/could not read that picture/i);
+    dialogStore.submit();
+    await settle();
+    expect(await mockBackend.readFile(GROCERIES)).toBe(before);
+    expect(fileCount()).toBe(files);
+
+    // The same for something that says it is a PNG and is not
+    paste(new File([new Uint8Array([1, 2, 3])], "odd.png", { type: "image/png" }));
+    await settle();
+    expect(dialogStore.current?.kind).toBe("alert");
+    dialogStore.submit();
+    await settle();
+    expect(await mockBackend.readFile(GROCERIES)).toBe(before);
+    expect(fileCount()).toBe(files);
+  });
+
+  it("a GIF is saved as it comes", async () => {
+    click(card("Groceries"));
+    await settle();
+    const gif = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 2, 3]);
+
+    paste(new File([gif], "anim.gif", { type: "image/gif" }));
+    await settle();
+    await vaultStore.flushAll();
+
+    const after = await mockBackend.readFile(GROCERIES);
+    const name = /attachments\/(pasted-[\d-]+\.gif)/.exec(after)?.[1];
+    expect(name, after).toBeTruthy();
+    expect(mockBackend.getBinaryFile(`${MOCK_VAULT_PATH}\\attachments\\${name}`)).toEqual(gif);
+    expect(drawnAt).toEqual([]);
+  });
+});
+
 describe("a photo into a new note, from the home bar", () => {
   it("opens the picker first: no note exists until a picture comes back", async () => {
     const files = fileCount();

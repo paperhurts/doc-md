@@ -80,6 +80,50 @@ export function checkJpeg(bytes: Uint8Array): JpegCheck {
   return "not-jpeg";
 }
 
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+/** PNG chunks that describe the person or the moment, not the picture: EXIF, the three text kinds (XMP lives in iTXt), and the time. */
+const PNG_METADATA = new Set(["eXIf", "iTXt", "tEXt", "zTXt", "tIME"]);
+
+/**
+ * A PNG without its metadata chunks. Every other chunk is copied as it is,
+ * so the pixels (and a screenshot's sharpness) are untouched; no decoding,
+ * no re-encoding.
+ *
+ * Throws when the bytes are not a PNG that can be walked from its signature
+ * to its end chunk with nothing after it: then nothing can be said about
+ * what they hold, and the caller must not save them as a picture.
+ */
+export function stripPngMetadata(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+  if (bytes.length < 8 || PNG_SIGNATURE.some((byte, i) => bytes[i] !== byte)) {
+    throw new Error("Not a PNG");
+  }
+  const kept: Uint8Array[] = [bytes.subarray(0, 8)];
+  let at = 8;
+  let ended = false;
+  while (at < bytes.length) {
+    if (ended) throw new Error("Bytes after the end of the PNG");
+    if (at + 12 > bytes.length) throw new Error("A PNG chunk is cut short");
+    const length =
+      bytes[at] * 0x1000000 + ((bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3]);
+    const type = String.fromCharCode(bytes[at + 4], bytes[at + 5], bytes[at + 6], bytes[at + 7]);
+    // Length, type and checksum are four bytes each, around the data
+    const end = at + 12 + length;
+    if (end > bytes.length) throw new Error("A PNG chunk is cut short");
+    if (!PNG_METADATA.has(type)) kept.push(bytes.subarray(at, end));
+    ended = type === "IEND";
+    at = end;
+  }
+  if (!ended) throw new Error("The PNG has no end chunk");
+
+  const out = new Uint8Array(kept.reduce((total, part) => total + part.length, 0));
+  let offset = 0;
+  for (const part of kept) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
 /** Why a picture could not be prepared. `message` is written for the person. */
 export type PhotoFailure = "unreadable" | "encode" | "metadata";
 

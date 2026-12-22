@@ -9,6 +9,7 @@ import {
   fitWithin,
   photoFileName,
   checkJpeg,
+  stripPngMetadata,
   preparePhoto,
   PhotoError,
   type DecodedImage,
@@ -137,6 +138,53 @@ describe("checkJpeg", () => {
     expect(checkJpeg(new Uint8Array([...SOI, ...JFIF, ...QUANT]))).toBe("not-jpeg");
     // Something that is not a marker where a marker must be
     expect(checkJpeg(new Uint8Array([...SOI, 0x00, 0x11, ...SOS]))).toBe("not-jpeg");
+  });
+});
+
+describe("stripPngMetadata", () => {
+  const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  /** One PNG chunk: length, type, data, and four bytes where the checksum goes. */
+  function chunk(type: string, data: number[] = []): number[] {
+    const n = data.length;
+    return [n >>> 24, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff, ...ascii(type), ...data, 0xaa, 0xbb, 0xcc, 0xdd];
+  }
+  const png = (...chunks: number[][]) => new Uint8Array([...SIGNATURE, ...chunks.flat()]);
+  const IHDR = chunk("IHDR", [0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
+  const IDAT = chunk("IDAT", [1, 2, 3, 4, 5]);
+  const IEND = chunk("IEND");
+
+  it("drops EXIF, text and time chunks and keeps the picture byte for byte", () => {
+    const withMetadata = png(
+      IHDR,
+      chunk("eXIf", [0x4d, 0x4d, 0, 0x2a]),
+      chunk("iTXt", ascii("XML:com.adobe.xmp\0<x:xmpmeta/>")),
+      chunk("tEXt", ascii("Comment\0taken at home")),
+      chunk("zTXt", [1, 2, 3]),
+      chunk("tIME", [7, 234, 12, 22, 9, 5, 3]),
+      IDAT,
+      IEND,
+    );
+    expect(stripPngMetadata(withMetadata)).toEqual(png(IHDR, IDAT, IEND));
+  });
+
+  it("keeps what describes colours and size", () => {
+    const colour = png(IHDR, chunk("sRGB", [0]), chunk("gAMA", [0, 0, 0xb1, 0x8f]), chunk("pHYs", [0, 0, 0x0b, 0x13, 0, 0, 0x0b, 0x13, 1]), chunk("iCCP", [1, 2]), IDAT, IDAT, IEND);
+    expect(stripPngMetadata(colour)).toEqual(colour);
+  });
+
+  it("drops metadata that comes after the picture data too", () => {
+    expect(stripPngMetadata(png(IHDR, IDAT, chunk("eXIf", [1, 2]), IEND))).toEqual(png(IHDR, IDAT, IEND));
+  });
+
+  it("refuses what it cannot walk from start to end", () => {
+    expect(() => stripPngMetadata(new Uint8Array([]))).toThrow();
+    expect(() => stripPngMetadata(CLEAN)).toThrow(); // a JPEG
+    // No IEND
+    expect(() => stripPngMetadata(png(IHDR, IDAT))).toThrow();
+    // A chunk that claims to be longer than the file
+    expect(() => stripPngMetadata(new Uint8Array([...SIGNATURE, ...IHDR, 0, 0, 0xff, 0xff, ...ascii("IDAT"), 1, 2]))).toThrow();
+    // Bytes after the end chunk: something is hiding there
+    expect(() => stripPngMetadata(new Uint8Array([...png(IHDR, IDAT, IEND), 1, 2, 3]))).toThrow();
   });
 });
 
