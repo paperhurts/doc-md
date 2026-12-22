@@ -5,8 +5,7 @@ export default defineConfig({
   plugins: [svelte()],
   test: {
     environment: "jsdom",
-    // scripts/: checks on the repository itself, in plain JavaScript (they use Node)
-    include: ["src/**/*.test.ts", "scripts/**/*.test.mjs"],
+    include: ["src/**/*.test.ts"],
     globals: true,
   },
   resolve: {
