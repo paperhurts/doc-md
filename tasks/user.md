@@ -1,6 +1,6 @@
-# Windows pass follow-ups (2026-12-21): fixed, and tested on the Windows PC as you asked. Waiting for your word to push
+# Windows pass follow-ups (2026-12-21): tested twice on the Windows PC, pushed on your word. Each pull request merges when CI passes
 
-You asked me to fix #129, then to file and fix everything I found, then to run the hands-on test on Minerva myself. That is done. Ten issues are fixed on six local branches. **Nothing is pushed.**
+You asked me to fix #129, then to file and fix everything I found, then to run the hands-on test on Minerva myself. At 23:19 you wrote: test again if I think it is needed, otherwise merge after CI passes. I thought it was needed: the 50 ms fix (#147) and the merge with `main` had both changed the code the nine steps exercise, after the first run. So I ran them again in the native app on the combined build. They passed, and five branches are pushed, one pull request each.
 
 | Issue | What was wrong | Now |
 |---|---|---|
@@ -9,48 +9,56 @@ You asked me to fix #129, then to file and fix everything I found, then to run t
 | #132 | A key in "name this note" was handled twice and also answered a dialog waiting behind it | Handled once |
 | #147 | The palette, search and "name this note" took the keyboard 50 ms after they appeared; a key sent in that time went into the note | They take it the moment they appear |
 | #101 | Ctrl+D selected a word before opening the daily note (the graph half of #101 was fixed on the Mac the same evening) | It does not |
-| #144 | **Windows only, found during the test:** deleting an open note from the file tree left its tab open, and one typed letter brought the file back. Renaming one left the tab on the old name, and the next letter made a second file. Edited notes showed twice in search. The tree never marked the open note | All four gone |
-| #145 | **`main` cannot be checked out on Windows** since the Keep import: one of its test files is called `CON.json`, a name Windows keeps for itself | The file is renamed; a test fails on such a name |
+| #144 | **Windows only, found during the first test:** deleting an open note from the file tree left its tab open, and one typed letter brought the file back. Renaming one left the tab on the old name, and the next letter made a second file. Edited notes showed twice in search. The tree never marked the open note | All four gone |
 | #135 | A formula written on one line as `$$…$$` showed with a `$` on each side | It is a block formula |
 | #133 | `npm audit`: 13 advisories (1 critical, in the dev server) | 0; KaTeX went from 0.16 to 0.19 |
 | #134 | The docs started the app with a `cargo tauri` that was older than the project's on this PC; one generated file was stale | Docs use `npx tauri`; the file is regenerated; this PC's `cargo tauri` is now 2.13.0 |
 
-## The test on Minerva (2026-12-21, about 21:15 to 21:40; nobody was at the PC)
+**#145 is not in this list any more.** I had fixed it here too, but the Mac session fixed it the same evening and merged first (pull request #148, section below). My branch for it is not pushed.
 
-I started the test build, took over the mouse and keyboard with your two approvals, and worked through the nine steps in the scratch vault. After each typed letter I read the file on disk.
+## The two tests on Minerva (nobody was at the PC)
 
-| Step | Result |
-|---|---|
-| 1. Palette: Ctrl+K, Esc, type a letter | Passed: the letter landed where the cursor had been |
-| 2. Settings: Ctrl+`,`, type, Esc | Passed: the note did not change; Esc closed Settings; cursor back |
-| 3. Search: Ctrl+Shift+F, Esc | Passed |
-| 4. Graph: Ctrl+Shift+G, type, Esc | Passed: note unchanged, no find box, cursor back |
-| 5. From the palette: Settings; Open file… for a closed note and for an open one | Passed, all three |
-| 6. New note: Esc, then with a name | Passed |
-| 7. Delete with Enter | Passed. **This step found #144** (the deleted note's tab stayed open) |
-| 8. Ctrl+D with the cursor in a word | Passed: today's note opened, nothing selected |
-| 9. Math: one-line and three-line formulas | Passed: two centred formulas, no `$` |
+Real key presses in the native app, in the scratch vault. After each typed letter I read the file on disk.
+- **First run, about 21:15 to 21:40:** the build before `main` was merged in.
+- **Second run, 23:27 to 23:34:** the combined build, tonight's `main` plus all the branches.
 
-Then I fixed #144 and checked it in the same app: rename moves the tab, delete closes it and the file stays gone, search lists each note once, the tree marks the open note.
+| Step | First run | Second run |
+|---|---|---|
+| 1. Palette: Ctrl+K, Esc, type a letter | Passed | Passed: the letter landed where the cursor had been |
+| 2. Settings: Ctrl+`,`, type, Esc | Passed | Passed: the note did not change; Esc closed Settings; cursor back |
+| 3. Search: Ctrl+Shift+F, Esc | Passed | Passed |
+| 4. Graph: Ctrl+Shift+G, type, Esc | Passed | Passed: note unchanged, no find box, cursor back |
+| 5. From the palette: Settings; Open file… for a closed note and for an open one | Passed, all three | Passed, all three |
+| 6. New note: Esc, then with a name | Passed | Passed |
+| 7. Delete with Enter | Passed. **Found #144** (the deleted note's tab stayed open) | Passed: the tab closed, the file stayed gone, a typed letter did not bring it back |
+| 8. Ctrl+D with the cursor in a word | Passed | Passed: today's note opened, nothing selected |
+| 9. Math: one-line and three-line formulas | Passed | Passed: two centred formulas, no `$` |
 
-**One thing I did not do.** After that, `main` turned out to have moved (your Mac work from the same evening), so I merged it into the branches. The nine keyboard steps were run on the build *before* that merge. On the build *with* `main` in it I ran them in the browser (all passed) and started the native app (it opens, restores the tabs, the palette works, "Import from Google Keep…" is listed), but I had already given the screen back and could not press keys in it. If you want the nine steps repeated in the native app on the combined build, say "run the test again" and approve the two prompts.
+Also in the second run:
+- **Keys sent with no pause after the shortcut (#147):** a letter straight after Ctrl+K landed in the palette's box, letters straight after Ctrl+Shift+F in the search box, a name typed straight after "New note" in the name box. None reached the note.
+- **#144 again:** renaming an open note in the tree moved its tab and the next letter went into the renamed file; search listed each note once; the tree marked the open note.
+- **The scratch vault's 13 files are byte-identical before and after.** The two test notes I made were deleted through the app.
+
+## What happened around the second run
+
+- **`main` moved a third time, at 23:25, while I was testing:** the Mac session merged its own fix for #145. The two branches of mine that carried my fix now carry main's files instead. What gets merged differs from what I tested only in that one test file's name, the test that guards file names, and docs; the app's code is the same.
+- **A Windows dialog is waiting for you on the PC:** "Let Claude turn off the screenshot border when taking screenshots or recording the screen?" It has been there since 21:14, minimised. Windows counted it as the front window, which stopped my clicks until you allowed `pickerhost.exe`. I clicked past it and did not answer it. Yes or No is yours.
+- **I started your installed doc-md once by mistake** (23:25) while trying to bring the test window to the front, and stopped it about a minute later. It showed the scratch vault with no note open; I typed nothing in it.
+- **The clipboard on the PC holds the test formulas again:** the tool pasted them.
+- **hurricane-party:** its hands-on test had ended at 22:34 and the PC had seen no input for 50 minutes when I started. Its report mentions two input events at 22:17 and 22:27 that it could not place; they were not mine (I sent nothing to the screen between 22:00 and 23:20).
+- **Seen in the test, filed, not a regression:** after a note is deleted from the tree the keyboard is on nothing until you click (#149). A tab you switch back to starts with its cursor at the top (#95, already filed).
 
 ## What I need from you
 
-**1. Say "push".** I push and open pull requests in this order:
-- `issue-145-windows-reserved-fixture` first. Until it is merged, `main` cannot be checked out on the Windows PC at all. Please do not `git pull` on `main` there before then.
-- Then one pull request each: `issue-129-palette-focus` (closes #129, #131, #132, #147, #101), `issue-144-windows-tree-paths`, `issue-135-single-line-block-math`, `issue-133-npm-advisories`, `issue-134-tauri-213-windows`.
-- Two of them (`issue-129-…` and `issue-135-…`) had conflicts with tonight's `main` and contain a merge of it, together with the #145 commit. Their pull requests show that one commit as well until #145 is merged.
+**1. Nothing for the merges.** Each of the five pull requests merges by itself when CI passes: `issue-129-palette-focus` (closes #129, #131, #132, #147, #101), `issue-144-windows-tree-paths`, `issue-135-single-line-block-math`, `issue-133-npm-advisories`, `issue-134-tauri-213-windows`.
 
-Merging is yours to call, as always.
+**2. The Windows dialog on the PC** (above).
 
-**2. Things only you can decide to delete** (none urgent): the throwaway repository `paperhurts/dm-notes-wintest`; the scratch vault `.verify\win-pass-vault`; the local test branches `test-windows-followups` and `test-windows-followups-2`; the worktrees under `.claude\worktrees\`; and the test token on GitHub (yours to delete).
+**3. Things only you can decide to delete** (none urgent): the throwaway repository `paperhurts/dm-notes-wintest`; the scratch vault `.verify\win-pass-vault`; the local branches `test-windows-followups`, `test-windows-followups-2` and `issue-145-windows-reserved-fixture`; the worktrees under `.claude\worktrees\`; and the test token on GitHub (yours to delete).
 
 ## Worth knowing
-- Your doc-md folder on the PC is on the local branch `test-windows-followups-2`: current `main` plus all six branches.
-- The clipboard on the PC may hold a few lines of test formulas: the tool pasted them instead of typing.
-- While I was testing, another project's dev app (`hurricane-party`) restarted and came to the front once. One Esc key press of mine may have gone to its window. Nothing else did.
-- The installed doc-md was not touched. It and the test build share their settings, so it still opens the scratch vault, as it has since the Windows pass.
+- Your doc-md folder on the PC is on the local branch `test-windows-followups-2` (the build I tested).
+- The installed doc-md and the test build share their settings, so the installed one still opens the scratch vault, as it has since the Windows pass.
 
 ## To try it yourself
 In your doc-md folder (about a minute to start; it opens the scratch vault):
@@ -60,6 +68,24 @@ npx tauri dev
 ```
 
 The nine steps are the table above. For #144: open a note, right-click it in the file tree, Rename; the tab should take the new name. Delete it the same way; the tab should close.
+
+---
+
+# #145: `main` could not be checked out on Windows. Fixed; one command on the PC shows it
+
+**What was wrong.** The Google Keep import (#142) added invented test notes. One of them tests a note titled `CON`, and its file was named `CON.json`. Windows keeps `CON` for a device, with any extension, so on the PC `git pull`, `git checkout main` and every new branch stopped with `error: invalid path '…/Keep/CON.json'`. The Mac and CI (Linux) accept the name, so nothing here noticed. It was found on the Windows PC an hour after the merge.
+
+**What changed.** The file is now `Device name.json`; the title `CON` is still inside it, so the import is tested as before. A new test (`src/lib/services/repoFileNames.test.ts`) fails when any file in the project has a name Windows cannot hold. I wrote it first and it failed on `CON.json`. All 790 tests and the build pass. Nothing in the app changed.
+
+**What I could not check from the Mac:** the checkout on Windows itself. **The Windows session checked it the same night:** it fetched `main` with this fix (`594ce4e`) and merged it into the follow-up branches on the PC; Git wrote every file, with no "invalid path".
+
+**Your check, on the Windows PC, in your doc-md folder** (optional now; that folder is on the test branch `test-windows-followups-2` until the follow-ups above are merged, so switch first with `git checkout main`):
+
+```powershell
+git pull
+```
+
+**Expected:** it finishes and lists the changed files, with no "invalid path". If your folder was left half-way by the failed pull, `git status` says so; tell me what it prints before doing anything else.
 
 ---
 
