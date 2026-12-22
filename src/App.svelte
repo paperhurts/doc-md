@@ -9,6 +9,7 @@
   import CommandPalette from "./lib/components/CommandPalette.svelte";
   import SettingsPanel from "./lib/components/SettingsPanel.svelte";
   import DialogHost from "./lib/components/DialogHost.svelte";
+  import KeepImportDialog from "./lib/components/KeepImportDialog.svelte";
   import ZoomIndicator from "./lib/components/ZoomIndicator.svelte";
   import SyncNotice from "./lib/components/SyncNotice.svelte";
   import { vaultStore } from "./lib/stores/vault.svelte";
@@ -19,6 +20,7 @@
   import { initStickies } from "./lib/services/stickyWindows";
   import { initScreenshots } from "./lib/services/screenshot";
   import { applyUiZoom, clampZoom, zoomKeyAction, ZOOM_STEP } from "./lib/services/zoom";
+  import { isShortcut } from "./lib/services/shortcuts";
 
   let searchOpen = $state(false);
   let graphOpen = $state(false);
@@ -76,19 +78,21 @@
       else if (zoomAction === "out") zoomBy(-ZOOM_STEP);
       else settingsStore.update({ uiZoom: 1 });
     }
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === "F") {
+    // Letter shortcuts go through isShortcut: `e.key` is not reliably "F" for
+    // Shift+F (macOS under ⌘, Caps Lock), so never compare it to a letter here.
+    if (isShortcut(e, "f", { shift: true })) {
       e.preventDefault();
       searchOpen = !searchOpen;
     }
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === "G") {
+    if (isShortcut(e, "g", { shift: true })) {
       e.preventDefault();
       graphOpen = !graphOpen;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key === "k") {
+    if (isShortcut(e, "k")) {
       e.preventDefault();
       paletteOpen = !paletteOpen;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key === "d") {
+    if (isShortcut(e, "d")) {
       e.preventDefault();
       vaultStore.openDailyNote();
     }
@@ -166,6 +170,7 @@
 <SearchModal open={searchOpen} onclose={() => (searchOpen = false)} />
 <CommandPalette open={paletteOpen} onclose={() => (paletteOpen = false)} onsearch={() => { paletteOpen = false; searchOpen = true; }} ongraph={() => { paletteOpen = false; graphOpen = true; }} onsettings={() => { paletteOpen = false; settingsOpen = true; }} />
 <SettingsPanel open={settingsOpen} onclose={() => (settingsOpen = false)} />
+<KeepImportDialog />
 <DialogHost />
 <ZoomIndicator />
 

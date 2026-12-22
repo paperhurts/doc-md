@@ -1,0 +1,25 @@
+{
+  "color": "DEFAULT",
+  "isTrashed": false,
+  "isPinned": false,
+  "isArchived": false,
+  "textContent": "Two things to read:\nhttps://example.com/long-read\nhttps://example.org/wiki/Tide_(sea)",
+  "textContentHtml": "<p dir=\"ltr\" style=\"line-height:1.38;margin-top:0.0pt;margin-bottom:0.0pt;\"><span style=\"font-size:7.2pt;font-family:'Google Sans';color:#000000;background-color:transparent;font-weight:400;font-style:normal;font-variant:normal;text-decoration:none;vertical-align:baseline;white-space:pre;white-space:pre-wrap;\">Two things to read:</span></p>",
+  "title": "Reading list",
+  "userEditedTimestampUsec": 1711958400000000,
+  "createdTimestampUsec": 1711958400000000,
+  "annotations": [
+    {
+      "description": "An invented article for a test fixture.",
+      "source": "WEBLINK",
+      "title": "The [long] read",
+      "url": "https://example.com/long-read"
+    },
+    {
+      "description": "",
+      "source": "WEBLINK",
+      "title": "",
+      "url": "https://example.org/wiki/Tide_(sea)"
+    }
+  ]
+}

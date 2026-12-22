@@ -1,0 +1,17 @@
+{
+  "color": "DEFAULT",
+  "isTrashed": false,
+  "isPinned": false,
+  "isArchived": false,
+  "textContent": "The picture for this note is not in the export",
+  "textContentHtml": "<p dir=\"ltr\" style=\"line-height:1.38;margin-top:0.0pt;margin-bottom:0.0pt;\"><span style=\"font-size:7.2pt;font-family:'Google Sans';color:#000000;background-color:transparent;font-weight:400;font-style:normal;font-variant:normal;text-decoration:none;vertical-align:baseline;white-space:pre;white-space:pre-wrap;\">The picture for this note is not in the export</span></p>",
+  "title": "Lost picture",
+  "userEditedTimestampUsec": 1580608922000000,
+  "createdTimestampUsec": 1580608922000000,
+  "attachments": [
+    {
+      "filePath": "1890c3d4e5f.778899aabbcc.png",
+      "mimetype": "image/png"
+    }
+  ]
+}
