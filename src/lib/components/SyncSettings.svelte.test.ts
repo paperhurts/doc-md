@@ -9,7 +9,7 @@ import { vaultStore } from "../stores/vault.svelte";
 import { settingsStore } from "../stores/settings.svelte";
 import { dialogStore } from "../stores/dialogs.svelte";
 import { resetMock } from "../services/mock";
-import { MOCK_ASLEEP, mockKeychain } from "../services/mockSync";
+import { MOCK_ASLEEP, MOCK_DENIED, mockKeychain } from "../services/mockSync";
 
 const TOKEN = "github_pat_TESTONLY_not_a_real_token_1234567890";
 
@@ -148,8 +148,10 @@ describe("a keychain that cannot be read (#158)", () => {
     expect(q('[data-testid="sync-unread"]')).not.toBeNull();
     expect(q('[data-testid="sync-status"]')?.textContent).toBe("Keychain could not be read");
     expect(text()).toContain(MOCK_ASLEEP);
+    // It has synced here before, so the screen may say what that means
+    expect(text()).toContain("has synced before, so its connection should still be saved");
     expect(text()).toContain("nothing to set up again");
-    expect(text()).toContain("asks the keychain again by itself");
+    expect(text()).toContain("asks again by itself when you come back to this window");
     expect(q("#sync-repo")).toBeNull();
     expect(q("#sync-token")).toBeNull();
     expect(q("form")).toBeNull();
@@ -178,6 +180,34 @@ describe("a keychain that cannot be read (#158)", () => {
     await settle();
 
     expect(q('[data-testid="sync-status"]')?.textContent).toBe("Synced just now");
+  });
+
+  it("after a no to the prompt it says that it will not ask again by itself", async () => {
+    await restartedWith(() => mockKeychain.refuses(MOCK_DENIED, 1));
+
+    expect(q('[data-testid="sync-status"]')?.textContent).toBe("Keychain could not be read");
+    expect(text()).toContain("its permission prompt was denied");
+    expect(text()).toContain("does not ask the keychain again by itself: press Try again");
+    expect(q("#sync-token")).toBeNull();
+
+    click(button("Try again"));
+    await settle();
+    expect(q('[data-testid="sync-status"]')?.textContent).toBe("Synced just now");
+  });
+
+  it("a vault that never synced is not told that a connection is saved", async () => {
+    // A system with no keychain to open says "unread" about every vault
+    mockKeychain.fails("Could not open the system keychain: no Secret Service is running");
+    syncStore.resetForTests();
+    await vaultStore.init();
+    await settle();
+
+    expect(q('[data-testid="sync-unread"]')).not.toBeNull();
+    expect(text()).toContain("no Secret Service is running");
+    expect(text()).toContain("cannot tell whether this vault is connected until the keychain can be read");
+    expect(text()).not.toContain("still be saved");
+    // Still no form: connecting could not store its token either
+    expect(q("#sync-token")).toBeNull();
   });
 });
 

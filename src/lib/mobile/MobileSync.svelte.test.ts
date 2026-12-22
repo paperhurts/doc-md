@@ -202,7 +202,9 @@ describe("a keychain that cannot be read (#158)", () => {
     expect(q('[data-testid="sync-unread"]')).not.toBeNull();
     expect(q('[data-testid="sync-status"]')?.textContent).toBe("Keychain could not be read");
     expect(text()).toContain(MOCK_ASLEEP);
+    expect(text()).toContain("This phone has synced before");
     expect(text()).toContain("nothing to set up again");
+    expect(text()).toContain("asks again by itself when you come back to the app");
     expect(q("#sync-repo")).toBeNull();
     expect(q("#sync-token")).toBeNull();
     expect(q("form")).toBeNull();

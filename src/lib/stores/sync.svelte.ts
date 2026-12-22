@@ -76,7 +76,14 @@ const DISCONNECTED: SyncStatusInfo = {
   branch: null,
   problem: null,
   keychain: "ok",
+  hasState: false,
 };
+/**
+ * Before the backend has answered about a vault: not known yet. Not "not
+ * connected", which would put the Connect form up for the seconds a
+ * keychain prompt takes to appear.
+ */
+const UNKNOWN: SyncStatusInfo = { ...DISCONNECTED, keychain: "waiting" };
 
 /** A conflict copy that is still in the vault. */
 export interface ConflictCopy {
@@ -170,7 +177,7 @@ function createHost(onWriteProblem: (reason: string) => void): SyncHost {
 
 class SyncStore {
   /** The open vault's connection. Never holds the token. */
-  status = $state<SyncStatusInfo>({ ...DISCONNECTED });
+  status = $state<SyncStatusInfo>({ ...UNKNOWN });
   syncing = $state(false);
   /** The last finished pass. */
   lastResult = $state<PassResult | null>(null);
@@ -211,6 +218,17 @@ class SyncStore {
       now: Date.now(),
     });
   });
+
+  /**
+   * True when sync has something to say in the computer's top bar: the
+   * vault is connected, or its keychain is unread and it has synced on this
+   * device before. (A vault that never synced stays quiet: where there is
+   * no keychain at all, every vault's keychain is "unread".)
+   */
+  inTopBar: boolean = $derived(
+    this.pending === null &&
+      (this.status.repo !== null || (this.status.keychain !== "ok" && this.status.hasState)),
+  );
 
   /** Conflict copies still in the vault, newest name first. */
   conflictCopies: ConflictCopy[] = $derived.by(() => {
@@ -317,6 +335,8 @@ class SyncStore {
     while (this.running) await this.running.catch(() => {});
     // The same for a question about the old vault's connection
     while (this.loading) await this.loading.catch(() => {});
+    // Nothing is known about this vault yet (and the old one's status is not its own)
+    this.status = { ...UNKNOWN };
     this.writeProblems = [];
     this.lastResult = null;
     this.notice = [];
@@ -376,7 +396,7 @@ class SyncStore {
       this.adopt({
         ...DISCONNECTED,
         vaultId: this.status.vaultId,
-        keychain: "failed",
+        keychain: "unasked",
         problem: `doc-md could not look up this vault's connection (${messageOf(e)}).`,
       });
     } finally {
@@ -400,13 +420,15 @@ class SyncStore {
 
   /** The backend's late answer: the keychain read it was waiting for has ended. */
   private hearStatus(status: SyncStatusInfo) {
-    if (status.vaultId !== this.status.vaultId) return; // Another vault is open by now
     if (this.asking) {
-      // A question is on its way back and may still say "waiting": it decides
+      // A question is on its way back and may still say "waiting": it
+      // decides, and it knows which vault it asked about (on the first
+      // question about a vault, this store does not know that yet)
       this.heard = status;
       return;
     }
-    if (this.status.keychain !== "waiting") return;
+    // Only while the keychain is unread, and only for the vault that is open
+    if (this.status.keychain === "ok" || status.vaultId !== this.status.vaultId) return;
     this.adopt(status);
     const followed = this.followStatus().catch((e) =>
       console.error("[sync] could not carry on after the keychain answered:", messageOf(e)),
@@ -431,8 +453,20 @@ class SyncStore {
    * focus back) is not followed by the next one.
    */
   private askAgain(gap: number): Promise<void> {
+    // A question that is already out is the answer to wait for
+    if (this.loading) return this.loading;
     if (Date.now() - this.statusAt < gap) return Promise.resolve();
     return this.loadConnection();
+  }
+
+  /**
+   * True when the connection is unknown for a reason that may pass by
+   * itself, so asking again unasked is right. Not after a person said no
+   * to the prompt ("refused"), and not while an answer is still out
+   * ("waiting"): then only "Try again" asks.
+   */
+  private mayAskAgain(): boolean {
+    return this.status.keychain === "failed" || this.status.keychain === "unasked";
   }
 
   private config(): SyncConfig | null {
@@ -600,7 +634,7 @@ class SyncStore {
     const editIsDue = this.changedAt !== null && now - this.changedAt >= EDIT_DELAY_MS;
     // A keychain that could not be read is asked again on the same five
     // minutes as a look at the repository, counted from its last answer
-    const last = this.status.keychain === "failed" ? this.statusAt : this.lastPassAt;
+    const last = this.mayAskAgain() ? this.statusAt : this.lastPassAt;
     // Half a tick of slack: a pass the clock started begins a few
     // milliseconds after its tick, and "4 min 59.98 s" would otherwise
     // wait a sixth minute, every time
@@ -638,7 +672,7 @@ class SyncStore {
     // The connection is not known because the keychain could not be read:
     // ask it again first (window focus, the clock, the phone app being
     // shown all come through here). A pass follows by itself if it answers.
-    if (this.status.keychain === "failed") return this.askAgain(FOCUS_GAP_MS);
+    if (this.mayAskAgain()) return this.askAgain(FOCUS_GAP_MS);
     if (!this.status.connected || this.pending || this.blocked) return Promise.resolve();
     if (Date.now() < this.notBefore) return Promise.resolve();
     if (this.running) {
@@ -722,7 +756,7 @@ class SyncStore {
     clearTimeout(this.editTimer);
     clearTimeout(this.retryTimer);
     this.writeProblems = [];
-    this.status = { ...DISCONNECTED };
+    this.status = { ...UNKNOWN };
     this.syncing = false;
     this.lastResult = null;
     this.lastOkAt = null;

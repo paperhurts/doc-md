@@ -18,7 +18,7 @@
   import { settingsStore } from "../stores/settings.svelte";
   import { dialogStore } from "../stores/dialogs.svelte";
   import { vaultStore } from "../stores/vault.svelte";
-  import { describePreview } from "../sync/describe";
+  import { describePreview, describeUnread } from "../sync/describe";
   import { defaultDeviceName } from "../services/platform";
 
   let { onopennote }: { onopennote: () => void } = $props();
@@ -28,8 +28,8 @@
 
   const pending = $derived(syncStore.pending);
   const connected = $derived(syncStore.status.connected);
-  /** The keychain was not read, so the connection is not known. */
-  const unread = $derived(syncStore.status.keychain !== "ok");
+  /** Set when the keychain was not read, so the connection is not known: how it went. */
+  const unread = $derived(syncStore.status.keychain === "ok" ? null : syncStore.status.keychain);
   const summary = $derived(syncStore.summary);
   const previewText = $derived(
     pending ? describePreview(pending.preview, pending.info.repo, "computer") : null,
@@ -209,14 +209,7 @@
         </button>
       </div>
       <p class="text-xs" style="color: var(--text-secondary);">
-        If this vault was connected, its connection is still saved and nothing about it has changed:
-        there is nothing to set up again.
-        {#if syncStore.status.keychain === "waiting"}
-          Sync carries on by itself as soon as the keychain answers.
-        {:else}
-          doc-md asks the keychain again by itself when you come back to this window, and every few
-          minutes.
-        {/if}
+        {describeUnread(unread, syncStore.status.hasState, "computer")}
       </p>
     </div>
   {:else}

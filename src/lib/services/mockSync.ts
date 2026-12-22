@@ -43,16 +43,20 @@ const STATUS_EVENT = "sync-status";
 export const MOCK_ASLEEP =
   "The Mac was asleep when doc-md asked the keychain, so macOS could not show its permission prompt.";
 const MOCK_WAITING =
-  "The keychain has not answered yet. If your computer is asking for permission to use it, answer that prompt.";
+  "The keychain has not answered yet. If the system is asking for permission to use it, answer that prompt.";
+/** What the real backend says after "Deny" on the Mac's keychain prompt. */
+export const MOCK_DENIED =
+  "The keychain did not hand it over: its permission prompt was denied, or the password typed into it was not right.";
 
 /**
  * How the pretend keychain answers when asked for the saved connection:
  * at once, with a failure (`fails`: for that many reads), or not at all
  * (a permission prompt nobody has answered yet).
  */
-let keychain: { mood: "ok" } | { mood: "failed"; reason: string; left: number } | { mood: "waiting" } = {
-  mood: "ok",
-};
+let keychain:
+  | { mood: "ok" }
+  | { mood: "failed" | "refused"; reason: string; left: number }
+  | { mood: "waiting" } = { mood: "ok" };
 /** The app has read the connection during this run and keeps it in memory, as the Rust host does. */
 let known = false;
 /** A read that has started and not ended (the waiting mood). */
@@ -110,8 +114,9 @@ function isSkipped(rel: string): boolean {
 
 /** The status for a connection that was read from the keychain, or for none. */
 function readStatus(): SyncStatusInfo {
+  const hasState = state !== null;
   if (!connection) {
-    return { vaultId: "mock", connected: false, repo: null, branch: null, problem: null, keychain: "ok" };
+    return { vaultId: "mock", connected: false, repo: null, branch: null, problem: null, keychain: "ok", hasState };
   }
   return {
     vaultId: "mock",
@@ -120,16 +125,18 @@ function readStatus(): SyncStatusInfo {
     branch: connection.branch,
     problem: hasToken ? null : "The token for this repository is no longer in the keychain. Connect again.",
     keychain: "ok",
+    hasState,
   };
 }
 
-const unread = (keychainState: "failed" | "waiting", problem: string): SyncStatusInfo => ({
+const unread = (keychainState: "failed" | "refused" | "waiting", problem: string): SyncStatusInfo => ({
   vaultId: "mock",
   connected: false,
   repo: null,
   branch: null,
   problem,
   keychain: keychainState,
+  hasState: state !== null,
 });
 
 /**
@@ -141,6 +148,12 @@ export const mockKeychain = {
   /** The next `times` reads fail with `reason`; without `times`, every read until `answers()`. */
   fails(reason: string = MOCK_ASLEEP, times = Number.POSITIVE_INFINITY) {
     keychain = { mood: "failed", reason, left: times };
+    known = false;
+    reading = false;
+  },
+  /** As `fails`, but a person said no to the permission prompt: the app must not ask again unasked. */
+  refuses(reason: string = MOCK_DENIED, times = Number.POSITIVE_INFINITY) {
+    keychain = { mood: "refused", reason, left: times };
     known = false;
     reading = false;
   },
@@ -157,6 +170,13 @@ export const mockKeychain = {
     reading = false;
     known = connection !== null;
     emitMockEvent(STATUS_EVENT, readStatus());
+  },
+  /** The prompt of a read that was waiting is denied: the read ends, and the page is told. */
+  denies(reason: string = MOCK_DENIED) {
+    keychain = { mood: "ok" };
+    if (!reading) return;
+    reading = false;
+    emitMockEvent(STATUS_EVENT, unread("refused", reason));
   },
   /** How many reads of the saved connection were started. */
   get reads(): number {
@@ -183,10 +203,10 @@ export const mockSync = {
       return unread("waiting", MOCK_WAITING);
     }
     keychainReads++;
-    if (keychain.mood === "failed") {
-      const { reason } = keychain;
+    if (keychain.mood === "failed" || keychain.mood === "refused") {
+      const { mood, reason } = keychain;
       if (--keychain.left <= 0) keychain = { mood: "ok" };
-      return unread("failed", reason);
+      return unread(mood, reason);
     }
     known = connection !== null;
     return readStatus();

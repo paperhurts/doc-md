@@ -136,8 +136,8 @@
       >
         Search
       </button>
-      <!-- Also while the keychain is unread: sync is not running, and only this says so (#158) -->
-      {#if (syncStore.status.repo || syncStore.status.keychain !== "ok") && !syncStore.pending}
+      <!-- Also while the keychain of a vault that has synced is unread: sync is not running, and only this says so (#158) -->
+      {#if syncStore.inTopBar}
         <button
           class="rounded px-2 py-0.5 text-xs hover:opacity-80"
           style="color: {syncStore.summary.tone === 'error'

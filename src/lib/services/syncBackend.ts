@@ -26,18 +26,30 @@ export interface SyncStatusInfo {
    *
    * - `ok`: it answered. The vault is connected, or has no saved connection,
    *   or has one that is damaged (`problem` says so).
-   * - `failed`: it could not be read (the computer was asleep, its permission
-   *   prompt was closed or denied, it is locked). `problem` has the reason.
+   * - `failed`: it could not be read, for a reason that may pass by itself
+   *   (the computer was asleep, the keychain is locked or not running yet).
+   *   `problem` has the reason. The app asks again unasked, now and then.
+   * - `refused`: a person said no to the system's permission prompt (denied
+   *   or closed it). `problem` has the reason. Only "Try again" asks again.
    * - `waiting`: it has not answered yet, usually because the system is
    *   asking the user for permission. The answer follows as a `sync-status`
    *   event.
+   * - `unasked`: never sent by the backend. The app's own word for "the
+   *   backend could not be asked at all" (`sync_status` itself failed).
    *
-   * `failed` and `waiting` say nothing about the connection: if one was
-   * saved it is still there, unchanged. They must never be shown as "not
-   * connected", and never lead to the Connect form: connecting again starts
-   * over as a first connect and drops the sync state (#158).
+   * Everything but `ok` says nothing about the connection: if one was saved
+   * it is still there, unchanged. It must never be shown as "not connected",
+   * and never lead to the Connect form: connecting again starts over as a
+   * first connect and drops the sync state (#158).
    */
-  keychain: "ok" | "failed" | "waiting";
+  keychain: "ok" | "failed" | "refused" | "waiting" | "unasked";
+  /**
+   * This device holds sync state for the vault: it was connected and has
+   * synced here. With an unread keychain, that is what tells "a connection
+   * is saved and out of reach" from "may never have been connected" (a
+   * system without a keychain reports every vault as unread).
+   */
+  hasState: boolean;
 }
 
 /**

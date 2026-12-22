@@ -57,7 +57,7 @@ pub const STATUS_EVENT: &str = "sync-status";
 const STATUS_PATIENCE: Duration = Duration::from_secs(3);
 
 const WAITING: &str =
-    "The keychain has not answered yet. If your computer is asking for permission to use it, answer that prompt.";
+    "The keychain has not answered yet. If the system is asking for permission to use it, answer that prompt.";
 
 const DAMAGED: &str = "The saved connection in the keychain is damaged and cannot be used. To sync this vault, connect again: that starts over as a first connect, which deletes nothing.";
 
@@ -114,6 +114,9 @@ enum Unread {
     /// opened. Holds the reason as a sentence for the user. Asking again
     /// later may well answer.
     Failed(String),
+    /// A person said no to the system's permission prompt (denied it or
+    /// closed it). Holds the reason as a sentence. Only a person asks again.
+    Refused(String),
     /// The read has not ended, most likely because the system is asking the
     /// user for permission.
     Waiting,
@@ -125,7 +128,7 @@ impl Unread {
     /// For a sync command that cannot go on without the connection.
     fn message(self) -> String {
         match self {
-            Unread::Failed(reason) => {
+            Unread::Failed(reason) | Unread::Refused(reason) => {
                 format!("The saved connection could not be read from the keychain. {}", reason)
             }
             Unread::Waiting => WAITING.to_string(),
@@ -319,7 +322,12 @@ impl SyncHost {
     fn start_reading(self: &Arc<Self>, vault_id: &str, reading: &Arc<Reading>) {
         let (host, vault, mine) = (self.clone(), vault_id.to_string(), reading.clone());
         let spawned = std::thread::Builder::new().name("sync-keychain".into()).spawn(move || {
-            let answer = host.read_keychain(&vault);
+            // A store that panics must still end the read: left open, every
+            // later question about this vault would wait for it for good
+            let read = std::panic::AssertUnwindSafe(|| host.read_keychain(&vault));
+            let answer = std::panic::catch_unwind(read).unwrap_or_else(|_| {
+                Err(Unread::Failed("The keychain could not be asked: the read stopped unexpectedly.".to_string()))
+            });
             host.end_reading(&vault, &mine, answer);
         });
         if let Err(e) = spawned {
@@ -333,11 +341,14 @@ impl SyncHost {
     fn read_keychain(&self, vault_id: &str) -> ReadAnswer {
         loop {
             let seen = lock(&self.known).changes;
-            let answer = match self.store().and_then(|store| store.get(vault_id)) {
+            let answer = match self.store().map(|store| store.get(vault_id)) {
+                // No keychain to ask (a Linux session without a Secret Service)
                 Err(reason) => Err(Unread::Failed(reason)),
-                Ok(None) => Ok(None),
+                Ok(Err(error)) if error.refused => Err(Unread::Refused(error.reason)),
+                Ok(Err(error)) => Err(Unread::Failed(error.reason)),
+                Ok(Ok(None)) => Ok(None),
                 // What came out of the keychain is only used if it still reads as ours
-                Ok(Some(secret)) => Stored::parse(&secret).map(Some).ok_or(Unread::Damaged),
+                Ok(Ok(Some(secret))) => Stored::parse(&secret).map(Some).ok_or(Unread::Damaged),
             };
             let mut known = lock(&self.known);
             if known.changes != seen {
@@ -355,7 +366,7 @@ impl SyncHost {
     /// A read has its answer: hand it to everyone who waited for it, and
     /// send it after anyone who stopped waiting.
     fn end_reading(&self, vault_id: &str, reading: &Reading, answer: ReadAnswer) {
-        let status = SyncStatus::of(vault_id, &answer);
+        let status = self.status_of(vault_id, &answer);
         // Out of the list first. Whoever asks from here on finds the entry in
         // memory (a read that got one has put it there) or starts a new read.
         lock(&self.readings).remove(vault_id);
@@ -368,6 +379,11 @@ impl SyncHost {
         if left {
             (self.late)(status);
         }
+    }
+
+    /// A read's answer as the page gets to see it.
+    fn status_of(&self, vault_id: &str, answer: &ReadAnswer) -> SyncStatus {
+        SyncStatus::of(vault_id, answer, self.state_path(vault_id).exists())
     }
 
     /// The vault's repository and branch. `Ok(None)` when it has no saved connection.
@@ -520,27 +536,38 @@ pub struct SyncStatus {
     /// reason the keychain could not be read, or that its entry is damaged.
     problem: Option<String>,
     keychain: KeychainRead,
+    /// This device holds sync state for the vault: it was connected and has
+    /// synced here. With an unread keychain that tells the page a connection
+    /// is almost certainly saved. Without it the vault may never have been
+    /// connected: a system with no keychain to open reports every vault as
+    /// unread, and that is no reason to alarm someone who never used sync.
+    has_state: bool,
 }
 
 /// What the keychain said when it was asked for a vault's connection.
 ///
-/// `Failed` and `Waiting` say nothing about the connection: if one was
-/// saved, it is still there. The page must not show them as "not connected"
-/// or offer its Connect form, because connecting again starts over as a
-/// first connect and drops the sync state (#158).
+/// `Failed`, `Refused` and `Waiting` say nothing about the connection: if
+/// one was saved, it is still there. The page must not show them as "not
+/// connected" or offer its Connect form, because connecting again starts
+/// over as a first connect and drops the sync state (#158).
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum KeychainRead {
     /// It answered: connected, no saved connection, or a damaged one.
     Ok,
-    /// It could not be read. `problem` has the reason.
+    /// It could not be read, for a reason that may pass by itself (asleep,
+    /// locked, not running yet). `problem` has the reason. The page asks
+    /// again unasked, now and then.
     Failed,
+    /// A person said no to the permission prompt. `problem` has the
+    /// reason. The page asks again only when a person tells it to.
+    Refused,
     /// It has not answered yet. The answer follows as a `sync-status` event.
     Waiting,
 }
 
 impl SyncStatus {
-    fn of(vault_id: &str, answer: &ReadAnswer) -> Self {
+    fn of(vault_id: &str, answer: &ReadAnswer, has_state: bool) -> Self {
         let none = SyncStatus {
             vault_id: vault_id.to_string(),
             connected: false,
@@ -548,6 +575,7 @@ impl SyncStatus {
             branch: None,
             problem: None,
             keychain: KeychainRead::Ok,
+            has_state,
         };
         match answer {
             Ok(Some(stored)) => SyncStatus {
@@ -560,6 +588,9 @@ impl SyncStatus {
             Err(Unread::Damaged) => SyncStatus { problem: Some(DAMAGED.to_string()), ..none },
             Err(Unread::Failed(reason)) => {
                 SyncStatus { problem: Some(reason.clone()), keychain: KeychainRead::Failed, ..none }
+            }
+            Err(Unread::Refused(reason)) => {
+                SyncStatus { problem: Some(reason.clone()), keychain: KeychainRead::Refused, ..none }
             }
             Err(Unread::Waiting) => {
                 SyncStatus { problem: Some(WAITING.to_string()), keychain: KeychainRead::Waiting, ..none }
@@ -678,7 +709,7 @@ fn connect(
 /// What is known about a vault's connection, waiting for the keychain for
 /// `patience` at most (see `SyncHost::stored`).
 fn status(host: &Arc<SyncHost>, vault_id: &str, patience: Option<Duration>) -> SyncStatus {
-    SyncStatus::of(vault_id, &host.stored(vault_id, patience))
+    host.status_of(vault_id, &host.stored(vault_id, patience))
 }
 
 /// Check a token against a repository and, if it can read and write it and
@@ -1114,6 +1145,7 @@ mod tests {
                 branch: None,
                 problem: None,
                 keychain: KeychainRead::Ok,
+                has_state: false,
             }
         );
         assert!(host.stored("v1", None).unwrap().is_none());
@@ -1261,6 +1293,8 @@ mod tests {
                 branch: None,
                 problem: Some(ASLEEP.to_string()),
                 keychain: KeychainRead::Failed,
+                // It has synced here before: the page may say so, and show it in the top bar
+                has_state: true,
             }
         );
         assert!(serde_json::to_string(&status).unwrap().contains(r#""keychain":"failed""#));
@@ -1357,6 +1391,7 @@ mod tests {
                 branch: None,
                 problem: Some(WAITING.to_string()),
                 keychain: KeychainRead::Waiting,
+                has_state: false,
             }
         );
         assert!(serde_json::to_string(&first).unwrap().contains(r#""keychain":"waiting""#));
@@ -1389,7 +1424,7 @@ mod tests {
         host.save_state("v1", "{}").unwrap();
         host.new_run();
         let denied = "The keychain did not hand it over: its permission prompt was denied.";
-        store.fail_next(denied);
+        store.refuse_next(denied);
         store.hold();
 
         assert_eq!(super::status(&host, "v1", SOON).keychain, KeychainRead::Waiting);
@@ -1397,12 +1432,76 @@ mod tests {
 
         let told = eventually(|| heard.lock().unwrap().first().cloned());
         assert!(!told.connected);
-        assert_eq!(told.keychain, KeychainRead::Failed);
+        // A person said no: the page is told so, and will not ask again unasked
+        assert_eq!(told.keychain, KeychainRead::Refused);
         assert_eq!(told.problem.as_deref(), Some(denied));
+        assert!(told.has_state);
         // Nothing asks again by itself, and nothing was given up on
         assert_eq!(store.reads(), 1);
         assert_eq!(host.load_state("v1").unwrap().as_deref(), Some("{}"));
         // Asked again, it answers
+        assert!(status(&host, "v1").connected);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_keychain_that_cannot_be_opened_does_not_claim_a_vault_was_connected() {
+        // A Linux session without a Secret Service, and a vault that never synced
+        let dir = test_dir("no-keychain");
+        let host = Arc::new(SyncHost::for_tests_with(
+            dir.clone(),
+            Box::new(|| Err("Could not open the system keychain: no Secret Service is running".to_string())),
+            Box::new(|_| {}),
+        ));
+
+        let never = status(&host, "v1");
+        assert_eq!(never.keychain, KeychainRead::Failed);
+        assert!(never.problem.unwrap().contains("no Secret Service"));
+        assert!(!never.has_state);
+
+        // The same system, a vault that has synced: the page may say that it was connected
+        host.save_state("v2", "{}").unwrap();
+        assert!(status(&host, "v2").has_state);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn many_questions_at_once_make_one_read() {
+        let (host, store, dir, _) = moody_host("crowd");
+        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        host.new_run();
+        store.hold();
+
+        let askers: Vec<_> = (0..6)
+            .map(|_| {
+                let host = host.clone();
+                std::thread::spawn(move || status(&host, "v1"))
+            })
+            .collect();
+        store.wait_until_held();
+        // Give the others time to arrive behind the first
+        std::thread::sleep(Duration::from_millis(50));
+        store.answer();
+
+        for asker in askers {
+            assert!(asker.join().unwrap().connected);
+        }
+        assert_eq!(store.reads(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_store_that_panics_fails_that_read_and_not_the_ones_after_it() {
+        let (host, store, dir, _) = moody_host("panic");
+        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        host.new_run();
+        store.panic_next();
+
+        let first = status(&host, "v1");
+        assert_eq!(first.keychain, KeychainRead::Failed);
+        assert!(first.problem.unwrap().contains("stopped unexpectedly"));
+        // Nothing is left waiting, and the next question is asked afresh
+        assert!(lock(&host.readings).is_empty());
         assert!(status(&host, "v1").connected);
         let _ = fs::remove_dir_all(&dir);
     }

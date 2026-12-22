@@ -5,6 +5,7 @@ import {
   count,
   describePreview,
   describeSync,
+  describeUnread,
   formatBytes,
   passLogLine,
   type SyncSnapshot,
@@ -54,6 +55,28 @@ describe("ago", () => {
   });
 });
 
+describe("describeUnread", () => {
+  it("promises a saved connection only for a vault that has synced here", () => {
+    expect(describeUnread("failed", true, "computer")).toBe(
+      "This vault has synced before, so its connection should still be saved, with nothing about it changed. There is nothing to set up again. doc-md asks again by itself when you come back to this window, and every few minutes.",
+    );
+    expect(describeUnread("failed", false, "computer")).toBe(
+      "doc-md cannot tell whether this vault is connected until the keychain can be read. Nothing has been changed. doc-md asks again by itself when you come back to this window, and every few minutes.",
+    );
+  });
+
+  it("says who asks the keychain next", () => {
+    expect(describeUnread("waiting", true, "computer")).toContain("carries on by itself as soon as the keychain answers");
+    expect(describeUnread("refused", true, "computer")).toContain("does not ask the keychain again by itself: press Try again");
+    expect(describeUnread("unasked", false, "computer")).toContain("asks again by itself");
+    // The phone has no window and no five-minute clock
+    expect(describeUnread("failed", true, "phone")).toBe(
+      "This phone has synced before, so its connection should still be saved, with nothing about it changed. There is nothing to set up again. doc-md asks again by itself when you come back to the app.",
+    );
+    expect(describeUnread("failed", false, "phone")).toContain("whether this phone is connected");
+  });
+});
+
 describe("describeSync", () => {
   it("not connected", () => {
     expect(describeSync(snapshot({ connected: false, repo: null }))).toEqual({
@@ -86,8 +109,34 @@ describe("describeSync", () => {
     });
   });
 
+  it("a no to the keychain's prompt reads the same, with its own reason", () => {
+    const denied = "The keychain did not hand it over: its permission prompt was denied, or the password typed into it was not right.";
+    expect(describeSync(snapshot({ connected: false, repo: null, keychain: "refused", problem: denied }))).toEqual({
+      label: "Keychain could not be read",
+      tone: "error",
+      detail: denied,
+    });
+  });
+
+  it("a backend that could not be asked does not blame the keychain", () => {
+    const summary = describeSync(
+      snapshot({ connected: false, repo: null, keychain: "unasked", problem: "doc-md could not look up this vault's connection (No vault is open)." }),
+    );
+    expect(summary.label).toBe("Sync status unavailable");
+    expect(summary.tone).toBe("error");
+    expect(summary.detail).toContain("No vault is open");
+  });
+
+  it("before anything is known it is waiting, with nothing more to say", () => {
+    expect(describeSync(snapshot({ connected: false, repo: null, keychain: "waiting", problem: null }))).toEqual({
+      label: "Waiting for the keychain",
+      tone: "warn",
+      detail: undefined,
+    });
+  });
+
   it("a keychain that has not answered yet is waited for", () => {
-    const waiting = "The keychain has not answered yet. If your computer is asking for permission to use it, answer that prompt.";
+    const waiting = "The keychain has not answered yet. If the system is asking for permission to use it, answer that prompt.";
     expect(describeSync(snapshot({ connected: false, repo: null, keychain: "waiting", problem: waiting }))).toEqual({
       label: "Waiting for the keychain",
       tone: "warn",

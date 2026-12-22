@@ -16,7 +16,7 @@
   import { syncStore } from "../stores/sync.svelte";
   import { settingsStore } from "../stores/settings.svelte";
   import { dialogStore } from "../stores/dialogs.svelte";
-  import { describePreview } from "../sync/describe";
+  import { describePreview, describeUnread } from "../sync/describe";
   import { defaultDeviceName } from "../services/platform";
   import Icon from "./Icon.svelte";
 
@@ -27,8 +27,8 @@
 
   const pending = $derived(syncStore.pending);
   const connected = $derived(syncStore.status.connected);
-  /** The keychain was not read, so the connection is not known. */
-  const unread = $derived(syncStore.status.keychain !== "ok");
+  /** Set when the keychain was not read, so the connection is not known: how it went. */
+  const unread = $derived(syncStore.status.keychain === "ok" ? null : syncStore.status.keychain);
   const summary = $derived(syncStore.summary);
   const previewText = $derived(
     pending ? describePreview(pending.preview, pending.info.repo, "phone") : null,
@@ -188,15 +188,7 @@
           <span class="row-main"><span class="row-name">Try again</span></span>
         </button>
       </div>
-      <p class="hint">
-        If this phone was connected, its connection is still saved and nothing about it has
-        changed: there is nothing to set up again.
-        {#if syncStore.status.keychain === "waiting"}
-          Sync carries on by itself as soon as the keychain answers.
-        {:else}
-          doc-md asks the keychain again by itself when you come back to the app.
-        {/if}
-      </p>
+      <p class="hint">{describeUnread(unread, syncStore.status.hasState, "phone")}</p>
     {:else}
       <p class="intro">
         Keep your notes in step with your other devices through a private GitHub repository. Notes
