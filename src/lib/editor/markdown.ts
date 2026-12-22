@@ -87,40 +87,67 @@ function mathPlugin(md: MarkdownIt) {
     }
   };
 
-  // Block math rule: $$ on its own line
+  // A display formula inside a paragraph. KaTeX's own .katex-display is a
+  // block-level span, so it is legal inside the <p> and needs no wrapper.
+  md.renderer.rules.math_display = (tokens, idx) => {
+    try {
+      return katex.renderToString(tokens[idx].content, { displayMode: true, throwOnError: false });
+    } catch {
+      return `<code class="math-error">${md.utils.escapeHtml(tokens[idx].content)}</code>`;
+    }
+  };
+
+  // Block math rule: a line that starts with $$, up to the first line that
+  // ends with $$. That line may be the same one ($$x^2$$, #135) or a later one
+  // (the three-line form, with $$ alone on its first and last line).
   md.block.ruler.after("fence", "math_block", (state, startLine, endLine, silent) => {
     const startPos = state.bMarks[startLine] + state.tShift[startLine];
     const startMax = state.eMarks[startLine];
     if (startPos + 2 > startMax) return false;
     if (state.src.slice(startPos, startPos + 2) !== "$$") return false;
-    if (silent) return true;
 
-    let nextLine = startLine;
-    let found = false;
-    while (++nextLine < endLine) {
-      const pos = state.bMarks[nextLine] + state.tShift[nextLine];
-      const max = state.eMarks[nextLine];
-      if (state.src.slice(pos, pos + 2) === "$$" && pos + 2 >= max) {
-        found = true;
+    // Where the formula's text starts, and the line whose end closes it
+    const contentStart = startPos + 2;
+    let closeLine = -1;
+    let contentEnd = -1;
+    for (let line = startLine; line < endLine; line++) {
+      const from = line === startLine ? contentStart : state.bMarks[line] + state.tShift[line];
+      const end = state.src.slice(from, state.eMarks[line]).trimEnd();
+      if (end.endsWith("$$")) {
+        closeLine = line;
+        contentEnd = from + end.length - 2;
         break;
       }
     }
-    if (!found) return false;
+    if (closeLine === -1) return false; // never closed: leave it as text
+    if (silent) return true;
 
-    state.line = nextLine + 1;
+    state.line = closeLine + 1;
     const token = state.push("math_block", "math", 0);
     token.block = true;
-    token.content = state.src
-      .slice(state.bMarks[startLine] + 2, state.bMarks[nextLine])
-      .trim();
+    token.content = state.src.slice(contentStart, contentEnd).trim();
     token.map = [startLine, state.line];
     return true;
   });
 
-  // Inline math rule: $...$
+  // Inline math rule: $...$, and $$...$$ in running text (a display formula
+  // in the middle of a paragraph; without this the outer $ signs were printed
+  // around an inline formula, #135)
   md.inline.ruler.after("escape", "math_inline", (state, silent) => {
     if (state.src[state.pos] !== "$") return false;
-    if (state.src[state.pos + 1] === "$") return false; // skip block $$
+    if (state.src[state.pos + 1] === "$") {
+      const from = state.pos + 2;
+      const to = state.src.indexOf("$$", from);
+      if (to === -1 || to + 2 > state.posMax) return false; // never closed: text
+      const content = state.src.slice(from, to).trim();
+      if (!content) return false;
+      if (!silent) {
+        const token = state.push("math_display", "math", 0);
+        token.content = content;
+      }
+      state.pos = to + 2;
+      return true;
+    }
 
     const start = state.pos + 1;
     let end = start;

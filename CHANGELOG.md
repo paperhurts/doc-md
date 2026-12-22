@@ -50,6 +50,7 @@
 - **Windows: deleting or renaming an open note from the file tree now closes or renames its tab** (#144). The tab used to stay as it was, and the next key typed in it wrote the deleted note back, or made a second copy under the old name. The same cause listed an edited note twice in search and kept the file tree from marking the open note.
 - **Closing a tab right after typing no longer drops the last edit.** Edits still waiting on the auto-save delay are written when the tab closes, and before a rename.
 - Renaming in the file tree keeps the vault's own path separator.
+- **A formula written on one line as `$$…$$` is a block formula** (#135). It used to show as an inline formula with a `$` on each side, and a three-line block further down the note was merged with it into one formula that could not be read.
 
 ### Infrastructure
 - Sync (#21): new Rust dependencies `keyring-core` with one keychain store per platform, `sha1`, and `ureq` on every platform (it was desktop-only, for the transcription model download); new npm dependency `node-diff3` (three-way merge).
