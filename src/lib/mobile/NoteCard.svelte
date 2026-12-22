@@ -83,7 +83,7 @@
   class:card-pinned={card.pinned}
   role="button"
   tabindex="0"
-  aria-label={card.title || card.lines[0]?.text || "Empty note"}
+  aria-label={card.title || card.lines[0]?.text || (card.image ? "Photo" : "Empty note")}
   onpointerdown={handlePointerDown}
   onpointermove={handlePointerMove}
   onpointerup={cancelPress}

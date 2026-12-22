@@ -135,3 +135,20 @@ export function collectFolders(tree: VaultEntry[]): FolderInfo[] {
   walk(tree, 0);
   return out;
 }
+
+/**
+ * The attachment folder from Settings as a vault-relative, `/`-separated
+ * path, spelled the way the disk spells it (`folderAsOnDisk`). Settings holds
+ * what someone typed: either slash, perhaps none at all ("attachments" then).
+ *
+ * Use this for every file saved there. On the phone capitals count, so a
+ * picture saved to `attachments/` in a vault that has `Attachments/` would
+ * start a second folder, and the two are one folder on a Mac or a PC.
+ */
+export function attachmentDirAsOnDisk(tree: VaultEntry[], setting: string): string {
+  const parts = setting
+    .split(/[/\\]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return folderAsOnDisk(tree, (parts.length > 0 ? parts : ["attachments"]).join("/"));
+}

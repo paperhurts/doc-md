@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import Editor from "../components/Editor.svelte";
   import KeyboardToolbar from "./KeyboardToolbar.svelte";
+  import PhotoPicker from "./PhotoPicker.svelte";
   import BottomSheet from "./BottomSheet.svelte";
   import LabelsSheet from "./LabelsSheet.svelte";
   import Icon from "./Icon.svelte";
@@ -9,10 +10,11 @@
   import { settingsStore } from "../stores/settings.svelte";
   import { dialogStore } from "../stores/dialogs.svelte";
   import { splitFrontmatter, composeNote, isPinned, isArchived, setFlag } from "../services/frontmatter";
-  import { savePastedImage, resolveImageSrc } from "../services/images";
+  import { resolveImageSrc } from "../services/images";
   import { noteStem } from "../services/paths";
   import { isTimestampName } from "../services/noteNames";
-  import type { EditorCommand } from "../editor/toolbar";
+  import { blockInsertion, type EditorCommand } from "../editor/toolbar";
+  import { savePastedPicture, savePhoto, photoFailureMessage } from "./photo";
   import { phoneEditorExtensions } from "./editorExtensions";
   import { editedLabel } from "./format";
 
@@ -59,19 +61,76 @@
   }
 
   async function handlePasteImage(blob: File): Promise<string | null> {
-    if (!vaultStore.vault) return null;
     try {
-      const { markdown } = await savePastedImage(
-        blob,
-        vaultStore.vault.path,
-        settingsStore.settings.attachmentFolder,
-      );
-      void vaultStore.refreshTree();
-      return markdown;
+      return await savePastedPicture(blob);
     } catch (e) {
       console.error("[note] paste image failed:", e);
+      // Nothing was saved; a paste that silently does nothing looks like a bug
+      void dialogStore.alert(photoFailureMessage(e));
       return null;
     }
+  }
+
+  // ---------------------------------------------------------------- photos
+  // The 📷 button on the keyboard toolbar (#75): the picture is shrunk,
+  // saved to the attachment folder, and its link put at the cursor. The
+  // picture is written before the note, so a note on disk never points at a
+  // picture that is not there.
+  let photoPicker: PhotoPicker;
+  let photoBusy = $state(false);
+  /** The editor's insert function; answers false once this screen (and its editor) is gone. */
+  let insertAtCursor: ((text: string, options?: { block?: boolean }) => boolean) | undefined;
+
+  function pickPhoto() {
+    if (photoBusy) return;
+    // Not waited for: the picker has to open inside this tap. Saving first
+    // matters all the same. The camera is heavy, and if iOS reloads this
+    // page while it is up, only what is on disk comes back.
+    void vaultStore.flushAll();
+    photoPicker.open();
+  }
+
+  async function handlePhoto(picked: File) {
+    if (photoBusy) return;
+    photoBusy = true;
+    // Held here: if the note is closed while the picture is being prepared,
+    // this screen is gone and so is its `file` prop. The object itself lives
+    // on, and still knows the note's path.
+    const note = file;
+    try {
+      let markdown: string;
+      try {
+        markdown = await savePhoto(picked);
+      } catch (e) {
+        console.error("[note] photo failed:", e);
+        await dialogStore.alert(photoFailureMessage(e));
+        return;
+      }
+      try {
+        if (insertAtCursor?.(markdown, { block: true })) {
+          // Now, not after the auto-save delay: a new note becomes a file here
+          await vaultStore.flush(note.path);
+        } else if (!(await vaultStore.editNote(note.path, (content) => appendBlock(content, markdown)))) {
+          // The note was closed while the picture was being prepared, and is gone
+          await dialogStore.alert(
+            "The photo was saved to your attachments, but the note it was for is no longer there.",
+          );
+        }
+      } catch (e) {
+        console.error("[note] saving the note after a photo failed:", e);
+        await dialogStore.alert(
+          "The photo is in the note, but the note could not be saved just now. It is saved again when you leave the note.",
+        );
+      }
+    } finally {
+      photoBusy = false;
+    }
+  }
+
+  /** `block` on a line of its own at the end of a note (the note was closed meanwhile). */
+  function appendBlock(content: string, block: string): string {
+    const change = blockInsertion(content, content.length, content.length, block);
+    return content.slice(0, change.from) + change.insert + content.slice(change.to);
   }
 
   // Read once: the editor is created once per note
@@ -209,6 +268,7 @@
       onchange={handleChange}
       onsave={() => vaultStore.flush(file.path)}
       onformatready={(handler) => (runCommand = handler)}
+      oninsertready={(handler) => (insertAtCursor = handler)}
       onfocusready={(focus) => onfocusready?.(focus)}
       onpasteimage={handlePasteImage}
     />
@@ -217,14 +277,16 @@
   <!-- Kept mounted and only hidden, so a focus flicker can't remove a
        button between the touch and its click -->
   <div hidden={!editorFocused}>
-    <KeyboardToolbar oncommand={(command) => runCommand?.(command)} />
+    <KeyboardToolbar oncommand={(command) => runCommand?.(command)} onphoto={pickPhoto} {photoBusy} />
   </div>
   {#if !editorFocused && !titleFocused}
     <div class="m-note-footer">
       {#if archived}<span class="m-note-flag">Archived</span>{/if}
-      <span>{edited || (file.draft ? "New note" : "")}</span>
+      <span role="status">{photoBusy ? "Adding photo…" : edited || (file.draft ? "New note" : "")}</span>
     </div>
   {/if}
+
+  <PhotoPicker bind:this={photoPicker} onpick={handlePhoto} />
 
   <BottomSheet open={menuOpen} onclose={() => (menuOpen = false)}>
     <button

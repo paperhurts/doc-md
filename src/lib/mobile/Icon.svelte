@@ -48,6 +48,10 @@
       "M1 14l4.64 4.36A9 9 0 0 0 20.49 15",
     ],
     alert: ["M12 3l10 18H2z", "M12 10v5", "M12 18v.01"],
+    camera: [
+      "M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z",
+      "M12 9a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+    ],
   } as const;
 
   export type IconName = keyof typeof ICONS;

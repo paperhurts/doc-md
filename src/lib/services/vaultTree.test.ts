@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { findEntry, childNames, collectNotes, collectFolders, folderAsOnDisk } from "./vaultTree";
+import {
+  findEntry,
+  childNames,
+  collectNotes,
+  collectFolders,
+  folderAsOnDisk,
+  attachmentDirAsOnDisk,
+} from "./vaultTree";
 import type { VaultEntry } from "../types";
 
 const tree: VaultEntry[] = [
@@ -88,5 +95,28 @@ describe("vaultTree", () => {
     // A file of that name is not a folder to go into
     expect(folderAsOnDisk(disk, "Notes.md/x")).toBe("Notes.md/x");
     expect(folderAsOnDisk([], "keep")).toBe("keep");
+  });
+
+  it("gives the attachment folder from Settings, spelled the way the disk does (#75)", () => {
+    const disk: VaultEntry[] = [
+      {
+        name: "Attachments",
+        path: "/v/Attachments",
+        is_dir: true,
+        children: [{ name: "Keep", path: "/v/Attachments/Keep", is_dir: true, children: [] }],
+      },
+      { name: "media", path: "/v/media", is_dir: true, children: [] },
+    ];
+    // On the phone capitals count: "attachments" beside "Attachments" would be
+    // two folders there and one on a Mac
+    expect(attachmentDirAsOnDisk(disk, "attachments")).toBe("Attachments");
+    expect(attachmentDirAsOnDisk(disk, "ATTACHMENTS/keep")).toBe("Attachments/Keep");
+    expect(attachmentDirAsOnDisk(disk, "Media/Pics")).toBe("media/Pics");
+    // Either slash, and stray ones, as someone might type it in Settings
+    expect(attachmentDirAsOnDisk(disk, "\\media\\pics/")).toBe("media/pics");
+    // Nothing set: the default name
+    expect(attachmentDirAsOnDisk(disk, "")).toBe("Attachments");
+    expect(attachmentDirAsOnDisk([], " / ")).toBe("attachments");
+    expect(attachmentDirAsOnDisk([], "pictures")).toBe("pictures");
   });
 });

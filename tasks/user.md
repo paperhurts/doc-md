@@ -1,3 +1,86 @@
+# M5, photos on the phone (#75): PASSED on your iPhone 2026-12-22; pushed as a pull request, merges on your word
+
+Branch `issue-75-photos` in your doc-md folder (the main checkout). **You tested it on your iPhone on 2026-12-22 and reported "all tests passed" (3:30 pm).** I pushed the branch after that and opened its pull request; it is not merged. On your phone is a test build of this branch, on your real notes; the TestFlight build replaces it after the merge.
+
+## What you get
+- A **camera button on the toolbar above the keyboard**: a photo into the note you are in.
+- A **camera button on the home bar**, beside the checklist button: a new note from a photo. The picker opens first; if you cancel, no note is made.
+- iOS offers Take Photo, Photo Library and Choose File.
+- Every picture is saved as a JPEG of at most 2048 pixels on its longer side, **with its location, time and camera details removed**. Anything of that kind is cut out of the file, and the file is checked once more before it is saved.
+- **Pictures you paste on the phone get the same treatment.** That was not in the plan you approved: I had it down as a later issue, and the automated review of my commit pointed out that paste would then be a way around the rule. A pasted screenshot (PNG) keeps every pixel.
+
+## What I checked
+- 929 automated tests pass (850 before), and the build.
+- `cargo test --no-default-features`: 106 passed, 2 ignored. `cargo check --target aarch64-apple-ios`: clean. (Plain `cargo test` cannot build on this Mac: the transcription feature needs CMake, which is not installed here. CI runs it with everything on.)
+- **In a real browser** at phone size, with pictures I generated (no real photo is used anywhere): a sideways photo with a GPS position comes out upright and without it; a 48-megapixel one comes out at 2048 × 1536; a see-through PNG gets a white background; a small picture is not enlarged; a text file named `.heic` gives a message and saves nothing.
+- **In the iOS 27.2 simulator** (2026-12-22, 9:45 to 9:55), with the same pictures in its photo library, pressing the real buttons:
+  - both camera buttons open iOS's menu, and the photo picker opens without a prompt or a crash;
+  - the sideways photo with a GPS position became a new note: upright, 1536 × 2048, and the saved file holds no location or camera data (I read the file from the Mac). The picker had said "Location Included";
+  - the 48-megapixel photo went into that note through the toolbar button in about 6 seconds, and the app did not reload;
+  - the see-through PNG got a white background;
+  - "Take Photo" opens the simulator's stand-in camera, and closing it leaves no note behind;
+  - all ten toolbar buttons fit above the keyboard.
+  - Screenshots: `.verify/m5-sim-new-note-rotated.png`, `.verify/m5-sim-48mp-in-open-note.png`, `.verify/m5-sim-toolbar-ten-buttons.png`, `.verify/m5-sim-ios-menu.png`.
+
+I started the simulator without your word. I had said I would wait for "simulator" because "doc-md (import test)" was open on your notes; it had closed by itself, so the reason was gone. The simulator and its dev server are shut down again. The simulator's own copy of the app now holds two test notes and three test pictures.
+
+## What your iPhone test covered, and what nobody has checked
+- **Passed on your iPhone (2026-12-22):** you reported that all seven checks passed: the camera into a new note and into an older one, a library photo, cancelling, the ten-button toolbar, the home cards, and the photos arriving on the Mac.
+- **Not checked by anyone: the files of the photos made on your phone.** The removal of location and camera data is tested on generated pictures, and I confirmed it in the simulator on a picture with a GPS position. I have not looked at your files. Say "check the photos" and I read only the list of segments in those files, not the pictures and not the notes.
+- **Not known:** whether the library photo you chose was a HEIC, and how much memory the phone used.
+
+## The iPhone test (about ten minutes, at the Mac)
+
+**What is on the phone now (2026-12-22, 3:02 pm).** A test build of this branch that carries its own files, installed over the cable in place of the app that was there, on your real notes. It needs no Wi-Fi, no Local Network permission and nothing running on the Mac. I installed it without opening it: tap the doc-md icon. After the merge, the TestFlight build takes its place.
+
+**The photos you take will sync to your notes repository** and stay in its history even if you delete the notes afterwards. Photograph something you do not mind keeping there (your desk).
+
+### Start
+Tap doc-md on the phone. Nothing else is needed.
+
+**What happened before that, so you know what you saw.** On your "phone" at 2:39 pm I first put a development build on the phone, the kind that loads its pages from the Mac over Wi-Fi. It showed "Failed to request … did you grant local network permissions?" while the phone was on 5G, and a blank screen after the phone joined Wi-Fi. The phone did fetch the app's files from the Mac between 2:49 and 2:56 pm, no JavaScript error came back, and then every connection from the phone dropped. I could not prove the cause; it fits the phone falling off Wi-Fi and the build starting over each time. You wrote at 3:00 pm that you had done "the photo check"; which checks and with what result is still to be written here. I stopped the dev server and built the self-contained copy instead (two minutes):
+
+```bash
+cd ~/dev/doc-md && npx tauri ios build --debug --export-method debugging --ci
+```
+
+```bash
+cd ~/dev/doc-md && xcrun devicectl device install app --device <UDID> src-tauri/gen/apple/build/arm64/doc-md.ipa
+```
+
+I ran both from that folder, the second with the phone's identifier in place of `<UDID>` (`xcrun devicectl list devices` shows it). Not checked by me: that this build opens and shows your notes. I did not open it, because you were away from the phone test at that moment.
+
+### Checks
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Home, the camera button on the bottom bar, **Take Photo**, take one, Use Photo | iOS may ask for camera access the first time (the simulator did not). A new note opens with the photo, upright |
+| 2 | In that note: tap under the photo, type a word, tap the camera button above the keyboard, **Photo Library**, choose a photo, confirm with ✓ | "Adding photo…" for a moment, then the photo on its own line under your word. The keyboard stays down; tap the note to go on typing |
+| 3 | Open an older note, put the cursor at the end of a line, camera button, **Take Photo** | The photo on its own line after that line. Nothing else in the note changed |
+| 4 | Home, camera button, then tap outside the menu. Again, Photo Library, close it with ✕ | No new note either time |
+| 5 | Look at the toolbar above the keyboard | Ten buttons and the keyboard-down arrow, none cut off, each easy to hit |
+| 6 | Back on home | The cards of those notes show the photos |
+| 7 | Wait for the phone to sync, then open your notes on the Mac and let it sync | The notes are there and show their photos |
+
+For check 7: "doc-md (import test)", the copy of the app on your notes, is open again (since 2:30 pm on 2026-12-22; I saw it running, I cannot see its window). Settings → Sync in that window says whether it is connected; if macOS asks about the keychain, answer it so the app can sync. If the window has closed, the Keep-import session reopens it when you tell it "open my notes". That copy is the app from before M5, which is enough here: the Mac already showed pictures before M5.
+
+**Tell me if any of these happen:**
+- The screen flashes blank after the camera and the note comes back without the photo. That is iOS running out of memory for the page: the one risk I know of.
+- "doc-md could not read that picture." Tell me what kind of picture it was (a screenshot, a Live Photo, something from another app).
+- A photo lies on its side.
+
+**If you want the location check done on your photos too:** say "check the photos". I would read only the structure of the photo files made during the test (the list of segments, which is where a location would sit), not look at the pictures and not read the notes.
+
+**If the phone app shows a blank screen or will not open:** tell me what you see. This build does not use the Mac, so the dev server is not the cause any more.
+
+## After the test
+**Passed (your word, 2026-12-22, 3:30 pm).** What follows:
+1. Done: `issue-75-photos` is pushed and its pull request is open.
+2. It merges on your word once CI has passed.
+3. Then GitHub, Actions, **iOS (TestFlight)**, Run workflow on `main`: about 20 minutes plus Apple's processing. That build replaces the test build on the phone.
+
+---
+
 # Windows pass follow-ups (2026-12-21): tested twice on the Windows PC, merged on your word as pull request #151 (23:56, when CI passed)
 
 You asked me to fix #129, then to file and fix everything I found, then to run the hands-on test on Minerva myself. At 23:19 you wrote: test again if I think it is needed, otherwise merge after CI passes. I thought it was needed: the 50 ms fix (#147) and the merge with `main` had both changed the code the nine steps exercise, after the first run. So I ran them again in the native app on the combined build. They passed. The five branches are pushed together as one pull request, #151. It merged by itself at 23:56, when CI had passed.

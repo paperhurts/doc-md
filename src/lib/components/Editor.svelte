@@ -4,7 +4,12 @@
   import { EditorState, Compartment, type Extension } from "@codemirror/state";
   import { createEditorExtensions } from "../editor/setup";
   import { livePreviewExtensions } from "../editor/livepreview";
-  import { runEditorCommand, type SelectionInfo, type EditorCommand } from "../editor/toolbar";
+  import {
+    runEditorCommand,
+    insertBlock,
+    type SelectionInfo,
+    type EditorCommand,
+  } from "../editor/toolbar";
   import { minimalChange, isPureAppend } from "../editor/diff";
   import { transcriptFollow } from "../stores/transcriptFollow.svelte";
   import { isShortcut } from "../services/shortcuts";
@@ -39,8 +44,12 @@
     onnavigate?: (noteName: string) => void;
     onselectionchange?: (info: SelectionInfo) => void;
     onformatready?: (handler: (command: EditorCommand) => void) => void;
-    /** Insert text at the cursor; returns false when no live view exists. */
-    oninsertready?: (handler: (text: string) => boolean) => void;
+    /**
+     * Insert text at the cursor; returns false when no live view exists.
+     * With `block`, the text goes on a line of its own and the cursor lands
+     * on the line below it (a photo, #75).
+     */
+    oninsertready?: (handler: (text: string, options?: { block?: boolean }) => boolean) => void;
     /** Scroll to the end of the document; returns false when no live view exists. */
     onscrollready?: (handler: () => boolean) => void;
     /** Focus the editor, optionally with the cursor at the end of the note. */
@@ -122,8 +131,12 @@
       });
 
       // Expose insert-at-cursor for external content (e.g. screenshots)
-      oninsertready?.((text: string) => {
+      oninsertready?.((text: string, options?: { block?: boolean }) => {
         if (!view) return false;
+        if (options?.block) {
+          insertBlock(view, text);
+          return true;
+        }
         const { from, to } = view.state.selection.main;
         view.dispatch({
           changes: { from, to, insert: text },

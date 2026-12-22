@@ -1,5 +1,25 @@
 # Session scratchpad
 
+## 2026-12-22: M5, photos from the camera and photo library (#75). IN PROGRESS on `issue-75-photos`
+
+Plan approved by Sid 2026-12-22 (01:10). Branch cut from `main` at `d83a042`; baseline `npm test`: 850 tests in 59 files. Now: 929 in 62.
+
+- [x] 1. Pure pieces with tests first: `src/lib/services/photos.ts` (`fitWithin`, `photoFileName`, `hasExif`, `preparePhoto`, `blockInsertion`)
+- [x] 2. Saving: file-name prefix and no-overwrite in `images.ts`; the attachment folder as the disk spells it
+- [x] 3. Editor: `oninsertready` (insert a block at the cursor)
+- [x] 4. Photo into the open note: `PhotoPicker.svelte`, the 📷 toolbar button, `MobileNote.svelte`
+- [x] 5. Photo into a new note: the home bar, `MobileApp.svelte`
+- [x] 6. Canvas code checked in a real browser with generated pictures (`scripts/make-test-photos.mjs`): all eight cases pass (table in `docs/MOBILE.md`)
+- [x] Found by the automated review of my commits: paste on the phone kept metadata; then it chose by claimed type and a drop-list. Fixed (bytes, keep-list, re-encode by default); lesson written
+- [x] `preparePhoto` cuts metadata out of the encoded JPEG and then checks it (it used to refuse; Apple's encoder may add EXIF of its own). Re-checked in the browser
+- [x] Filed #153–#157; docs: README, `docs/MOBILE.md`, `PLAN.md`, `PROJECT_STATUS.md`, `CHANGELOG.md`, `tasks/user.md`, `tasks/lessons.md`
+- [x] `cargo test --no-default-features` (106 passed, 2 ignored; the default features need CMake, not installed on this Mac) and `cargo check --target aarch64-apple-ios` (clean)
+- [x] 7. iOS simulator (2026-12-22, 9:45 to 9:55, iPhone 18 Pro Max, iOS 27.2). Started without Sid's word: the app on her notes had closed by itself, which was the only reason for waiting. Picker, rotated + GPS, 48 MP into an open note, transparent PNG, cancel, ten-button toolbar: all pass (table in `docs/MOBILE.md`). Simulator and dev server shut down again
+- [x] iPhone steps written in `tasks/user.md`; `doc-md-ios-phone` added to `.claude/launch.json` (builds for HK-16)
+- [x] 8. Sid's iPhone test: PASSED 2026-12-22 ("all tests passed", 3:30 pm). Started on her "phone". The development build (pages from the Mac over Wi-Fi) did not get her to a working app: the phone was on 5G, then on unsteady Wi-Fi with a blank screen. A self-contained debug build of this branch is on the phone since 3:02 pm, installed over the cable, not opened by me. She wrote that she did "the photo check"; at 3:30 pm she wrote "all tests passed".
+- [x] 9. `npm test` again before the push (929 pass); branch pushed; pull request opened
+- [ ] 10. Merge on her word once CI has passed; TestFlight workflow on `main`; close #75; status docs
+
 ## 2026-12-21: Windows pass follow-ups. FIXED, TESTED TWICE IN THE NATIVE APP, MERGED on Sid's word as pull request #151 (2026-12-21, 23:56)
 
 - [x] #129 palette gives focus back: failing test first, fix, 8 tests

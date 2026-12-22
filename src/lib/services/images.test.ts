@@ -50,6 +50,49 @@ describe("image paste", () => {
     expect(stored).toEqual(new Uint8Array([1, 2, 3]));
   });
 
+  it("saves under a given file name (a photo, #75)", async () => {
+    const blob = new Blob([new Uint8Array([4, 5])], { type: "image/jpeg" });
+    const { relPath, markdown } = await savePastedImage(blob, MOCK_VAULT_PATH, "attachments", new Date(), {
+      name: "photo-20261222-090503-042.jpg",
+    });
+    expect(relPath).toBe("attachments/photo-20261222-090503-042.jpg");
+    expect(markdown).toBe("![](attachments/photo-20261222-090503-042.jpg)");
+    expect(
+      mockBackend.getBinaryFile(`${MOCK_VAULT_PATH}\\attachments\\photo-20261222-090503-042.jpg`),
+    ).toEqual(new Uint8Array([4, 5]));
+  });
+
+  it("never takes a name the folder already has, whatever its capitals", async () => {
+    const first = new Blob([new Uint8Array([1])], { type: "image/jpeg" });
+    const second = new Blob([new Uint8Array([2])], { type: "image/jpeg" });
+    const name = "photo-20261222-090503-042.jpg";
+    await savePastedImage(first, MOCK_VAULT_PATH, "attachments", new Date(), { name });
+
+    const { relPath, markdown } = await savePastedImage(second, MOCK_VAULT_PATH, "attachments", new Date(), {
+      name,
+      taken: ["PHOTO-20261222-090503-042.JPG", "other.png"],
+    });
+
+    expect(relPath).toBe("attachments/photo-20261222-090503-042 2.jpg");
+    expect(markdown).toBe("![](attachments/photo-20261222-090503-042%202.jpg)");
+    // The first picture is still the first picture
+    expect(mockBackend.getBinaryFile(`${MOCK_VAULT_PATH}\\attachments\\${name}`)).toEqual(
+      new Uint8Array([1]),
+    );
+    expect(
+      mockBackend.getBinaryFile(`${MOCK_VAULT_PATH}\\attachments\\photo-20261222-090503-042 2.jpg`),
+    ).toEqual(new Uint8Array([2]));
+  });
+
+  it("checks a pasted image's own name against the folder too", async () => {
+    const blob = new Blob([new Uint8Array([1])], { type: "image/png" });
+    const now = new Date(2026, 6, 17, 10, 0, 0, 0);
+    const { relPath } = await savePastedImage(blob, MOCK_VAULT_PATH, "attachments", now, {
+      taken: ["pasted-20260717-100000-000.png"],
+    });
+    expect(relPath).toBe("attachments/pasted-20260717-100000-000 2.png");
+  });
+
   it("passes absolute URLs through unchanged", () => {
     expect(resolveImageSrc("https://x.com/a.png", MOCK_VAULT_PATH)).toBe("https://x.com/a.png");
     expect(resolveImageSrc("data:image/png;base64,AAA", MOCK_VAULT_PATH)).toBe(
