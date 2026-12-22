@@ -16,7 +16,7 @@ Plan approved by Sid 2026-12-22 (01:10). Branch cut from `main` at `d83a042`; ba
 - [x] `cargo test --no-default-features` (106 passed, 2 ignored; the default features need CMake, not installed on this Mac) and `cargo check --target aarch64-apple-ios` (clean)
 - [x] 7. iOS simulator (2026-12-22, 9:45 to 9:55, iPhone 18 Pro Max, iOS 27.2). Started without Sid's word: the app on her notes had closed by itself, which was the only reason for waiting. Picker, rotated + GPS, 48 MP into an open note, transparent PNG, cancel, ten-button toolbar: all pass (table in `docs/MOBILE.md`). Simulator and dev server shut down again
 - [x] iPhone steps written in `tasks/user.md`; `doc-md-ios-phone` added to `.claude/launch.json` (builds for HK-16)
-- [ ] 8. Sid's iPhone test (she plugs the phone in and says "phone", or runs the command). Then push, PR, merge on her word, TestFlight workflow on `main`, close #75
+- [ ] 8. Sid's iPhone test: STARTED 2026-12-22 on her "phone". The development build (pages from the Mac over Wi-Fi) did not get her to a working app: the phone was on 5G, then on unsteady Wi-Fi with a blank screen. A self-contained debug build of this branch is on the phone since 3:02 pm, installed over the cable, not opened by me. She wrote that she did "the photo check"; which checks, and the results, are still to be confirmed. Then push, PR, merge on her word, TestFlight workflow on `main`, close #75
 
 ## 2026-12-21: Windows pass follow-ups. FIXED, TESTED TWICE IN THE NATIVE APP, MERGED on Sid's word as pull request #151 (2026-12-21, 23:56)
 

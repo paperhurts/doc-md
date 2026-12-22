@@ -31,21 +31,24 @@ I started the simulator without your word. I had said I would wait for "simulato
 
 ## The iPhone test (about ten minutes, at the Mac)
 
-**What it does to the phone.** It installs a development build over the app that is there, on your real notes. That build opens only while three things hold: the Mac is on, the phone is on the same Wi-Fi, and the dev server on the Mac is running. After the merge, the TestFlight build takes its place and the phone is independent again.
+**What is on the phone now (2026-12-22, 3:02 pm).** A test build of this branch that carries its own files, installed over the cable in place of the app that was there, on your real notes. It needs no Wi-Fi, no Local Network permission and nothing running on the Mac. I installed it without opening it: tap the doc-md icon. After the merge, the TestFlight build takes its place.
 
 **The photos you take will sync to your notes repository** and stay in its history even if you delete the notes afterwards. Photograph something you do not mind keeping there (your desk).
 
 ### Start
-1. Plug the iPhone into the Mac and unlock it. Keep it unlocked until the app opens.
-2. Tell me **"phone"** and I start the build.
+Tap doc-md on the phone. Nothing else is needed.
 
-**Started on your "phone", 2026-12-22 at 2:39 pm.** The build took about three minutes; the app installed and opened on the phone, and the phone is connected to the dev server on the Mac. The dev server runs inside this Claude session: if the session or the Claude app closes, the phone app goes blank until the server is started again (below).
-
-To start it yourself in a terminal another time (this is what I ran; `--host` is the Mac's Wi-Fi address, and an earlier version of these steps left it out):
+**What happened before that, so you know what you saw.** On your "phone" at 2:39 pm I first put a development build on the phone, the kind that loads its pages from the Mac over Wi-Fi. It showed "Failed to request … did you grant local network permissions?" while the phone was on 5G, and a blank screen after the phone joined Wi-Fi. The phone did fetch the app's files from the Mac between 2:49 and 2:56 pm, no JavaScript error came back, and then every connection from the phone dropped. I could not prove the cause; it fits the phone falling off Wi-Fi and the build starting over each time. You wrote at 3:00 pm that you had done "the photo check"; which checks and with what result is still to be written here. I stopped the dev server and built the self-contained copy instead (two minutes):
 
 ```bash
-cd ~/dev/doc-md && npx tauri ios dev HK-16 --host "$(ipconfig getifaddr en0)" -c '{"build":{"beforeDevCommand":"npm run dev -- --host 0.0.0.0"}}'
+cd ~/dev/doc-md && npx tauri ios build --debug --export-method debugging --ci
 ```
+
+```bash
+cd ~/dev/doc-md && xcrun devicectl device install app --device <UDID> src-tauri/gen/apple/build/arm64/doc-md.ipa
+```
+
+I ran both from that folder, the second with the phone's identifier in place of `<UDID>` (`xcrun devicectl list devices` shows it). Not checked by me: that this build opens and shows your notes. I did not open it, because you were away from the phone test at that moment.
 
 ### Checks
 
@@ -68,11 +71,7 @@ For check 7: "doc-md (import test)", the copy of the app on your notes, is open 
 
 **If you want the location check done on your photos too:** say "check the photos". I would read only the structure of the photo files made during the test (the list of segments, which is where a location would sit), not look at the pictures and not read the notes.
 
-**If the phone app shows a blank screen or will not open:** the dev server on the Mac is not running. Start it (I ran this; it answered on the Mac's Wi-Fi address):
-
-```bash
-cd ~/dev/doc-md && TAURI_DEV_HOST=$(ipconfig getifaddr en0) npx vite
-```
+**If the phone app shows a blank screen or will not open:** tell me what you see. This build does not use the Mac, so the dev server is not the cause any more.
 
 ## After the test
 Tell me "passed", or what went wrong. Then:

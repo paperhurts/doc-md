@@ -149,6 +149,24 @@ template. Diff the result before committing. Each build also merges
    phone.
 7. Crash reports: `idevicecrashreport -k -f doc-md <dir>` (libimobiledevice,
    installed by `tauri ios init`) copies the `.ips` files off the phone.
+8. **When the phone's Wi-Fi is not steady, skip the dev loop** and put a
+   self-contained debug build on the phone over the cable (first done
+   2026-12-22, about two minutes with a warm Rust cache). It carries its own
+   frontend, so it needs no Wi-Fi, no Local Network permission and no dev
+   server; the price is no live reload.
+   ```bash
+   npx tauri ios build --debug --export-method debugging --ci
+   ```
+   ```bash
+   xcrun devicectl device install app --device <UDID> src-tauri/gen/apple/build/arm64/doc-md.ipa
+   ```
+   `xcrun devicectl list devices` gives the UDID. The install replaces the app
+   in place and keeps its notes. The dev loop failed that day in two ways
+   worth knowing: on cellular the app shows Tauri's "Failed to request
+   http://<Mac>:5420/ … did you grant local network permissions?" page, and
+   on unsteady Wi-Fi it stayed blank although the phone had fetched the files.
+   A VPN on the phone (an exit node without local network access) can keep it
+   from reaching the Mac as well.
 
 ### Mac toolchain notes (Xcode 27)
 - **Tauri ≥ 2.11 and the UIScene lifecycle are required.** iOS kills apps

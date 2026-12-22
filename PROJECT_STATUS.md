@@ -649,6 +649,8 @@ Branch `issue-75-photos`, cut from `main` at `d83a042`. Plan approved by Sid on 
 
 **Still to do:** Sid's iPhone (camera into a new and an existing note, a library photo, cancel, the ten-button toolbar by eye, sync to the desktop; steps in `tasks/user.md`), then push.
 
+**iPhone test, in progress (2026-12-22 afternoon).** The dev loop (pages from the Mac over Wi-Fi) failed on her phone that day: Tauri's "did you grant local network permissions?" page while the phone was on 5G, then a blank screen on unsteady Wi-Fi although the phone had fetched the files; the cause of the blank screen is not proven. A self-contained debug build of the branch went onto the phone over the cable instead (`RELEASING.md`, dev loop step 8). Sid reported having done "the photo check"; which of the seven checks passed is not yet recorded. Nothing is pushed.
+
 ## Open Issues
 - #125 — Keep import: carry over rich formatting (bold, italics, headings)
 - #128 — Keep import: warn when the chosen export folder is inside the open vault
