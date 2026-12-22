@@ -57,7 +57,7 @@ Sid's calls: desktop and phone both automatic; conflicts = notice + list in Sett
 - [x] The Mac account name taken out of the handoff's paths, in the files and in the then-unpushed commits (the repository is public)
 - [x] Pushed; PR #119 ("Closes #21", "Closes #115"); note on #79 (Android needs its own way to finish a sync after the app is hidden)
 - [x] After the merge, Sid: TestFlight build 0.3.0 (7) installed over the development build; put-away check passed on it (saved 20:11:00.9, in the repository 20:11:06)
-- [ ] Windows, on #88
+- [x] Windows, on #88: passed 2026-12-15
 
 ## 2026-12-09 → 12-11: M2 mobile shell (#73) + reopen open notes (#84). DONE, pushed as a PR
 
@@ -144,7 +144,7 @@ Plan: ~/.claude/plans/vast-yawning-clover.md (three phases, two PRs).
 - [x] Desktop regression on the Mac: Sid passed it (tray, watcher, stickies, settings, zoom)
 - [x] Pushed + PR #85 (Phase A and B together: one PR instead of two, since the device work landed on the same branch)
 - [x] CI green on #85; merged (b9854c8)
-- [ ] Windows desktop re-test after the Tauri upgrade → split out as #88 (Sid, next time on the PC)
+- [x] Windows desktop re-test after the Tauri upgrade → #88, passed 2026-12-15
 - [x] Phase C: Sid's Apple setup + 3 secrets; TestFlight 0.3.0.3 (Xcode 26.6, default icon), then **0.3.0.5** (Xcode 27.2, MD icon, no warnings). Notes survived the updates
 - [x] PR #87 merged (94b9293): preflight API check, xcode-27 image, real icon, Rust cache keyed on Xcode; #86 closed
 - [x] #72 closed; follow-ups #84, #88

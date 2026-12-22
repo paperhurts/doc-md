@@ -96,13 +96,33 @@ Imported notes are in `keep/` and their attachments in `attachments/keep/`, and 
 - **Not carried over:** colours, who a note was shared with, reminders, and bold / italics / headings inside a note (the text comes over plain; #125).
 - **Two things that look wrong in Split view and are not the import** (they are on `main`, with every note): the preview pane shows `[ ]` next to each checkbox (#126) and shows a note's frontmatter as a big heading (#127). Preview mode and the phone are fine. Also: the preview pane joins lines that have no blank line between them (#124), which line-by-line Keep notes show most.
 
+---
+
+# Windows pass (#88): done 2026-12-15, everything passed
+
+You ran sections B to E by hand on the Windows PC; I ran section A and checked the files, the repository and Credential Manager from the shell. Every box on #88 is ticked. The table is in `PROJECT_STATUS.md` → "Recent Work (2026-12-13 → 15, Windows pass #88)". One bug came out of it: **#129**, Esc in the command palette leaves the note without a cursor.
+
+## Left for you, none of it urgent
+- **Delete the test token** on github.com → Settings → Developer settings → Fine-grained tokens. It only reaches `paperhurts/dm-notes-wintest`, and the PC no longer stores it.
+- **The throwaway repository** `paperhurts/dm-notes-wintest` (private) and **the scratch vault** `.verify\win-pass-vault` are still there. Say the word and I delete them, or delete them yourself.
+- **Your real vault on Windows is not connected.** To connect it: open it in doc-md, Ctrl + `,` → Sync, repository `paperhurts/dm-notes`, a token for that repository, Connect. The app says what it will upload and download before it does anything.
+- **`cargo tauri` on this PC is 2.10.1**, older than the project's 2.13.0. Either run the app with `npx tauri dev`, or update once:
+
+```powershell
+cargo install tauri-cli --version 2.13.0 --locked
+```
+
+- **The installers** from this pass are in `src-tauri\target\release\bundle\` (`msi\doc-md_0.3.0_x64_en-US.msi`, `nsis\doc-md_0.3.0_x64-setup.exe`). They built; nobody installed them.
+
+---
+
 # M3 sync (#21): done, merged as PR #119; on your phone since 2026-12-12
 
 Your tests passed on the Mac and on the iPhone, and again on TestFlight build 0.3.0 (7). The steps you ran, and the results, are in this file's history at commit `41b3633`.
 
-- **The Mac test set-up is gone**, removed on your word (2026-12-12): the "doc-md (sync test)" app's settings, its keychain entry, its scratch vault and its worktree. Nothing on the Mac is connected to `paperhurts/dm-notes` at the moment; the phone is. The token you made for that test still exists on GitHub; revoke it there if the phone uses a different one.
+- **The Mac test set-up is gone**, removed on your word (2026-12-12): the "doc-md (sync test)" app's settings, its keychain entry, its scratch vault and its worktree. Since 2026-12-21 your notes folder on the Mac is connected to `paperhurts/dm-notes` (top of this file); the phone has been since 2026-12-12. The token you made for that test still exists on GitHub; revoke it there if the phone uses a different one.
 - **To connect a computer:** README → "Sync between devices". Connecting never deletes anything.
-- **Windows** is the one check left: #88.
+- **Windows** passed on 2026-12-15 with a scratch vault and a throwaway repository (#88, the section above). Your real vault there is still to connect.
 - The test left a few commits in `paperhurts/dm-notes`. It is private and the history does no harm.
 
 ---
@@ -128,7 +148,7 @@ After the PR merges: GitHub → Actions → **iOS (TestFlight)** → Run workflo
 
 ## Still open, when you have a moment
 - **Autocorrect in notes is on**, as you asked, since Return in checklists behaved on your phone. If it ever adds blank lines with an external keyboard, the switch is in ☰ → Settings (that case is #98).
-- **#88, Windows re-test** (about 10 minutes next time you're on the PC): `git pull`, `npm ci`, `cargo tauri dev`, then the #88 checklist. It now also covers this work's desktop changes: tabs reopening after a restart, "New note" never replacing an existing note, renames onto a taken name being refused.
+- **#88, Windows re-test:** done 2026-12-15, everything passed (the Windows pass section above).
 - **TestFlight builds expire after 90 days.** The current one, `0.3.0.7`, was uploaded on Dec 12, 2026, so it runs out around Mar 12, 2027 (TestFlight shows the exact date); a new build resets the clock.
 
 ## What's next (your pick)
