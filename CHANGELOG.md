@@ -26,6 +26,7 @@
 - **Settings and the graph take the keyboard while they are open** (#131). Opened with Ctrl+, from a note, Settings used to leave the cursor in the note behind it: typing changed that note, and Esc did not close Settings.
 - **Confirm and alert dialogs answer to Enter (OK) and Esc (Cancel)** (#131). The keys used to go to whatever was behind the dialog.
 - **A key pressed in a "name this note" dialog no longer also answers a dialog waiting behind it** (#132).
+- **The command palette, search and "name this note" take the keyboard the moment they appear** (#147). They used to take it 50 ms later, and a key that arrived in between was typed into the note behind them.
 - **Ctrl+D no longer selects the word under the cursor before opening the daily note** (#101). With the cursor in a word, the editor ran its own command for the key (select the next occurrence) as well as the app's. ⌘D on a Mac did the same.
 - **Split view: lines stay lines** (#124). The rendered pane used to join lines that had no blank line between them into one paragraph, so a note typed line by line read as one run-on sentence. Each line break now shows as typed. A change to know about: lines you wrapped by hand inside one paragraph also stay separate lines now.
 - **Split view: a checklist no longer shows `[ ]` next to each checkbox** (#126). The rendered pane drew the box and then the marker as text, "☐ [ ] Milk". The marker is gone; an empty task shows as a box as well.

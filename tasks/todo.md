@@ -1,18 +1,23 @@
 # Session scratchpad
 
-## 2026-12-21: Windows pass follow-ups. FIXED LOCALLY, waiting for Sid's test before pushing
+## 2026-12-21: Windows pass follow-ups. FIXED AND TESTED LOCALLY, waiting for Sid's word to push
 
 - [x] #129 palette gives focus back: failing test first, fix, 8 tests
 - [x] #131 search, Settings, graph, dialogs take focus and give it back (filed; found in the browser)
 - [x] #132 a prompt's key no longer answers the dialog behind it (filed; found by a test)
-- [x] #101 Ctrl+D / Ctrl+Shift+G no longer also run the editor's command
+- [x] #101 Ctrl+D no longer also runs the editor's command (the graph half was fixed on `main` with #137)
 - [x] #135 one-line `$$…$$` is a block (filed; found while checking KaTeX 0.19)
 - [x] #133 `npm audit` clean, KaTeX 0.19.1 (filed)
 - [x] #134 docs use `npx tauri`, `windows-schema.json` regenerated, the PC's global CLI updated to 2.13.0 (filed)
-- [x] All four branches together on `test-windows-followups`: 664 tests, build, browser check
-- [ ] Sid: hands-on test in the native app (`tasks/user.md`)
-- [ ] Push the four branches, one PR each; close #101, #129, #131–#135 with them
-- [ ] After the merges: delete `test-windows-followups` and the worktrees under `.claude/worktrees/` (on Sid's word)
+- [x] Hands-on test in the native Windows app, run with computer use on Sid's word: all nine steps passed
+- [x] #144 Windows tree paths (filed; found in step 7 of that test), fixed, checked in the native app
+- [x] #145 `CON.json` stops every checkout of `main` on Windows (filed; found when branching for #144), fixed
+- [x] `main` had moved: `issue-129-palette-focus` and `issue-135-single-line-block-math` merged with it (through the #145 branch)
+- [x] #147 the palette, search and a prompt take the keyboard at once (filed; found by a browser check without pauses)
+- [x] All six branches with `main` on `test-windows-followups-2`: 851 frontend tests, 107 Rust tests, build, browser check, native app starts
+- [ ] On Sid's word: push `issue-145-windows-reserved-fixture` first, then the other five, one PR each; they close #101, #129, #131–#135, #144, #145, #147
+- [ ] If Sid wants it: the nine keyboard steps once more in the native app on the combined build (needs her two approvals)
+- [ ] After the merges, on Sid's word: delete `test-windows-followups`, `test-windows-followups-2` and the worktrees under `.claude/worktrees/`
 
 ## 2026-12-12 → 2026-12-21: #126, #127 and #124, Split-view preview. DONE, Sid's look passed
 

@@ -115,3 +115,15 @@ After the Windows pass I reported three things as "seen but not filed" and asked
 
 ## 2026-12-13 — A wait that can only succeed is a hang
 I started the app in the background and waited for it with a loop that looked for one line in the log. The pattern never matched (a backtick in it), the fallback condition could not come true while the app was running, and I sat silent for two and a half hours with the window open on Sid's screen until Sid asked "you hung?". Rule: a wait loop gets a time limit and reports what it saw when the limit is hit; the thing it waits for is something already observed to appear (the process in the task list, the port listening), not a guess at a log line.
+
+## 2026-12-21 — Before I hand a hands-on test to someone, check whether I can be the hands
+I wrote nine steps for Sid to press through in the native Windows app and waited. Her answer: "can't you test on minerva?" I could: computer use works the real window with real keys. **Rule:** when a check needs a real app and real key presses, first see whether I can do it on that machine, and hand it over only for what I cannot do. Ask for every approval it needs at the start, while the person is still there (she was going to bed: one prompt for the app, one for the keyboard). Say what I will touch and wait until nobody else is using the machine. Afterwards say plainly which build was tested and which was not.
+
+## 2026-12-21 — A stand-in that never answers the way one platform does hides that platform's bugs
+#144: on Windows the backend lists every file as `\\?\C:\…`; the mock vault lists `C:\…`. 664 tests and every browser check were green while, in the real app, a deleted note came back on the next keystroke. **Rule:** where the real backend's answer differs by platform (paths above all), a test has to make the stand-in answer that way. And when a check of the native app is on the list, include the plain file operations (create, rename, delete, search), not only the feature that changed.
+
+## 2026-12-21 — A check that waits between keys cannot see a gap shorter than the wait
+My browser checks pressed a key, looked, pressed the next. They passed. Sent without pauses, the same keys went into the note behind the palette: it took the keyboard 50 ms after it appeared (#147). **Rule:** run a keyboard check twice, once step by step to see each state and once as fast as the tool sends, and when something takes focus, measure when.
+
+## 2026-12-21 — Fetch before starting and before saying "ready": `main` may have moved, and on Windows it may not check out
+I worked from the afternoon's `main` until 21:30 and only then saw 35 new commits from the Mac, one of which half-fixed an issue I had fixed too, and one of which added a file called `CON.json` that Git for Windows cannot write (#145). **Rule:** `git fetch` at the start of each piece of work and again before telling anyone a branch is ready to push; merge what moved before the hands-on test, not after it. A file name is part of what has to work on every platform: no Windows device names (`CON`, `NUL`, `AUX`, `COM1`…), with any extension.
