@@ -39,7 +39,8 @@ Decided in the plan: file time = Keep's edit time (sync carries it); untitled no
 - [x] 14. Merged 2026-12-21 as PR #142, on Sid's word (it landed with #143, which contained it); #74 closed
 - [ ] 15. The copies of her export, removed on her word
 - [x] 16. #145, found after the merge: the fixture `CON.json` stopped a checkout of `main` on Windows. Test first (`repoFileNames.test.ts`), fixture renamed to `Device name.json`, 790 tests, build
-- [ ] 17. #145: Sid's check on the Windows PC (`git pull` works again)
+- [x] 17. #145: pushed on Sid's word (2026-12-21), pull request "Closes #145", set to merge when CI passes
+- [ ] 18. #145: Sid's check on the Windows PC (`git pull` works again)
 
 ## 2026-12-21: #137 ⌘Shift+F / G / E on macOS, and Caps Lock. DONE, merged as pull request #141
 
