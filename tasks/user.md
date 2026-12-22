@@ -57,7 +57,7 @@ It takes a few minutes, up to ten if the Rust side has to be rebuilt. I ran this
 | 6 | Back on home | The cards of those notes show the photos |
 | 7 | Wait for the phone to sync, then open your notes on the Mac and let it sync | The notes are there and show their photos |
 
-For check 7: "doc-md (import test)", the copy of the app that was open on your notes, has closed. The Keep-import session reopens it when you tell it "open my notes"; answer its keychain prompt so it can sync.
+For check 7: "doc-md (import test)", the copy of the app on your notes, is open again (since 2:30 pm on 2026-12-22; I saw it running, I cannot see its window). Settings → Sync in that window says whether it is connected; if macOS asks about the keychain, answer it so the app can sync. If the window has closed, the Keep-import session reopens it when you tell it "open my notes". That copy is the app from before M5, which is enough here: the Mac already showed pictures before M5.
 
 **Tell me if any of these happen:**
 - The screen flashes blank after the camera and the note comes back without the photo. That is iOS running out of memory for the page: the one risk I know of.
