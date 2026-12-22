@@ -2,7 +2,7 @@
 
 ## 2026-12-22: M5, photos from the camera and photo library (#75). IN PROGRESS on `issue-75-photos`
 
-Plan approved by Sid 2026-12-22 (01:10). Branch cut from `main` at `d83a042`; baseline `npm test`: 850 tests in 59 files. Now: 921 in 62.
+Plan approved by Sid 2026-12-22 (01:10). Branch cut from `main` at `d83a042`; baseline `npm test`: 850 tests in 59 files. Now: 929 in 62.
 
 - [x] 1. Pure pieces with tests first: `src/lib/services/photos.ts` (`fitWithin`, `photoFileName`, `hasExif`, `preparePhoto`, `blockInsertion`)
 - [x] 2. Saving: file-name prefix and no-overwrite in `images.ts`; the attachment folder as the disk spells it
@@ -11,6 +11,7 @@ Plan approved by Sid 2026-12-22 (01:10). Branch cut from `main` at `d83a042`; ba
 - [x] 5. Photo into a new note: the home bar, `MobileApp.svelte`
 - [x] 6. Canvas code checked in a real browser with generated pictures (`scripts/make-test-photos.mjs`): all eight cases pass (table in `docs/MOBILE.md`)
 - [x] Found by the automated review of my commits: paste on the phone kept metadata; then it chose by claimed type and a drop-list. Fixed (bytes, keep-list, re-encode by default); lesson written
+- [x] `preparePhoto` cuts metadata out of the encoded JPEG and then checks it (it used to refuse; Apple's encoder may add EXIF of its own). Re-checked in the browser
 - [x] Filed #153–#157; docs: README, `docs/MOBILE.md`, `PLAN.md`, `PROJECT_STATUS.md`, `CHANGELOG.md`, `tasks/user.md`, `tasks/lessons.md`
 - [ ] 7. iOS simulator. WAITING on Sid: her notes app ("doc-md (import test)") is open; she says "simulator" when the Mac is free
 - [ ] 8. Docs, handoff in `tasks/user.md`, Sid's iPhone test, then push

@@ -5,7 +5,7 @@
 ### Features
 - **Photos on the phone** (#75) — a camera button on the toolbar above the keyboard puts a photo into the note you are in, and one on the home bar starts a new note from a photo. Take one, or choose from your library or Files.
   - Each picture is made smaller before it is saved (a JPEG of at most 2048 pixels on its longer side), so photos do not bloat your notes or slow sync down.
-  - Its location, time and camera details are removed. Your notes go to a GitHub repository; where a photo was taken does not. The saved file is checked for this, and a picture that still carried such data would be refused.
+  - Its location, time and camera details are removed. Your notes go to a GitHub repository; where a photo was taken does not. Anything of that kind is cut out of the file, and the file is checked once more before it is saved.
   - A picture you paste into a note on the phone gets the same treatment. A pasted PNG, such as a screenshot, keeps every pixel and loses only its extra data. Pasting on a computer is unchanged (#153).
   - The picture is saved before the note, so a note never points at a picture that is missing; cancelling the picker leaves nothing behind.
 - **Import from Google Keep** (#74) — bring your Keep notes in from a Google Takeout export. On a computer, run **Import from Google Keep…** from the command palette and choose the unzipped `Takeout/Keep` folder; with sync on, the notes reach the phone by themselves.

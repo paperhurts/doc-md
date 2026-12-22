@@ -290,23 +290,23 @@ describe("a photo into the open note", () => {
     expect(toolbarPhoto()!.disabled).toBe(false);
   });
 
-  it("a picture that would still carry its location is refused", async () => {
+  it("an encoder that writes EXIF of its own: it is cut out before the picture is saved", async () => {
     click(card("Groceries"));
     await settle();
-    const before = await mockBackend.readFile(GROCERIES);
-    const files = fileCount();
-    // An encoder that keeps EXIF: no browser does today, which is why it is checked
+    // What Apple's encoder may do; the block holds sizes, but nothing of the kind is kept
     encoded = EXIF_JPEG;
 
     click(toolbarPhoto());
     pick(noteInput());
     await settle();
 
-    expect(dialogStore.current?.title).toMatch(/location or camera details/i);
-    dialogStore.submit();
-    await settle();
-    expect(await mockBackend.readFile(GROCERIES)).toBe(before);
-    expect(fileCount()).toBe(files);
+    const after = await mockBackend.readFile(GROCERIES);
+    const name = LINK.exec(after)?.[1];
+    expect(name, after).toBeTruthy();
+    const saved = mockBackend.getBinaryFile(`${MOCK_VAULT_PATH}\\attachments\\${name}`)!;
+    // EXIF_JPEG without its EXIF segment
+    expect(saved).toEqual(new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0x00, 0x02, 0xff, 0xd9]));
+    expect(dialogStore.current).toBeNull();
   });
 
   it("the picture cannot be written: a message, and the note is unchanged", async () => {

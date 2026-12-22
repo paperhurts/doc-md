@@ -9,6 +9,7 @@ import {
   fitWithin,
   photoFileName,
   checkJpeg,
+  stripJpegMetadata,
   stripPngMetadata,
   sniffImage,
   preparePhoto,
@@ -31,6 +32,8 @@ const EXIF = segment(0xe1, [...ascii("Exif"), 0, 0, 0x4d, 0x4d, 0, 0x2a]);
 const XMP = segment(0xe1, ascii("http://ns.adobe.com/xap/1.0/\0<x:xmpmeta/>"));
 const IPTC = segment(0xed, ascii("Photoshop 3.0\0"));
 const ICC = segment(0xe2, ascii("ICC_PROFILE\0"));
+const ADOBE = segment(0xee, [...ascii("Adobe"), 0, 100, 0, 0, 0, 0, 1]);
+const COMMENT = segment(0xfe, ascii("taken on my phone"));
 const QUANT = segment(0xdb, [0, 1, 2, 3]);
 /** Start of scan: everything after it is picture data, not segments. */
 const SOS = segment(0xda, [1, 1, 0, 0, 63, 0]);
@@ -96,8 +99,8 @@ describe("checkJpeg", () => {
     expect(checkJpeg(CLEAN)).toBe("clean");
   });
 
-  it("passes a colour profile: it says nothing about the person", () => {
-    expect(checkJpeg(jpeg(JFIF, ICC, QUANT, SOS))).toBe("clean");
+  it("passes a colour profile and the colour-transform note: they say nothing about the person", () => {
+    expect(checkJpeg(jpeg(JFIF, ICC, ADOBE, QUANT, SOS))).toBe("clean");
   });
 
   it("finds EXIF (where the location is)", () => {
@@ -110,13 +113,32 @@ describe("checkJpeg", () => {
     expect(checkJpeg(jpeg(JFIF, IPTC, SOS))).toBe("metadata");
   });
 
+  it("finds a comment, and any application segment it has no reason to keep", () => {
+    expect(checkJpeg(jpeg(JFIF, COMMENT, SOS))).toBe("metadata");
+    // APP3 to APP12 and APP15: maker notes, depth maps, whatever a tool invents
+    for (const marker of [0xe3, 0xe4, 0xeb, 0xec, 0xef]) {
+      expect(checkJpeg(jpeg(JFIF, segment(marker, [1, 2, 3]), SOS)), marker.toString(16)).toBe("metadata");
+    }
+  });
+
   it("finds metadata after other segments", () => {
     expect(checkJpeg(jpeg(JFIF, ICC, QUANT, EXIF, SOS))).toBe("metadata");
   });
 
-  it("does not read picture data as segments", () => {
-    // The bytes of an EXIF segment after start-of-scan are pixels that happen to look like one
-    expect(checkJpeg(jpeg(JFIF, SOS, EXIF))).toBe("clean");
+  it("reads past the picture data: escaped bytes and restart marks are not segments", () => {
+    const data = [0x12, 0xff, 0x00, 0x34, 0xff, 0xd0, 0x56, 0xff, 0xd7, 0xff, 0x00];
+    expect(checkJpeg(jpeg(JFIF, SOS, data))).toBe("clean");
+    // A second scan, as a progressive JPEG has
+    expect(checkJpeg(jpeg(JFIF, SOS, data, QUANT, SOS, data))).toBe("clean");
+  });
+
+  it("finds metadata that comes after picture data", () => {
+    expect(checkJpeg(jpeg(JFIF, SOS, [1, 2], EXIF, SOS, [3]))).toBe("metadata");
+  });
+
+  it("finds anything tacked on after the end of the picture", () => {
+    // A phone's "live" photo keeps a video there
+    expect(checkJpeg(new Uint8Array([...CLEAN, 0x00, 0x00, 0x00, 0x18, ...ascii("ftypmp42")]))).toBe("metadata");
   });
 
   it("skips fill bytes before a marker", () => {
@@ -130,15 +152,46 @@ describe("checkJpeg", () => {
     expect(checkJpeg(new Uint8Array(SOI))).toBe("not-jpeg");
   });
 
-  it("does not vouch for a file it cannot walk to the picture data", () => {
+  it("does not vouch for a file it cannot walk from its start to its end", () => {
     // A segment that claims to be longer than the file
     expect(checkJpeg(new Uint8Array([...SOI, 0xff, 0xe0, 0x40, 0x00, 1, 2, 3]))).toBe("not-jpeg");
     // A length below two cannot be a length
-    expect(checkJpeg(new Uint8Array([...SOI, 0xff, 0xe0, 0x00, 0x01, ...SOS]))).toBe("not-jpeg");
-    // No start of scan at all
-    expect(checkJpeg(new Uint8Array([...SOI, ...JFIF, ...QUANT]))).toBe("not-jpeg");
+    expect(checkJpeg(new Uint8Array([...SOI, 0xff, 0xe0, 0x00, 0x01, ...SOS, ...EOI]))).toBe("not-jpeg");
+    // No picture data at all
+    expect(checkJpeg(new Uint8Array([...SOI, ...JFIF, ...QUANT, ...EOI]))).toBe("not-jpeg");
+    // Picture data that never ends
+    expect(checkJpeg(new Uint8Array([...SOI, ...JFIF, ...SOS, 1, 2, 3]))).toBe("not-jpeg");
     // Something that is not a marker where a marker must be
-    expect(checkJpeg(new Uint8Array([...SOI, 0x00, 0x11, ...SOS]))).toBe("not-jpeg");
+    expect(checkJpeg(new Uint8Array([...SOI, 0x00, 0x11, ...SOS, ...EOI]))).toBe("not-jpeg");
+  });
+});
+
+describe("stripJpegMetadata", () => {
+  it("cuts out EXIF, XMP, IPTC, comments and unknown application segments, and nothing else", () => {
+    const data = [0x12, 0xff, 0x00, 0x34];
+    const dirty = jpeg(JFIF, EXIF, XMP, ICC, IPTC, COMMENT, segment(0xeb, [7]), ADOBE, QUANT, SOS, data);
+    expect(stripJpegMetadata(dirty)).toEqual(jpeg(JFIF, ICC, ADOBE, QUANT, SOS, data));
+  });
+
+  it("leaves a clean JPEG byte for byte as it was", () => {
+    expect(stripJpegMetadata(CLEAN)).toEqual(CLEAN);
+  });
+
+  it("cuts what comes after picture data, and after the end of the picture", () => {
+    const dirty = new Uint8Array([...jpeg(JFIF, SOS, [1, 2], EXIF, SOS, [3]), 9, 9, 9]);
+    expect(stripJpegMetadata(dirty)).toEqual(jpeg(JFIF, SOS, [1, 2], SOS, [3]));
+  });
+
+  it("always hands back something checkJpeg calls clean", () => {
+    const dirty = jpeg(EXIF, JFIF, XMP, QUANT, COMMENT, SOS, [0xff, 0x00, 1], IPTC, SOS, [2]);
+    expect(checkJpeg(dirty)).toBe("metadata");
+    expect(checkJpeg(stripJpegMetadata(dirty))).toBe("clean");
+  });
+
+  it("refuses what it cannot walk from start to end", () => {
+    expect(() => stripJpegMetadata(new Uint8Array([]))).toThrow();
+    expect(() => stripJpegMetadata(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toThrow();
+    expect(() => stripJpegMetadata(new Uint8Array([...SOI, ...JFIF, ...SOS, 1, 2, 3]))).toThrow();
   });
 });
 
@@ -314,9 +367,12 @@ describe("preparePhoto", () => {
     expect(image.close).toHaveBeenCalledTimes(1);
   });
 
-  it("refuses a result that still carries metadata", async () => {
-    const d = deps(decoded(100, 100), jpeg(JFIF, EXIF, SOS));
-    await expect(preparePhoto(source, d)).rejects.toMatchObject({ reason: "metadata" });
+  it("cuts out metadata the encoder itself wrote, instead of refusing the picture", async () => {
+    // Apple's encoder may add a small EXIF block (the sizes) to what a canvas hands out
+    const d = deps(decoded(100, 100), jpeg(JFIF, EXIF, COMMENT, QUANT, SOS, [1, 2, 3]));
+    const result = await preparePhoto(source, d);
+    expect(new Uint8Array(await result.arrayBuffer())).toEqual(CLEAN);
+    expect(result.type).toBe("image/jpeg");
   });
 
   it("refuses a result that is not a JPEG", async () => {
@@ -326,7 +382,7 @@ describe("preparePhoto", () => {
   });
 
   it("has a message a person can read for every reason", () => {
-    for (const reason of ["unreadable", "encode", "metadata"] as const) {
+    for (const reason of ["unreadable", "encode"] as const) {
       const error = new PhotoError(reason);
       expect(error.message.length).toBeGreaterThan(20);
       expect(error.message).not.toMatch(/undefined|\[object/);

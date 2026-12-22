@@ -6,11 +6,11 @@ Branch `issue-75-photos` in your doc-md folder (the main checkout). Nothing is p
 - A **camera button on the toolbar above the keyboard**: a photo into the note you are in.
 - A **camera button on the home bar**, beside the checklist button: a new note from a photo. The picker opens first; if you cancel, no note is made.
 - iOS offers Take Photo, Photo Library and Choose File.
-- Every picture is saved as a JPEG of at most 2048 pixels on its longer side, **with its location, time and camera details removed**. The saved file is checked for that.
+- Every picture is saved as a JPEG of at most 2048 pixels on its longer side, **with its location, time and camera details removed**. Anything of that kind is cut out of the file, and the file is checked once more before it is saved.
 - **Pictures you paste on the phone get the same treatment.** That was not in the plan you approved: I had it down as a later issue, and the automated review of my commit pointed out that paste would then be a way around the rule. A pasted screenshot (PNG) keeps every pixel.
 
 ## What I checked
-- 921 automated tests pass (850 before), and the build.
+- 929 automated tests pass (850 before), and the build.
 - In a real browser at phone size, with pictures I generated (no real photo is used anywhere): a sideways photo with a GPS position comes out upright and without it; a 48-megapixel one comes out at 2048 × 1536; a see-through PNG gets a white background; a small picture is not enlarged; a text file named `.heic` gives a message and saves nothing. Screenshots: `.verify/m5-home-photo-cards.jpg`, `.verify/m5-note-photos-toolbar.jpg`.
 
 ## What I have not checked

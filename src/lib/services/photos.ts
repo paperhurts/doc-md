@@ -6,9 +6,11 @@
  * A phone photo is 12 to 48 megapixels and carries EXIF: the place, the
  * time, the device. The notes go to a GitHub repository, so before saving
  * every picture is drawn onto a canvas at no more than PHOTO_MAX_SIDE pixels
- * and re-encoded. Re-encoding writes no EXIF; `checkJpeg` then reads the
- * bytes that are about to be saved and `preparePhoto` refuses them if that
- * ever stops being true (a browser change, a different encoder).
+ * and re-encoded. Re-encoding drops what the camera wrote. An encoder may
+ * still add a block of its own (Apple's writes the sizes as EXIF), so
+ * `stripJpegMetadata` cuts every segment that is not needed to draw the
+ * picture out of the result, and `checkJpeg` reads the bytes that are about
+ * to be saved. Nothing is taken on trust.
  *
  * The sizing, the file name, the byte check and the order of the steps are
  * pure and unit-tested. The canvas (`browserPhotoDeps`) exists only in a
@@ -48,36 +50,105 @@ export function photoFileName(now: Date = new Date()): string {
 
 /**
  * What a look at a file's bytes says about it:
- * - "clean": a JPEG whose segments, up to the picture data, hold no metadata
- * - "metadata": a JPEG with EXIF or XMP (APP1) or IPTC (APP13)
- * - "not-jpeg": not a JPEG, or one that cannot be walked to its picture data,
- *   so nothing can be said about it
+ * - "clean": a JPEG, walked from its first byte to its last, that holds only
+ *   what is needed to draw it
+ * - "metadata": a JPEG that holds something else: EXIF or XMP (APP1), IPTC
+ *   (APP13), a comment, any other application segment, or bytes after the
+ *   end of the picture (where a phone keeps the video of a "live" photo)
+ * - "not-jpeg": not a JPEG, or one that cannot be walked to its end, so
+ *   nothing can be said about it
  *
- * A colour profile (APP2) is not metadata here: it describes colours, not a
- * person, and dropping it would change how the picture looks.
+ * Three application segments are part of drawing a picture and are kept:
+ * JFIF (APP0), a colour profile (APP2) and Adobe's colour-transform note
+ * (APP14). They describe colours, not a person. It is a list of what is
+ * kept: every other application segment counts as metadata, known or not.
  */
 export type JpegCheck = "clean" | "metadata" | "not-jpeg";
 
-const APP1 = 0xe1; // EXIF, XMP
-const APP13 = 0xed; // IPTC ("Photoshop 3.0")
+const SOI = 0xd8; // start of image
+const EOI = 0xd9; // end of image
 const SOS = 0xda; // start of scan: picture data follows
+const COM = 0xfe; // comment
+const JPEG_KEPT_APP = new Set([0xe0, 0xe2, 0xee]);
 
-export function checkJpeg(bytes: Uint8Array): JpegCheck {
-  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return "not-jpeg";
+function isJpegMetadata(marker: number): boolean {
+  return marker === COM || (marker >= 0xe0 && marker <= 0xef && !JPEG_KEPT_APP.has(marker));
+}
+
+interface JpegSegment {
+  marker: number;
+  /** Index of the segment's 0xFF. */
+  start: number;
+  /** One past its last byte; for a scan, one past its picture data. */
+  end: number;
+}
+
+/**
+ * The segments of a JPEG between its start and end markers, and where the
+ * end marker stops. Null when the bytes cannot be walked that far, or hold
+ * no picture data.
+ */
+function walkJpeg(bytes: Uint8Array): { segments: JpegSegment[]; end: number } | null {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== SOI) return null;
+  const segments: JpegSegment[] = [];
+  let scans = 0;
   let at = 2;
   while (at < bytes.length) {
-    if (bytes[at] !== 0xff) return "not-jpeg";
+    if (bytes[at] !== 0xff) return null;
+    const start = at;
     // Any number of 0xFF fill bytes may come before a marker
     while (at < bytes.length && bytes[at] === 0xff) at++;
-    if (at + 2 >= bytes.length) return "not-jpeg";
+    if (at >= bytes.length) return null;
     const marker = bytes[at];
+    if (marker === EOI) return scans > 0 ? { segments, end: at + 1 } : null;
+    if (at + 2 >= bytes.length) return null;
     const length = (bytes[at + 1] << 8) | bytes[at + 2];
-    if (length < 2 || at + 1 + length > bytes.length) return "not-jpeg";
-    if (marker === APP1 || marker === APP13) return "metadata";
-    if (marker === SOS) return "clean";
+    if (length < 2 || at + 1 + length > bytes.length) return null;
     at += 1 + length;
+    if (marker === SOS) {
+      scans++;
+      // Picture data runs to the next marker. In it a 0xFF is always followed
+      // by 0x00 (an escaped 0xFF) or a restart mark (0xD0 to 0xD7).
+      while (at < bytes.length) {
+        if (bytes[at] !== 0xff) at++;
+        else if (at + 1 < bytes.length && (bytes[at + 1] === 0x00 || (bytes[at + 1] & 0xf8) === 0xd0)) at += 2;
+        else break;
+      }
+    }
+    segments.push({ marker, start, end: at });
   }
-  return "not-jpeg";
+  return null;
+}
+
+export function checkJpeg(bytes: Uint8Array): JpegCheck {
+  const walked = walkJpeg(bytes);
+  if (!walked) return "not-jpeg";
+  const extra = walked.end < bytes.length || walked.segments.some((s) => isJpegMetadata(s.marker));
+  return extra ? "metadata" : "clean";
+}
+
+/**
+ * A JPEG with only what is needed to draw it: every metadata segment (see
+ * `checkJpeg`) and anything after the end of the picture is cut out, the
+ * rest is copied as it is. The picture itself is not decoded or re-encoded.
+ *
+ * Only for a picture that is already upright: cutting EXIF from a camera's
+ * own file would also cut the note that says which way up it goes. Throws
+ * when the bytes cannot be walked as a JPEG.
+ */
+export function stripJpegMetadata(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+  const walked = walkJpeg(bytes);
+  if (!walked) throw new Error("Not a JPEG that can be read to its end");
+  const kept = walked.segments.filter((s) => !isJpegMetadata(s.marker));
+  const out = new Uint8Array(4 + kept.reduce((total, s) => total + (s.end - s.start), 0));
+  out.set([0xff, SOI]);
+  let offset = 2;
+  for (const s of kept) {
+    out.set(bytes.subarray(s.start, s.end), offset);
+    offset += s.end - s.start;
+  }
+  out.set([0xff, EOI], offset);
+  return out;
 }
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -152,13 +223,11 @@ export function stripPngMetadata(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
 }
 
 /** Why a picture could not be prepared. `message` is written for the person. */
-export type PhotoFailure = "unreadable" | "encode" | "metadata";
+export type PhotoFailure = "unreadable" | "encode";
 
 const PHOTO_MESSAGES: Record<PhotoFailure, string> = {
   unreadable: "doc-md could not read that picture. Try another one, or take a new photo.",
   encode: "doc-md could not shrink that picture, so nothing was saved. Try again.",
-  metadata:
-    "The picture still carried its location or camera details after shrinking, so it was not saved.",
 };
 
 export class PhotoError extends Error {
@@ -223,10 +292,16 @@ export async function preparePhoto(file: Blob, deps: PhotoDeps = browserPhotoDep
     image.close();
   }
 
-  const check = checkJpeg(new Uint8Array(await encoded.arrayBuffer()));
-  if (check === "not-jpeg") throw new PhotoError("encode");
-  if (check === "metadata") throw new PhotoError("metadata");
-  return encoded;
+  // The encoder's own additions go; then the bytes that will be saved are
+  // read once more, so that what this function hands back is known, not hoped
+  let clean: Uint8Array<ArrayBuffer>;
+  try {
+    clean = stripJpegMetadata(new Uint8Array(await encoded.arrayBuffer()));
+  } catch (cause) {
+    throw new PhotoError("encode", { cause });
+  }
+  if (checkJpeg(clean) !== "clean") throw new PhotoError("encode");
+  return new Blob([clean], { type: "image/jpeg" });
 }
 
 // ---------------------------------------------------------------- the browser
