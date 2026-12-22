@@ -1,6 +1,24 @@
+# #145: `main` could not be checked out on Windows. Fixed; one command on the PC shows it
+
+**What was wrong.** The Google Keep import (#142) added invented test notes. One of them tests a note titled `CON`, and its file was named `CON.json`. Windows keeps `CON` for a device, with any extension, so on the PC `git pull`, `git checkout main` and every new branch stopped with `error: invalid path '…/Keep/CON.json'`. The Mac and CI (Linux) accept the name, so nothing here noticed. It was found on the Windows PC an hour after the merge.
+
+**What changed.** The file is now `Device name.json`; the title `CON` is still inside it, so the import is tested as before. A new test (`src/lib/services/repoFileNames.test.ts`) fails when any file in the project has a name Windows cannot hold. I wrote it first and it failed on `CON.json`. All 790 tests and the build pass. Nothing in the app changed.
+
+**What I could not check:** the checkout on Windows itself. This session is on the Mac.
+
+**Your check, on the Windows PC, in your doc-md folder** (after the pull request is merged):
+
+```powershell
+git pull
+```
+
+**Expected:** it finishes and lists the changed files, with no "invalid path". If your folder was left half-way by the failed pull, `git status` says so; tell me what it prints before doing anything else.
+
+---
+
 # M4, import from Google Keep (#74): DONE. Your test passed on 2026-12-21; your Keep notes are in doc-md and on your phone
 
-Branch `issue-74-keep-import`, pushed after your "test passed"; its pull request closes #74 and is merged when you say so. **The commands in this file start from your doc-md folder** (the main checkout). The steps below are kept for the record.
+Merged on 2026-12-21 as pull request #142, on your word (it landed with #143, which contained it); #74 is closed. **The commands in this file start from your doc-md folder** (the main checkout). The steps below are kept for the record.
 
 **From now on:** your notes are in the notes folder you chose on 2026-12-21, which syncs with `paperhurts/dm-notes`. The test app that you used is a separate copy of doc-md with its own settings. In your normal doc-md, open that folder (Switch, in the sidebar). The connection is kept in the Mac's keychain per notes folder, so it should be found; macOS may ask once whether doc-md may use it. If Settings → Sync says it is not connected, connect again with the same repository and a token: connecting never deletes or overwrites.
 
@@ -98,7 +116,7 @@ Imported notes are in `keep/` and their attachments in `attachments/keep/`, and 
 
 # Split view: `[ ]` beside checkboxes, frontmatter as a heading, lines run together (#126, #127, #124): DONE, you looked at it on your own notes on 2026-12-21
 
-You asked for the bugs found on the way to be fixed while Takeout prepares the export. Branch `issue-126-preview-fixes`, stacked on the import branch in the same worktree. Pushed after your "test passed"; its pull request closes #126, #127 and #124 and is merged after the import's, when you say so.
+You asked for the bugs found on the way to be fixed while Takeout prepares the export. Branch `issue-126-preview-fixes`, stacked on the import branch in the same worktree. Merged on 2026-12-21 as pull request #143, on your word; #126, #127 and #124 are closed.
 
 **What was wrong** (on `main`, with every note, only in the right-hand pane of Split view): a task line showed as "☐ [ ] Milk", and a note with frontmatter (pinned, labelled or imported) opened with a rule and a line like "pinned: true tags: [shopping]" in heading size.
 
@@ -122,9 +140,9 @@ cd .claude/worktrees/exciting-rosalind-015603 && npx vite --port 5426 --strictPo
 
 ---
 
-# #137: ⌘Shift+F / ⌘Shift+G / ⌘Shift+E on the Mac: DONE, your check passed 2026-12-21; pull request #141 merges by itself
+# #137: ⌘Shift+F / ⌘Shift+G / ⌘Shift+E on the Mac: DONE, your check passed 2026-12-21; merged as pull request #141
 
-You ran the check below in the "doc-md (shortcut test)" window on 2026-12-21 and said "137 passed". The branch is pushed as pull request #141 ("Closes #137"). **Nothing is left for you:** auto-merge is on for #141 (switched on from the import session, on what you said there), so it merges once its checks pass. The test window is closed. The steps are kept below for the record.
+You ran the check below in the "doc-md (shortcut test)" window on 2026-12-21 and said "137 passed". It was merged that evening as pull request #141, and #137 is closed. **Nothing is left for you.** The test window is closed. The steps are kept below for the record.
 
 Branch `issue-137-mac-cmd-shift-shortcuts`, in the worktree `.claude/worktrees/epic-newton-7f5050`.
 
