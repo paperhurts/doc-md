@@ -74,7 +74,7 @@ User action → Svelte component → VaultStore → Tauri IPC (file I/O only) �
 - **frontmatter.ts** — strict, lossless frontmatter split; set/remove keys; `pinned` / `archived` / `tags`
 - **noteCards.ts** — plain-text card previews for the phone's home grid, masonry column split
 - **noteNames.ts** — title → legal file name, timestamp names for untitled notes, collision-free names
-- **paths.ts**, **vaultTree.ts** — path helpers that keep the vault's separator; walks over the file tree
+- **paths.ts**, **vaultTree.ts** — path helpers that keep the vault's separator; walks over the file tree. **One spelling per path (#144):** on Windows the backend lists a vault as `\\?\C:\…` (it canonicalizes the root), while open notes, saves and watcher events say `C:\…`. `listFiles` in `tauri.ts` takes the prefix off (`plainPaths`) where the tree comes in, so everything after it can compare paths with `===`. A new backend command that hands paths to the page needs the same. The mock vault adds no prefix by itself; `src/lib/stores/vault.windows-paths.test.ts` makes it answer the way Windows does.
 - **session.ts** — open notes remembered in localStorage (vault-relative), restored at start-up
 - **syncBackend.ts**, **mockSync.ts** — the sync commands of the Rust backend, and the same surface in memory (a fake GitHub seeded as "the Mac") for the browser and for tests
 - **screenshot.ts** — Screenshot capture wrappers, save + routing (insert at cursor vs daily note)
