@@ -94,6 +94,21 @@ async function press(key: string, mods: Mods): Promise<KeyboardEvent> {
   return event;
 }
 
+/**
+ * A key typed with the cursor in the note: CodeMirror sees it first, then it
+ * bubbles to `window`. CodeMirror reads Shift+letter combinations through the
+ * legacy keyCode, so the event carries one, as a real one does.
+ */
+async function pressInNote(key: string, mods: Mods): Promise<KeyboardEvent> {
+  const content = target.querySelector(".cm-content");
+  if (!content) throw new Error("no editor on screen");
+  const keyCode = key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0;
+  const event = new KeyboardEvent("keydown", { key, keyCode, bubbles: true, cancelable: true, ...mods });
+  content.dispatchEvent(event);
+  await settle();
+  return event;
+}
+
 const CTRL = { ctrlKey: true };
 const CMD = { metaKey: true };
 const CTRL_SHIFT = { ctrlKey: true, shiftKey: true };
@@ -104,6 +119,8 @@ const searchOpen = () => target.querySelector('input[placeholder="Search notes..
 const paletteOpen = () => target.querySelector('input[placeholder="Type a command..."]') !== null;
 const graphOpen = () => [...target.querySelectorAll("span")].some((s) => s.textContent?.trim() === "Graph View");
 const viewMode = () => settingsStore.settings.viewMode;
+/** The editor's own find bar (CodeMirror's search panel). */
+const findBarOpen = () => target.querySelector(".cm-search") !== null;
 const dailyNoteOpen = () => /\\daily\\\d{4}-\d{2}-\d{2}\.md$/.test(vaultStore.activeFilePath ?? "");
 
 describe("test harness", () => {
@@ -241,5 +258,30 @@ describe("no shortcut answers to a combination that is not its own", () => {
     expect(paletteOpen()).toBe(false);
     expect(viewMode()).toBe("source");
     expect(dailyNoteOpen()).toBe(false);
+  });
+});
+
+describe("pressed with the cursor in the note (#101)", () => {
+  // The editor runs its own binding for a key before `window` sees it.
+  // Ctrl+Shift+G (⌘Shift+G on a Mac) is CodeMirror's "find previous", which
+  // opens the find bar when nothing has been searched for yet: it opened
+  // behind the graph, took the keyboard focus and showed through at the bottom.
+  it("Ctrl+Shift+G opens the graph and not the editor's find bar", async () => {
+    const event = await pressInNote("G", CTRL_SHIFT);
+    expect(graphOpen()).toBe(true);
+    expect(findBarOpen()).toBe(false);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("Ctrl+F still opens the editor's find bar, and not Search", async () => {
+    await pressInNote("f", CTRL);
+    expect(findBarOpen()).toBe(true);
+    expect(searchOpen()).toBe(false);
+  });
+
+  it("Ctrl+G (find next) still opens the editor's find bar, and not the graph", async () => {
+    await pressInNote("g", CTRL);
+    expect(findBarOpen()).toBe(true);
+    expect(graphOpen()).toBe(false);
   });
 });

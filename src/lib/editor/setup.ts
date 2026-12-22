@@ -20,27 +20,33 @@ import { wikilinkAutocomplete } from "./autocomplete";
 import { createSelectionPlugin, createFormattingKeymap, type SelectionInfo } from "./toolbar";
 
 /**
- * Keeps the app's own shortcuts from editing the note on macOS (#97).
+ * Keys the editor leaves to the app (#97, #101).
  *
  * The app's shortcuts are `window` keydown listeners that accept Ctrl or Cmd
  * (`handleKeydown` in App.svelte, `handleWindowKeydown` in EditorPane.svelte).
- * On a Mac, CodeMirror's `defaultKeymap` also binds the Emacs-style Ctrl keys
- * every Mac text field has, and the editor sees the key before `window` does.
- * So Ctrl+D deleted the next character and THEN opened the daily note, and
- * auto-save wrote the note with the character missing.
+ * The editor sees a key before `window` does and runs its own binding for it
+ * first, so without this list one key press does two things:
+ *
+ * - On a Mac, CodeMirror's `defaultKeymap` binds the Emacs-style Ctrl keys
+ *   every Mac text field has. Ctrl+D deleted the next character and THEN
+ *   opened the daily note, and auto-save wrote the note with the character
+ *   missing. Those entries are `mac:` only, so they exist only where
+ *   CodeMirror's Mac bindings do; Windows and Linux are untouched.
+ * - On every platform, CodeMirror binds some keys with `Mod` (Ctrl, or Cmd on
+ *   a Mac). Mod+Shift+G is its "find previous", which opened the find bar
+ *   behind the graph view.
  *
  * Each binding here claims one of those keys and does nothing. Returning true
  * stops CodeMirror's own binding and prevents the browser's default; it does
- * not stop the event, so the window listener still runs the shortcut. `mac:`
- * makes a binding exist only where CodeMirror's Mac bindings do; Windows and
- * Linux are untouched.
+ * not stop the event, so the window listener still runs the shortcut.
  *
- * Must come before `defaultKeymap`. When a window shortcut is added that takes
- * Ctrl, check it against `emacsStyleKeymap` in @codemirror/commands (Shift
- * variants included) and add it here if it is listed there.
+ * Must come before `defaultKeymap` and `searchKeymap`. When a window shortcut
+ * is added, check it against `emacsStyleKeymap` in @codemirror/commands (Shift
+ * variants included) and against the `Mod` bindings of the keymaps below, and
+ * add it here if the editor's own binding would get in its way.
  */
 const claimForApp = () => true;
-export const macAppShortcutGuard: readonly KeyBinding[] = [
+export const appShortcutGuard: readonly KeyBinding[] = [
   // Daily note. CodeMirror: delete the next character.
   { mac: "Ctrl-d", run: claimForApp },
   // Command palette. CodeMirror: delete to the end of the line.
@@ -49,6 +55,9 @@ export const macAppShortcutGuard: readonly KeyBinding[] = [
   { mac: "Shift-Ctrl-f", run: claimForApp },
   // Cycle view mode. CodeMirror: select to the end of the line.
   { mac: "Shift-Ctrl-e", run: claimForApp },
+  // Graph view, on every platform. CodeMirror: "find previous", which opens
+  // the find bar when nothing has been searched for yet.
+  { key: "Shift-Mod-g", run: claimForApp },
 ];
 
 export function createEditorExtensions(
@@ -73,7 +82,7 @@ export function createEditorExtensions(
     wikilinkPlugin,
     wikilinkAutocomplete,
     keymap.of([
-      ...macAppShortcutGuard,
+      ...appShortcutGuard,
       ...defaultKeymap,
       ...historyKeymap,
       ...closeBracketsKeymap,

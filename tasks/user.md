@@ -1,6 +1,8 @@
 # #137: ⌘Shift+F / ⌘Shift+G / ⌘Shift+E on the Mac: fixed on a branch, your check is the last step
 
-Branch `issue-137-mac-cmd-shift-shortcuts` (not pushed), in the worktree `.claude/worktrees/epic-newton-7f5050`. **The command below starts from your doc-md folder** (the main checkout). I ran it exactly as written on 2026-12-21: the window came up 50 seconds later, and I closed it again.
+Branch `issue-137-mac-cmd-shift-shortcuts` (not pushed), in the worktree `.claude/worktrees/epic-newton-7f5050`.
+
+**The start command was wrong the first time, and is fixed.** It began with `cd .claude/worktrees/…`, which only works from the main doc-md folder. The terminal next to the conversation starts inside the worktree, so for you it stopped at `cd: no such file or directory` and started nothing. The command below works from either place: it only changes folder when it is not already on this branch. I ran it from the worktree's terminal on 2026-12-21, which is where you ran it.
 
 **What was wrong.** With ⌘ held, a Mac reports the letter in lower case even while Shift is down: ⌘Shift+F arrives as "f", Ctrl+Shift+F as "F". The app accepted only "F". So Search, the graph and the view-mode switch answered to Ctrl and not to ⌘, although Settings lists them with ⌘. Caps Lock broke the letter shortcuts the same way. I confirmed the cause from WebKit's source and from this Mac's keyboard layout, and the new tests press each key the way a Mac sends it. What none of my tools can do is press real keys in the Mac app. That is this check.
 
@@ -9,7 +11,7 @@ Branch `issue-137-mac-cmd-shift-shortcuts` (not pushed), in the worktree `.claud
 A separate copy of the app, titled **"doc-md (shortcut test)"**, with its own scratch vault of two notes. Your own doc-md, your vault and the other test window (the one on port 5427) are not touched. It needs port 5428.
 
 ```bash
-cd .claude/worktrees/epic-newton-7f5050 && npx tauri dev --config '{"identifier":"com.docmd.app.keystest","build":{"devUrl":"http://localhost:5428","beforeDevCommand":"npx vite --port 5428 --strictPort"},"app":{"windows":[{"title":"doc-md (shortcut test)","width":1200,"height":800,"resizable":true,"fullscreen":false,"disableInputAccessoryView":true}]}}' -- --no-default-features
+[ "$(git branch --show-current 2>/dev/null)" = issue-137-mac-cmd-shift-shortcuts ] || cd .claude/worktrees/epic-newton-7f5050 && npx tauri dev --config '{"identifier":"com.docmd.app.keystest","build":{"devUrl":"http://localhost:5428","beforeDevCommand":"npx vite --port 5428 --strictPort"},"app":{"windows":[{"title":"doc-md (shortcut test)","width":1200,"height":800,"resizable":true,"fullscreen":false,"disableInputAccessoryView":true}]}}' -- --no-default-features
 ```
 
 Or say "start the shortcut test app" to the session that built this, and it starts it for you.
@@ -20,10 +22,10 @@ You should see two notes in the sidebar: "Second note" and "Shortcut test". I co
 
 1. Click "Shortcut test" in the sidebar, then click into the note's text.
 2. **⌘Shift+F**: the "Search notes..." box opens. Esc closes it.
-3. **⌘Shift+G**: the graph opens (two dots and a line). Esc closes it.
-   - You will also see a small find bar at the bottom of the graph. That is the editor's own "find previous" on the same key: issue #101, already filed, not part of this fix. Esc closes both.
+3. **⌘Shift+G**: the graph opens (two dots and a line), and nothing else. Esc closes it and the cursor is back in the note.
+   - Before the second commit on this branch, the editor's own find bar opened as well and showed at the bottom of the graph (the second case of #101). You said to fix it here; it should not appear. ⌘F still opens that find bar, as it should.
 4. **⌘Shift+E**: the highlighted button at the top right of the note moves on: Split → Preview → MD → Split.
-5. The same three with **Ctrl**: Ctrl+Shift+F, Ctrl+Shift+G, Ctrl+Shift+E. They worked before and still should.
+5. The same three with **Ctrl**: Ctrl+Shift+F, Ctrl+Shift+G, Ctrl+Shift+E. They worked before and still should (the graph again without a find bar).
 6. **Caps Lock on**: Ctrl+K and ⌘K open the command palette (Esc closes it); ⌘Shift+F and Ctrl+Shift+F open Search. Caps Lock off again.
 7. Optional: **⌘Shift+D** no longer opens the daily note (⌘D still does). ⌘Shift+K and ⌘Shift+S used to open the palette and save as a side effect of the same quirk; they no longer do either.
 
