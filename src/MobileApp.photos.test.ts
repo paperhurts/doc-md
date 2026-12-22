@@ -588,6 +588,12 @@ describe("a photo into a new note, from the home bar", () => {
     expect(drawnAt).toEqual([[2048, 1536]]);
     expect(fileCount()).toBe(files + 2);
     expect(q(".m-note")).not.toBeNull();
+
+    // Back on the grid, a note that is only a picture is not called empty
+    click(q('button[aria-label="Back to notes"]'));
+    await settle();
+    expect(card("Photo")).not.toBeNull();
+    expect(card("Empty note")).toBeNull();
   });
 
   it("says it is working until the note opens", async () => {
