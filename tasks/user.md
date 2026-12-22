@@ -1,4 +1,4 @@
-# M4, import from Google Keep (#74): built; your test is the last step
+# M4, import from Google Keep (#74): your export imports cleanly; the phone is the last step
 
 Branch `issue-74-keep-import`, in the worktree `.claude/worktrees/exciting-rosalind-015603`. Nothing is pushed. Your normal doc-md, your vault and your phone are untouched. **The commands in this file start from your doc-md folder** (the main checkout); I ran each of them with the full path to that folder in front.
 
@@ -43,7 +43,9 @@ cd .claude/worktrees/exciting-rosalind-015603 && printf %s "$PWD/src/lib/service
 8. Run the import once more (steps 3 to 6). **Expected:** Notes imported **0**, Already in the vault **27**, Pictures 0.
 9. **Tell me "sample done"** (and anything that looked off). I then check from here that the files carry Keep's dates and that every note matches the export.
 
-## Part 2: your export in the real app, into a scratch vault (about 5 minutes)
+## Part 2: your export in the real app, into a scratch vault. PASSED 2026-12-21
+
+**Passed.** You ran the import in the test app through the real folder dialog. The preview and the report said what the rehearsal had said. What the app wrote is identical to the rehearsal, file by file, with Keep's date on every note; the check script found every note; a second run imported nothing and found every note already there; ticking a checklist and your spot-checks against Keep held. The steps are kept below for the record.
 
 Nothing reaches your real vault or your phone in this part. The scratch vault is `~/keep-takeout/scratch-vault`, beside the export and outside this repository.
 
@@ -59,13 +61,15 @@ Nothing reaches your real vault or your phone in this part. The scratch vault is
 
 ## Part 3: for real, and onto the phone
 
-**This part puts the imported notes on GitHub, in your private notes repository `paperhurts/dm-notes`.** That is how they reach the phone; I checked on 2026-12-13 that the repository is private. Parts 1 and 2 stay on the Mac. If some notes should not be there, say so before this part.
+**This part puts the imported notes on GitHub, in your private notes repository `paperhurts/dm-notes`.** That is how they reach the phone; I checked on 2026-12-13 that the repository is private. Sync stores every note there as plain text, so the order below leaves a moment, before sync is connected, to take out anything that should not be there.
 
-1. **Decide where your notes live on the Mac.** Nothing on the Mac is connected to `paperhurts/dm-notes` right now (the sync test's set-up was removed), so the import needs a vault that is. Tell me the folder you want (a new, empty one is fine, for example a `notes` folder in Documents). I then give you the one command that starts this branch's app on it. In the app you connect it once: Settings → Sync, `paperhurts/dm-notes`, a token (README → "Sync between devices"; a new fine-grained token takes a minute). An empty folder simply receives your phone's notes. I cannot rehearse this step for you: it needs your token, which I must never see.
-2. Run the import there, same steps. The report should match Part 2's.
-3. Leave the app open and let it sync. The notes go up in one sync; pictures go up one by one, and GitHub allows about 500 uploads an hour, so a large photo collection takes a while (sync carries on by itself; the survey tells us the number beforehand).
-4. **On the phone**, after its next sync: the Keep notes are in the grid, newest edit first, mixed in by date with your other notes; pinned ones under Pinned; archived ones under ☰ → Archive; labels as chips. Open an old note: the line at the bottom reads "Edited" with its Keep date, not today's. Tick a checklist item.
-5. **Tell me "test passed"** (or what was off). Only then do I push the branch and open the pull request.
+1. **Your notes folder.** A new, empty folder on the Mac that no other service syncs (not inside iCloud Drive's Desktop or Documents, OneDrive or Dropbox: a vault there is uploaded to that service too, and two sync systems on one folder can make duplicate notes; #138). Tell me the folder and I start this branch's app on it. Sync is not connected at this point.
+2. **Run the import there**, same steps as Part 2. The report should match Part 2's.
+3. **Take out what should not be on GitHub**: edit or delete those notes now. A note you edit gets today's date and moves to the top of the phone's grid. From here on, do not run the import again in this folder: a note you edited or deleted would come back from the export as a second copy.
+4. **Connect sync:** Settings → Sync, `paperhurts/dm-notes`, a token (README → "Sync between devices"; a new fine-grained token takes a minute). Before anything moves, the preview says how many files go up and how many come down; your phone's notes come down. I cannot rehearse this step for you: it needs your token, which I must never see.
+5. Leave the app open and let it sync. The notes go up in one sync; pictures go up one by one.
+6. **On the phone**, after its next sync: the Keep notes are in the grid, newest edit first, mixed in by date with your other notes; pinned ones under Pinned; archived ones under ☰ → Archive; labels as chips. Open an old note: the line at the bottom reads "Edited" with its Keep date, not today's. Tick a checklist item.
+7. **Tell me "test passed"** (or what was off). Only then do I push the branch and open the pull request.
 
 ## When it is all done: the copies of your export
 
