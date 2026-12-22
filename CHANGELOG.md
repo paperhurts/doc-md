@@ -25,6 +25,7 @@
 - **Command palette: the list scrolls with the arrow keys** (#106). The highlight used to walk off the bottom of the list, out of sight. The highlighted row now stays in view, and typing a filter or leaving a sub-list takes the list back to the top.
 - **"New note" with a name that is already taken no longer replaces the existing note.** The new note gets a number ("Ideas 2").
 - **Renaming a note onto another note's name is refused** instead of replacing that note.
+- **Windows: deleting or renaming an open note from the file tree now closes or renames its tab** (#144). The tab used to stay as it was, and the next key typed in it wrote the deleted note back, or made a second copy under the old name. The same cause listed an edited note twice in search and kept the file tree from marking the open note.
 - **Closing a tab right after typing no longer drops the last edit.** Edits still waiting on the auto-save delay are written when the tab closes, and before a rename.
 - Renaming in the file tree keeps the vault's own path separator.
 
