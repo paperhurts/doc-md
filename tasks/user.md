@@ -1,6 +1,8 @@
-# M4, import from Google Keep (#74): your export imports cleanly; the phone is the last step
+# M4, import from Google Keep (#74): DONE. Your test passed on 2026-12-21; your Keep notes are in doc-md and on your phone
 
-Branch `issue-74-keep-import`, in the worktree `.claude/worktrees/exciting-rosalind-015603`. Nothing is pushed. Your normal doc-md, your vault and your phone are untouched. **The commands in this file start from your doc-md folder** (the main checkout); I ran each of them with the full path to that folder in front.
+Branch `issue-74-keep-import`, pushed after your "test passed"; its pull request closes #74 and is merged when you say so. **The commands in this file start from your doc-md folder** (the main checkout). The steps below are kept for the record.
+
+**From now on:** your notes are in the notes folder you chose on 2026-12-21, which syncs with `paperhurts/dm-notes`. The test app that you used is a separate copy of doc-md with its own settings. In your normal doc-md, open that folder (Switch, in the sidebar). The connection is kept in the Mac's keychain per notes folder, so it should be found; macOS may ask once whether doc-md may use it. If Settings → Sync says it is not connected, connect again with the same repository and a token: connecting never deletes or overwrites.
 
 **What it is:** a command on the computer, **Import from Google Keep…** (command palette, Ctrl/⌘ + K). You choose the unzipped `Takeout/Keep` folder, it shows what it found, and after **Import** it writes one note per Keep note into `keep/`, pictures into `attachments/keep/`, and gives a report. Each note keeps the date it was last edited in Keep, so the phone's grid shows them in the order you know. It never replaces a file, and running it twice imports nothing twice.
 
@@ -59,7 +61,9 @@ Nothing reaches your real vault or your phone in this part. The scratch vault is
 6. Open one of your checklists, switch to **Preview** (top right of the editor) and tick a box: it stays ticked, and the note's file says `[x]`.
 7. **Spot-check ten notes of your choice** against Keep: a long one, a checklist, one with labels, one with a picture, a pinned one, an archived one, an untitled one, one with an odd title, your oldest and your newest.
 
-## Part 3: for real, and onto the phone
+## Part 3: for real, and onto the phone. PASSED 2026-12-21
+
+**Passed.** The import into your notes folder was identical to the rehearsal. You took out what you did not want on GitHub, then connected sync yourself. The first sync carried the notes and pictures up in one commit, with Keep's date on every note; a change made on another device reached the Mac two minutes later; your phone's notes came down. On the phone the notes, their dates, pins, archive and labels were as expected, and you said "test passed".
 
 **This part puts the imported notes on GitHub, in your private notes repository `paperhurts/dm-notes`.** That is how they reach the phone; I checked on 2026-12-13 that the repository is private. Sync stores every note there as plain text, so the order below leaves a moment, before sync is connected, to take out anything that should not be there.
 
@@ -73,10 +77,12 @@ Nothing reaches your real vault or your phone in this part. The scratch vault is
 
 ## When it is all done: the copies of your export
 
-Each of these holds your Keep notes. I delete none of them without your word; when the import is on your phone, tell me which should go.
+Each of these holds your Keep notes, including the ones you took out before syncing. I delete none of them without your word; tell me which should go.
 
 - The `.zip` you downloaded on the Mac (Downloads) and the one in `sidignore/` in the main checkout (git ignores that folder on this Mac through a local rule).
-- `~/keep-takeout/`: the unzipped export (`export`), the rehearsal (`dry-run-vault`) and the scratch vault (`scratch-vault`).
+- `~/keep-takeout/`: the unzipped export (`export`), the two rehearsals (`dry-run-vault`, `dry-run-vault-2`), the scratch vault (`scratch-vault`) and the lists of notes to review.
+- The Mac's Trash, if you put pictures there during the clean-up.
+- Google Keep itself, once you trust what is in doc-md.
 - The copy on your Windows PC.
 
 ## To undo an import

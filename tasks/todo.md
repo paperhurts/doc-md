@@ -1,6 +1,6 @@
 # Session scratchpad
 
-## 2026-12-12: M4, Google Keep import from Takeout (#74). BUILT, waiting for Sid's test
+## 2026-12-12 → 2026-12-21: M4, Google Keep import from Takeout (#74). DONE, Sid's test passed
 
 Plan (approved by Sid 2026-12-12): `~/.claude/plans/tranquil-puzzling-frost-of-6c5363ca-f5f0-4cea-a33f-dc53830f6f83.md`.
 Branch `issue-74-keep-import` in the worktree `.claude/worktrees/exciting-rosalind-015603`. Not pushed.
@@ -19,8 +19,9 @@ Decided in the plan: file time = Keep's edit time (sync carries it); untitled no
 - [x] 9. Docs: README, MOBILE, TECHNICAL_CONTEXT, CHANGELOG, PLAN, PROJECT_STATUS, `tasks/user.md`
 - [x] 10. Sid, Part 1 (the invented export in the test app): skipped, by agreement; Part 2 goes through the same folder dialog and file code with the real export
 - [x] 11. Sid's export (2026-12-13 and 2026-12-21): survey (no unknown field, so no sample notes were read), rehearsal, empty notes skipped by her decision, import in the desktop test app into a scratch vault, identical to the rehearsal, verify, second run, her spot-checks. PASSED
-- [ ] 12. Sid's export into the vault that syncs; the phone shows the notes in Keep's order
-- [ ] 13. On "test passed": push, PR "Closes #74", bind it, merge when Sid asks
+- [x] 12. Sid's export into the vault that syncs; the phone shows the notes in Keep's order (2026-12-21: imported before sync was connected, cleaned up by her, then synced; "test passed")
+- [x] 13. On "test passed": `main` merged in, every check rerun, pushed, PR "Closes #74"
+- [ ] 14. Merge when Sid asks; then the copies of her export are removed on her word
 
 ## 2026-12-12: outside PR #109 for #100 (Ctrl/Cmd+I italic). DONE, merged as PR #109
 
