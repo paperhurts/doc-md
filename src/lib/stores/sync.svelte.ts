@@ -365,8 +365,7 @@ class SyncStore {
       // "Still waiting", while the read's own answer arrived meanwhile
       // (`hearStatus`): the two travel separately, and that one is newer.
       // Only for the same vault: another one may have been opened since.
-      const late = this.heard;
-      this.heard = null;
+      const late = this.takeHeard();
       this.adopt(status.keychain === "waiting" && late?.vaultId === status.vaultId ? late : status);
     } catch (e) {
       // "Could not ask" is not "not connected": the Connect form must not
@@ -381,6 +380,13 @@ class SyncStore {
     } finally {
       this.asking = false;
     }
+  }
+
+  /** The late answer that came in during the question that has just returned, if any. */
+  private takeHeard(): SyncStatusInfo | null {
+    const heard = this.heard;
+    this.heard = null;
+    return heard;
   }
 
   private adopt(status: SyncStatusInfo) {
