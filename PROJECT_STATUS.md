@@ -1,9 +1,10 @@
 # Project Status
 
-**Last updated**: 2026-12-21 (M4, the Google Keep import, is DONE: Sid's test passed, her Keep notes are in doc-md and on her phone; the branch is pushed and its pull request closes #74)
+**Last updated**: 2026-12-21 (M4, the Google Keep import, is DONE: Sid's test passed, her Keep notes are in doc-md and on her phone; the branch is pushed and its pull request closes #74. Also 2026-12-21: #137, ⌘Shift+F / G / E doing nothing on macOS, is fixed; Sid's check in the Mac app passed; pull request #141 closes it)
 **Release**: v0.3.0 **PUBLISHED** 2026-08-12 (7 artifacts, all platforms, unsigned — #43 on hold). Took 3 tag attempts; release CI hardened: ubuntu-24.04 runner (libspa needs newer pipewire than 22.04; Linux artifacts need glibc ≥ 2.39), macOS 10.15 deployment target (whisper std::filesystem), Apple signing env gated on non-empty credentials (empty GitHub secret = empty env var = tauri-cli tries to sign). Windows attempt-1 failure was only a transient WiX download.
 
 ## Current State
+- **#137 (2026-12-21): ⌘Shift+F, ⌘Shift+G and ⌘Shift+E did nothing on a Mac. Fixed on `issue-137-mac-cmd-shift-shortcuts`; Sid's check with real keys in the Mac app passed the same evening; pull request #141 ("Closes #137") has auto-merge on and merges once its checks pass.** The branch also fixes the second case of #101 (the find bar behind the graph). See "Recent Work (2026-12-21, #137)".
 - **Windows pass (#88, 2026-12-13 → 15): DONE, everything passed.** `main` at `61a35f4` on Windows 11: tests and builds, the Tauri 2.13 list, the M2 desktop changes, the editor keys and sync's Windows-only parts. Found on the way: #129 (Esc in the command palette does not give focus back to the editor). See "Recent Work (2026-12-13 → 15, Windows pass)".
 - **Ports (#80, 2026-09-27):** HMR websocket moved off Tauri's default 1421 to **5422**; `vite preview` pinned to **4420** (strictPort). With dev on 5420, doc-md stays in its 5420 block of the machine port registry (`%APPDATA%\server-start\config.toml`).
 
@@ -547,6 +548,21 @@ First run of anything after v0.3.0 on Windows. `main` at `61a35f4`, Windows 11, 
 
 **Left on the PC and on GitHub:** the scratch vault `.verify/win-pass-vault` (git-ignored), the repository `paperhurts/dm-notes-wintest`, and Sid's fine-grained token for it (no longer stored on the PC).
 
+## Recent Work (2026-12-21, #137 ⌘Shift shortcuts on macOS)
+On branch `issue-137-mac-cmd-shift-shortcuts` (worktree `.claude/worktrees/epic-newton-7f5050`). **Sid ran the check in the Mac app on 2026-12-21 and it passed ("137 passed"). Pushed as pull request #141. Auto-merge was switched on for it from the import session the same evening, on what Sid said there, so it merges by itself once the branch is up to date with `main` and CI passes.**
+
+- **Bug:** on macOS ⌘Shift+F (search), ⌘Shift+G (graph) and ⌘Shift+E (view mode) did nothing. Only the Ctrl versions worked, although Settings and the README list them with ⌘. Found by Sid on 2026-12-21.
+- **Cause, confirmed from the engine's source and the keyboard layout before the fix, and by Sid's check in the app after it:** WebKit takes `KeyboardEvent.key` from `NSEvent.characters`, and from `charactersIgnoringModifiers` only when Control is down (`keyForKeyEvent` in WebKit's `PlatformEventFactoryMac.mm`). Asked directly with `UCKeyTranslate`, this Mac's US layout gives "f" for ⌘Shift+F and "F" for Shift+F. So ⌘Shift+F arrives as `key: "f"` and Ctrl+Shift+F as `"F"`, and the handlers compared with `"F"` exactly. CodeMirror's key library (`w3c-keyname`) carries a workaround for the same thing.
+- **Fix:** `isShortcut(e, letter, { shift })` in `src/lib/services/shortcuts.ts`: Ctrl or ⌘, the letter without regard to case, Shift read from `shiftKey` and matching exactly. All six letter comparisons in the app's handlers use it (`App.svelte`: F, G, K, D; `EditorPane.svelte`: E; `Editor.svelte`: S). Ctrl+`,` and the zoom keys compare symbols and are unchanged.
+- **Also fixed by it:** the same shortcuts with Caps Lock on, where the letter arrives in the other case (the last point of #102; the rest of #102 is open). This part rests on how browsers report keys and on the tests; Sid's check covers it on the Mac, nobody has tried it on Windows.
+- **One behaviour removed, macOS only:** ⌘Shift+K, ⌘Shift+D and ⌘Shift+S used to open the palette, open the daily note and save as well (the same quirk the other way round, on top of the editor's "delete line" and strikethrough). They no longer do: ⌘ behaves as Ctrl always did.
+- **Second commit, on Sid's word (2026-12-21): the second case of #101.** With the cursor in a note, Ctrl+Shift+G / ⌘Shift+G also ran CodeMirror's "find previous", which opened the find bar behind the graph; with #137 fixed that became visible on a Mac too. One entry, `Shift-Mod-g`, in the list of keys the editor leaves to the app (`appShortcutGuard` in `src/lib/editor/setup.ts`, renamed from `macAppShortcutGuard` because it is no longer Mac-only). Tests first (2 failed: the Mac harness and the whole app); ⌘F and ⌘G still open the find bar. #101's first case (Ctrl/Cmd+D selects the next occurrence before the daily note opens) is untouched, so #101 stays open.
+- **Tests:** 651 vitest in 47 files after both commits (35 new). After the first commit: 646 (30 new). `src/App.shortcuts.test.ts` mounts the desktop `App` in mock mode, a first, and presses each key the way the named platform sends it: 9 of its 15 tests failed before the fix, as did 2 of the 3 new ones in `Editor.svelte.test.ts`. `shortcuts.test.ts` (10) is the rule as a table. `Editor.mac-keys.test.ts` (+2) shows ⌘Shift+F and ⌘Shift+E leave the note alone. `npm run build` clean. `tsc` reports the same two errors as before the change: #104, and `.at()` in `CommandPalette.keys.test.ts`.
+- **Checked in the browser pane (mock mode, this worktree's Vite on 5428):** ⌘Shift+F / G / E, the Ctrl versions, Ctrl+K arriving as "K", ⌘F and ⌘Shift+D not answering; no console errors. The pane's key tool sends `key: "f"` for `cmd+shift+f`, which is what a Mac sends. The "browser-pane gotcha" under #97 above was this bug seen from the other side, and no longer applies: either case works now.
+- **Seen on the way:** with the cursor in a note, ⌘Shift+G opened the graph *and* the editor's find bar after the first commit (#101's second case; fixed by the second commit, above). Filed #139: the letter shortcuts probably do not fire on non-Latin keyboard layouts.
+- **Test window for the check:** the command is in `tasks/user.md` (own identifier `com.docmd.app.keystest`, port 5428, scratch vault `.verify/shortcut-test-vault`). **The first handoff command failed for Sid:** it began with `cd .claude/worktrees/…`, and the terminal beside the conversation starts inside the worktree. It now changes folder only when it is not already on the branch, and was run from the worktree's terminal. First run on 2026-12-21: 50 seconds to the window, at 2 compile jobs, because this worktree's `src-tauri/target/debug` was first seeded with a copy-on-write copy of the main checkout's (`cp -Rcp`: 4 seconds, no disk used until files change). The crates added or updated since that cache was built still compiled; the build ended up taking about 2.5 GB. I could not look at the window, so whether it opens on the scratch vault by itself is unconfirmed; the handoff says what to do if not. **Removed again on Sid's word after the check passed (2026-12-21):** the scratch vault, the test app's settings folder in Application Support, the worktree's `src-tauri/target` and its `.claude/launch.json`.
+- **`main` merged into the branch (2026-12-21, after PRs #142 Keep import and #143 Split-view fixes landed):** conflicts in four docs files only (`PROJECT_STATUS.md`, `tasks/lessons.md`, `tasks/todo.md`, `tasks/user.md`), resolved by keeping both sides' text. `src/App.svelte` merged by itself and has both the `isShortcut` calls and the `<KeepImportDialog />` mount. The only key handling `main` brought is an Escape handler, so nothing else needed `isShortcut`. On the merged tree: 787 vitest in 53 files, build clean.
+
 ## Open Issues
 - #124 — Desktop preview joins single line breaks into one paragraph (turned on at Sid's word, on `issue-126-preview-fixes`; closes with its PR)
 - #125 — Keep import: carry over rich formatting (bold, italics, headings)
@@ -554,8 +570,9 @@ First run of anything after v0.3.0 on Windows. `main` at `61a35f4`, Windows 11, 
 - #127 — Split preview renders a note's frontmatter as a large heading (fixed on `issue-126-preview-fixes`; closes with its PR)
 - #128 — Keep import: warn when the chosen export folder is inside the open vault
 - #136 — Secret notes: keep marked notes out of GitHub sync, and back them up to a server you run (idea, to brainstorm)
-- #137 — macOS: Cmd+Shift+F does not open Search (Ctrl+Shift+F does); Cmd+Shift+G and Cmd+Shift+E probably fail the same way
+- #137 — macOS: ⌘Shift+F / G / E do nothing. Fixed on `issue-137-mac-cmd-shift-shortcuts`; Sid's check passed 2026-12-21; closes with pull request #141
 - #138 — A vault inside iCloud Drive, OneDrive or Dropbox: say what that means, and warn before connecting sync
+- #139 — App shortcuts probably do not fire on non-Latin keyboard layouts (from reading; not tested)
 - #140 — Deleting a note leaves the pictures it embeds behind in the attachment folder
 - #74 — M4: Import Google Keep notes from Takeout. Done 2026-12-21 (Sid's test passed); closes when the pull request from `issue-74-keep-import` is merged
 - #111 — Sync: a note renamed on one device and edited on the other ends up as two notes
@@ -577,7 +594,7 @@ First run of anything after v0.3.0 on Windows. `main` at `61a35f4`, Windows 11, 
 - #58 — Make per-sticky themes restart-proof
 - #129 — Closing the command palette with Esc does not return focus to the editor (found in the Windows pass)
 - #71 — Epic: Mobile app (iOS first) to replace Google Keep. Sub-issues: #72 M1 foundation (done 2026-12-10), #73 M2 shell (done 2026-12-11), #21 M3 sync (done 2026-12-12), #74 M4 Keep import (done 2026-12-21), #75 M5 photos, #76 M6 share extension, #77 widget, #78 reminders, #79 Android
-- #101 — App shortcuts also run CodeMirror's own binding for the same key (Ctrl/Cmd+D, Ctrl/Cmd+Shift+G)
-- #102 — Shortcut hints: ⌘ on macOS everywhere, and two hints that are wrong
+- #101 — App shortcuts also run CodeMirror's own binding for the same key (Ctrl/Cmd+D, Ctrl/Cmd+Shift+G). The Ctrl/Cmd+Shift+G case is fixed on `issue-137-mac-cmd-shift-shortcuts`; Ctrl/Cmd+D is open
+- #102 — Shortcut hints: ⌘ on macOS everywhere, and two hints that are wrong (its Caps Lock point is fixed on `issue-137-mac-cmd-shift-shortcuts`)
 - #103 — Zoom badge flashes "100%" on any settings change
 - #104 — Search ignores its result limit (and the one `tsc` error)

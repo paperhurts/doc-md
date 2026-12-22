@@ -15,6 +15,7 @@
   import { popOutSticky } from "../services/stickyWindows";
   import { isTauri } from "../services/env";
   import { isMobile } from "../services/platform";
+  import { isShortcut } from "../services/shortcuts";
   import { editorBridge } from "../stores/editorBridge.svelte";
 
   const file = $derived(vaultStore.activeFile);
@@ -86,7 +87,7 @@
 
   function handleWindowKeydown(e: KeyboardEvent) {
     // Ctrl+Shift+E (plain Ctrl+E is taken by the inline-code formatting shortcut)
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === "E") {
+    if (isShortcut(e, "e", { shift: true })) {
       e.preventDefault();
       cycleMode();
     }

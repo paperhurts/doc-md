@@ -38,6 +38,27 @@ Decided in the plan: file time = Keep's edit time (sync carries it); untitled no
 - [x] 13. On "test passed": `main` merged in, every check rerun, pushed, PR "Closes #74"
 - [ ] 14. Merge when Sid asks; then the copies of her export are removed on her word
 
+## 2026-12-21: #137 ⌘Shift+F / G / E on macOS, and Caps Lock. DONE, pull request #141 (auto-merge on)
+
+Plan approved by Sid 2026-12-21 (`~/.claude/plans/greedy-crunching-peacock-of-457b1b9e-d707-4af9-998c-b0706f5740d4.md`).
+Branch `issue-137-mac-cmd-shift-shortcuts` in the worktree `.claude/worktrees/epic-newton-7f5050`.
+
+- [x] Cause confirmed: WebKit's `keyForKeyEvent` (key from `characters`, from `charactersIgnoringModifiers` only under Control) + this Mac's layout asked with `UCKeyTranslate` (⌘Shift+F → "f"). Six letter comparisons in all: `App.svelte` F, G, K, D; `EditorPane.svelte` E; `Editor.svelte` S
+- [x] Tests first: `src/App.shortcuts.test.ts` (whole desktop app in mock mode; 9 of 15 failed), `Editor.svelte.test.ts` (+3; 2 failed), `Editor.mac-keys.test.ts` (+2 guards), `shortcuts.test.ts` (10)
+- [x] Fix: `isShortcut()` in `src/lib/services/shortcuts.ts`, used at all six places
+- [x] `npm test`: 646 in 47 files (616 in 45 before). `npm run build` clean. `tsc`: the same two errors as before
+- [x] Browser pane, mock mode, this worktree's Vite on 5428: ⌘Shift+F / G / E, the Ctrl versions, Ctrl+K as "K", ⌘F and ⌘Shift+D not answering; no console errors
+- [x] Docs: README (Caps Lock line), CHANGELOG, TECHNICAL_CONTEXT, PROJECT_STATUS, lessons, `tasks/user.md`
+- [x] Issues: notes on #137, #102 (Caps Lock point covered), #101 (⌘Shift+G now reaches the graph on a Mac, so the find bar shows there too), #104 (a second `tsc` error); filed #139 (non-Latin layouts)
+- [x] Test window: scratch vault, own identifier, port 5428; the handoff command run once (50 s to the window), then closed
+- [x] Sid tried the start command: it failed at `cd` (her terminal was already in the worktree). Command fixed to work from the worktree and from the main checkout; run from the worktree's terminal
+- [x] Sid (2026-12-21): "yes add one entry". #101's second case: tests first (2 failed), `Shift-Mod-g` added to `appShortcutGuard`; 651 vitest, build clean; browser pane: ⌘Shift+G and Ctrl+Shift+G open the graph alone, ⌘F and ⌘G still open the find bar
+- [x] Sid: the check in `tasks/user.md`, in the test window started from the worktree's terminal: "137 passed" (2026-12-21)
+- [x] Pushed; pull request #141 ("Closes #137"; #101 stays open for its Ctrl/Cmd+D case). Test window closed
+- [x] Leftovers of the check deleted on Sid's word: scratch vault, the test app's settings folder, the worktree's Rust build, the preview setting
+- [x] `main` (PRs #142 and #143) merged into the branch: four docs conflicts, both sides kept; 787 vitest in 53 files, build clean
+- [x] Merging: auto-merge is on for #141 (switched on from the import session on Sid's word), so nothing is left to do by hand
+
 ## 2026-12-12: outside PR #109 for #100 (Ctrl/Cmd+I italic). DONE, merged as PR #109
 
 - [x] Reviewed the diff (2 files, no workflow, dependency or config changes; two commits, one file each)

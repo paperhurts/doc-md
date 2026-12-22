@@ -20,6 +20,7 @@
   import { initStickies } from "./lib/services/stickyWindows";
   import { initScreenshots } from "./lib/services/screenshot";
   import { applyUiZoom, clampZoom, zoomKeyAction, ZOOM_STEP } from "./lib/services/zoom";
+  import { isShortcut } from "./lib/services/shortcuts";
 
   let searchOpen = $state(false);
   let graphOpen = $state(false);
@@ -77,19 +78,21 @@
       else if (zoomAction === "out") zoomBy(-ZOOM_STEP);
       else settingsStore.update({ uiZoom: 1 });
     }
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === "F") {
+    // Letter shortcuts go through isShortcut: `e.key` is not reliably "F" for
+    // Shift+F (macOS under ⌘, Caps Lock), so never compare it to a letter here.
+    if (isShortcut(e, "f", { shift: true })) {
       e.preventDefault();
       searchOpen = !searchOpen;
     }
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === "G") {
+    if (isShortcut(e, "g", { shift: true })) {
       e.preventDefault();
       graphOpen = !graphOpen;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key === "k") {
+    if (isShortcut(e, "k")) {
       e.preventDefault();
       paletteOpen = !paletteOpen;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key === "d") {
+    if (isShortcut(e, "d")) {
       e.preventDefault();
       vaultStore.openDailyNote();
     }
