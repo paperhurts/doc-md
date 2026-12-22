@@ -1,0 +1,25 @@
+{
+  "color": "DEFAULT",
+  "isTrashed": false,
+  "isPinned": false,
+  "isArchived": false,
+  "textContent": "Lighthouse at dusk",
+  "textContentHtml": "<p dir=\"ltr\" style=\"line-height:1.38;margin-top:0.0pt;margin-bottom:0.0pt;\"><span style=\"font-size:7.2pt;font-family:'Google Sans';color:#000000;background-color:transparent;font-weight:400;font-style:normal;font-variant:normal;text-decoration:none;vertical-align:baseline;white-space:pre;white-space:pre-wrap;\">Lighthouse at dusk</span></p>",
+  "title": "Trip photo",
+  "userEditedTimestampUsec": 1692471900000000,
+  "createdTimestampUsec": 1692471720000000,
+  "attachments": [
+    {
+      "filePath": "1890a1b2c3d.aa11bb22cc33.jpg",
+      "mimetype": "image/jpeg"
+    },
+    {
+      "filePath": "1890a1b2c3e.dd44ee55ff66.png",
+      "mimetype": "image/png"
+    },
+    {
+      "filePath": "1890a1b2c3f.0a1b2c3d4e5f.3gp",
+      "mimetype": "audio/3gpp"
+    }
+  ]
+}

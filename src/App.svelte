@@ -9,6 +9,7 @@
   import CommandPalette from "./lib/components/CommandPalette.svelte";
   import SettingsPanel from "./lib/components/SettingsPanel.svelte";
   import DialogHost from "./lib/components/DialogHost.svelte";
+  import KeepImportDialog from "./lib/components/KeepImportDialog.svelte";
   import ZoomIndicator from "./lib/components/ZoomIndicator.svelte";
   import SyncNotice from "./lib/components/SyncNotice.svelte";
   import { vaultStore } from "./lib/stores/vault.svelte";
@@ -166,6 +167,7 @@
 <SearchModal open={searchOpen} onclose={() => (searchOpen = false)} />
 <CommandPalette open={paletteOpen} onclose={() => (paletteOpen = false)} onsearch={() => { paletteOpen = false; searchOpen = true; }} ongraph={() => { paletteOpen = false; graphOpen = true; }} onsettings={() => { paletteOpen = false; settingsOpen = true; }} />
 <SettingsPanel open={settingsOpen} onclose={() => (settingsOpen = false)} />
+<KeepImportDialog />
 <DialogHost />
 <ZoomIndicator />
 

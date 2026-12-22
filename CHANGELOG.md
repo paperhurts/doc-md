@@ -3,6 +3,13 @@
 ## Unreleased
 
 ### Features
+- **Import from Google Keep** (#74) — bring your Keep notes in from a Google Takeout export. On a computer, run **Import from Google Keep…** from the command palette and choose the unzipped `Takeout/Keep` folder; with sync on, the notes reach the phone by themselves.
+  - Checklists become checkboxes, labels become tags, pinned and archived notes stay pinned and archived, pictures are copied to `attachments/keep/` and shown in the note, voice recordings are linked, and link previews become a Links list. Notes in Keep's trash are skipped.
+  - Each note keeps the date it was last edited in Keep, so the newest-first grid on the phone is in the order you know.
+  - The app shows what it found before writing anything, and reports afterwards: imported, pictures, skipped, and any file it could not import, by name.
+  - Nothing in the vault is replaced (a taken name gets a number), and running the import again does not import anything twice.
+  - Notes with nothing in them (no title, no text, nothing attached) are skipped and counted, so they do not arrive as blank cards.
+  - Not carried over: note colours, who a note was shared with, reminders, and bold / italics / headings inside a note (#125). Steps: README → "Import from Google Keep".
 - **Sync between devices** (#21) — connect a vault to a private GitHub repository that you own (Settings → Sync) and it stays in step on every device: when the app starts, about 20 seconds after you stop editing, whenever the phone app is opened or put away, and on a computer on window focus and about every 5 minutes, also while its window is hidden. "Sync now" does it at once.
   - Connecting shows what it will do first (files to upload, to download, in both) and never deletes or overwrites: a note that exists on both sides with different text is kept twice.
   - Two devices editing different lines of a note are merged, including ticks on neighbouring checklist items. Editing the same line keeps both versions: the other device's is saved beside the note as `Name (conflict from <device> <date> <time>).md`, with a notice and a list in Settings → Sync. An edit always beats a delete.
@@ -15,6 +22,10 @@
 - **Open notes come back after a restart** (#84) — the desktop app reopens the tabs you had open, with the same one active; the phone reopens the note you were in when iOS reloads the app.
 
 ### Fixes
+- **Split view: lines stay lines** (#124). The rendered pane used to join lines that had no blank line between them into one paragraph, so a note typed line by line read as one run-on sentence. Each line break now shows as typed. A change to know about: lines you wrapped by hand inside one paragraph also stay separate lines now.
+- **Split view: a checklist no longer shows `[ ]` next to each checkbox** (#126). The rendered pane drew the box and then the marker as text, "☐ [ ] Milk". The marker is gone; an empty task shows as a box as well.
+- **Split view: frontmatter is no longer shown as a big heading** (#127). A note with `pinned`, `tags` or other frontmatter (every pinned, labelled or imported note) opened in Split with a rule and a line like "pinned: true tags: [shopping]" in heading size. The rendered pane now leaves the block out; the source pane and Preview mode show it as before.
+- **A note title that Windows reserves with an extension is now made safe** (found while building #74). `aux.notes`, `con.2024` and the like name a device on Windows whatever follows the dot, so a note with such a title could not be created or synced there. The file is now named `aux_.notes`; `CON` alone was already handled.
 - **Ctrl+I (Cmd+I on a Mac) now italicises the selected text** (#100). The key used to grow the selection to the whole line and leave the text unchanged. Pressing it again removes the `_…_` markers. Contributed by paarthjawalkar (PR #109).
 - **Undo right after switching tabs no longer replaces the note with the previous tab's text** (#91). Before, pressing Ctrl+Z in a tab you had just switched to brought back the other tab's text, and auto-save wrote it over the note. Each open note now has its own editor, so Undo only undoes edits made in the note you are looking at. A tab's undo history starts fresh each time you switch to it.
 - **Undo no longer reverts changes that came from outside the editor** (#91): another program changing the open file, or transcript lines being added. Undoing one of those used to save the older text over the file. Your own edits from before such a change can still be undone.

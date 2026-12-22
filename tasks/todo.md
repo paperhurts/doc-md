@@ -1,5 +1,43 @@
 # Session scratchpad
 
+## 2026-12-12 → 2026-12-21: #126, #127 and #124, Split-view preview. DONE, Sid's look passed
+
+Branch `issue-126-preview-fixes`, stacked on `issue-74-keep-import`, same worktree. Pushed 2026-12-21, after the import branch.
+
+- [x] Failing tests first (`src/lib/editor/markdown.test.ts`, 16 tests, 10 failing on the old code)
+- [x] #126: the task marker is cut from the tokens, not from the source text while rendering
+- [x] #127: `renderMarkdown` leaves the frontmatter block out (`splitFrontmatter`)
+- [x] #124, on Sid's yes (22:24): `breaks: true`, six tests first (four failing)
+- [x] `npm test` (743), `npm run build`, browser mock mode (Groceries, Welcome and the two-line note in Split)
+- [x] Docs: README, CHANGELOG, PLAN, PROJECT_STATUS, `tasks/user.md`
+- [x] Sid's look: 2026-12-21, on her own imported notes in the desktop test app (Part 2 of the import test)
+- [x] The unused checkout `.claude/worktrees/issue-126-split-preview` and its empty branch: removed on Sid's yes
+- [x] On her "test passed": `main` and the import branch merged in, pushed, PR "Closes #126, closes #127, closes #124"
+- [ ] Merge after the import's pull request, when Sid asks
+
+## 2026-12-12 → 2026-12-21: M4, Google Keep import from Takeout (#74). DONE, Sid's test passed
+
+Plan (approved by Sid 2026-12-12): `~/.claude/plans/tranquil-puzzling-frost-of-6c5363ca-f5f0-4cea-a33f-dc53830f6f83.md`.
+Branch `issue-74-keep-import` in the worktree `.claude/worktrees/exciting-rosalind-015603`. Not pushed.
+
+Decided in the plan: file time = Keep's edit time (sync carries it); untitled notes named `YYYY-MM-DD HHmm` from the created time; a second run skips what is already there; a preview before anything is written; the folder dialog is opened by Rust; the exact title kept in frontmatter when the file name had to differ; text carried over as typed.
+
+- [x] 0. Plan approved; branch; follow-ups filed (#124 preview line breaks, #125 rich formatting)
+- [x] 1. Synthetic Takeout fixtures (`src/lib/services/__fixtures__/keep-takeout/`, 30 notes, 6 other files) and the converter, tests first (`keepImport.ts`)
+- [x] 2. The run with an injected host (`keepImportRun.ts`): scan, copy, write, report; create-only, idempotent; a test takes an import through sync to a second device
+- [x] 3. Rust host (`src-tauri/src/keep_import.rs`), `sync::files::write_new` (create-only, linked into place)
+- [x] 4. In the app: backend wrapper + mock, store, dialog, palette command, `vaultStore.queued` / `filesAdded`, `/keep/` git-ignored
+- [x] 5. `npm test`, `npm run build`, `cargo test --no-default-features`, `cargo check --target aarch64-apple-ios`
+- [x] 6. Browser mock mode by hand, desktop and phone shell; found on `main` and filed: #126 (`[ ]` next to preview checkboxes), #127 (frontmatter as a heading in the preview)
+- [x] 7. `scripts/keep-check.mjs` (survey, verify), tried on the fixtures and on a damaged copy
+- [x] 8. Independent review of the change; findings fixed
+- [x] 9. Docs: README, MOBILE, TECHNICAL_CONTEXT, CHANGELOG, PLAN, PROJECT_STATUS, `tasks/user.md`
+- [x] 10. Sid, Part 1 (the invented export in the test app): skipped, by agreement; Part 2 goes through the same folder dialog and file code with the real export
+- [x] 11. Sid's export (2026-12-13 and 2026-12-21): survey (no unknown field, so no sample notes were read), rehearsal, empty notes skipped by her decision, import in the desktop test app into a scratch vault, identical to the rehearsal, verify, second run, her spot-checks. PASSED
+- [x] 12. Sid's export into the vault that syncs; the phone shows the notes in Keep's order (2026-12-21: imported before sync was connected, cleaned up by her, then synced; "test passed")
+- [x] 13. On "test passed": `main` merged in, every check rerun, pushed, PR "Closes #74"
+- [ ] 14. Merge when Sid asks; then the copies of her export are removed on her word
+
 ## 2026-12-12: outside PR #109 for #100 (Ctrl/Cmd+I italic). DONE, merged as PR #109
 
 - [x] Reviewed the diff (2 files, no workflow, dependency or config changes; two commits, one file each)

@@ -30,10 +30,14 @@ export function extForMime(mime: string): string {
   return map[mime] ?? "png";
 }
 
+/** A vault-relative path as a markdown link target: `/`-separated, each part URL-encoded. */
+export function encodeVaultPath(relPath: string): string {
+  return relPath.replace(/\\/g, "/").split("/").map(encodeURIComponent).join("/");
+}
+
 /** Markdown image link for a vault-relative path (spaces URL-encoded). */
 export function markdownImageLink(relPath: string): string {
-  const encoded = relPath.replace(/\\/g, "/").split("/").map(encodeURIComponent).join("/");
-  return `![](${encoded})`;
+  return `![](${encodeVaultPath(relPath)})`;
 }
 
 export function blobToBase64(blob: Blob): Promise<string> {

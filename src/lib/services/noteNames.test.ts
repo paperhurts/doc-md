@@ -32,6 +32,13 @@ describe("sanitizeTitle", () => {
 
   it("steers clear of Windows device names", () => {
     expect(sanitizeTitle("CON")).toBe("CON_");
+    // Windows reserves these names with any extension too ("aux.notes.md" is still the AUX device)
+    expect(sanitizeTitle("aux.notes")).toBe("aux_.notes");
+    expect(sanitizeTitle("NUL.2024 plan")).toBe("NUL_.2024 plan");
+    expect(sanitizeTitle("com1.log")).toBe("com1_.log");
+    // Ordinary words that merely start the same way are left alone
+    expect(sanitizeTitle("console.log tips")).toBe("console.log tips");
+    expect(sanitizeTitle("auxiliary notes")).toBe("auxiliary notes");
     expect(sanitizeTitle("lpt1")).toBe("lpt1_");
     expect(sanitizeTitle("Console")).toBe("Console");
   });

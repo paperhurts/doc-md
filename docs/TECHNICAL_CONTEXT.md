@@ -136,6 +136,18 @@ The design, the rules and the reasons are in `docs/MOBILE.md` → "Sync engine".
 - **Testing sync without GitHub:** engine scenarios go in `src/lib/sync/engine.test.ts` with two `MemoryVault`s on one `FakeGitHub` (two devices, one repository); `github.intercept` plays outages, rate limits and "another device pushed just now". App-level behaviour (typing during a pass, triggers, the connect flow) goes in `src/lib/stores/sync.test.ts` against `mockSync`. In a browser, `window.__mockGitHub.commitFiles({ "Ideas.md": "…" }, "Sync from Mac")` plays the other device.
 - **One live check** exists for the real transport: `cargo test --no-default-features live_ -- --ignored` asks api.github.com with a made-up token and expects the refusal.
 
+### Google Keep import (#74)
+What is mapped to what, and what a run guarantees: `docs/MOBILE.md` → "Google Keep import from Takeout". Where things are:
+
+- **`src/lib/services/keepImport.ts`** (pure): one Takeout note → markdown. `parseKeepNote` (lenient, never repeats note text in an error), `isEmptyKeepNote` (nothing in it: the scan skips and counts these), `keepStem` (file name), `keepToMarkdown`.
+- **`src/lib/services/keepImportRun.ts`** (pure; files behind `KeepImportHost`): `scanExport` (reads, writes nothing) and `runImport` (copy attachments, write notes, report). Create-only writes answer `written` / `same` / `taken`; `taken` moves on to the next numbered name.
+- **`src/lib/services/keepImportText.ts`**: the preview's sentences and the report's rows and clipboard text.
+- **`src-tauri/src/keep_import.rs`**: `keep_import_pick` opens the system folder dialog and remembers the folder (`KeepImportState`); `keep_import_read` returns one `.json`; `keep_import_copy` and `keep_import_write` create one file in the vault through `place()`; `keep_import_close` forgets the folder. `place()` uses `sync::files::inside` (path check) and `sync::files::write_new` (create-only, with a modified time).
+- **`src/lib/services/keepImportBackend.ts`** wraps the commands; outside Tauri it loads **`mockKeep.ts`** on demand, which serves the invented export in `src/lib/services/__fixtures__/keep-takeout/` (one lazy chunk in the build).
+- **`src/lib/stores/keepImport.svelte.ts`** + **`components/KeepImportDialog.svelte`**: the flow (scanning → preview → importing → report). Writes go through `vaultStore.queued()`, so they take turns with saves; `vaultStore.filesAdded()` then refreshes the tree, index and search and tells sync, without counting anything as edited now. The target folders come from `folderAsOnDisk` (`services/vaultTree.ts`), so an existing `Keep/` or `Attachments/` is used under its own spelling.
+- **Tests:** `keepImport.test.ts` (converter, per fixture), `keepImportRun.test.ts` (run against an in-memory export and vault, and one import taken through sync to a second `MemoryVault`), `KeepImportDialog.svelte.test.ts` (the flow against the mock backend), Rust tests in `keep_import.rs` and `sync/files.rs`.
+- **A real export:** `node scripts/keep-check.mjs survey <Takeout/Keep>` (counts and key names only) and `verify <Takeout/Keep> <vault>` (checks an import against the export, sharing no code with the importer). Never commit anything from a real export; fixtures are invented.
+
 ### Security
 - All file commands validate paths are within the vault boundary (path traversal protection)
 - CSP enabled in `tauri.conf.json`; `connect-src ipc:` means the webview itself cannot reach the network

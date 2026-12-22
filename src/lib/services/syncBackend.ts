@@ -64,8 +64,8 @@ export type DownloadResult =
  * "now". A time that is not a sane number (it can come from a commit message
  * someone edited) is dropped rather than failing the whole write.
  */
-function wholeMs(modified: number | undefined): number | null {
-  if (modified === undefined || !Number.isFinite(modified) || modified <= 0) return null;
+export function wholeMs(modified: number | null | undefined): number | null {
+  if (modified == null || !Number.isFinite(modified) || modified <= 0) return null;
   // Year 9999 at most: later than any real edit, early enough for every platform's clock
   return Math.min(Math.trunc(modified), 253_402_300_799_000);
 }
