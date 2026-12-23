@@ -1,6 +1,8 @@
-# #168: the wait on "Opening your notes…". BUILT on a branch; needs one look at your phone's debug log (two minutes)
+# #168: the wait on "Opening your notes…". DONE: about half as long on your phone. Your check passed (2026-12-23); the pull request merges on your word
 
-Branch `issue-168-first-read` in your doc-md folder (the main checkout). **Nothing is pushed.** You approved the plan on 2026-12-22 (about 11:05 pm).
+Branch `issue-168-first-read` in your doc-md folder (the main checkout). You approved the plan on 2026-12-22 (about 11:05 pm) and reported "All tests passed" on 2026-12-23. I pushed the branch after that and opened its pull request. **One step left for you: say the word to merge it.**
+
+**The result, from your phone's debug log:** 458 and 430 ms, against 665 to 1166 ms on the seven starts before. That is about half, and less of a gain than I had hoped for: almost all of what is left is still the reading itself.
 
 ## What it is about
 Your debug log showed that reading the notes takes about 0.8 to 1.2 seconds on every cold start of the phone app (six starts: 1003, 838, 814, 768, 1166, 788 ms). That is how long the home screen says "Opening your notes…".
@@ -14,17 +16,17 @@ The app used to ask its backend for each note separately and wait for each answe
 - In a browser at phone size the grid shows Pinned, Others and the label chips as before, and search finds a note. At computer size the file tree and backlinks work.
 - In the iOS simulator, with made-up notes, the notes show with their text and pictures.
 
-## What I have not checked
-- **The ☰ menu on a real phone.** In the simulator two taps on it opened nothing while the Mac was heavily loaded; in the browser it opens. This change does not touch the menu. If it does not open on your phone, tell me.
-- **The time on your phone.** I expect a few hundred milliseconds instead of about a second, but that is an estimate until your log says so.
+## What was open before your check
+- **The ☰ menu on a real phone.** In the simulator two taps on it opened nothing while the Mac was heavily loaded; in the browser it opens. This change does not touch the menu. You reached the debug log through it and reported no trouble.
+- **The time on your phone.** Measured now, see the top. Still open: the time in a TestFlight build, which your debug log will show after the next one.
 
-## Your look (two minutes, phone on the cable)
+## Your look (two minutes, phone on the cable): done, passed
 1. Nothing to start for this one: the build the #170 session installs on your phone (your word "phone", 2026-12-23) holds #168 as well, so one install serves both checks. It replaces the TestFlight copy; your notes stay.
 2. Close doc-md in the app switcher if it is open, then open it.
 3. The grid should look as always. Open ☰ → Settings → Debug log and read me the newest line that starts with `[vault] indexed:`. It now ends with two numbers, like `in 240 ms (reading 150 ms)`.
 4. Tell me **"168 passed"** with the numbers, or what you saw.
 
-After that: I write the numbers into #168 (times only), push the branch and open the pull request; it merges on your word.
+After that (done): the numbers are on #168 (times only), the branch is pushed and its pull request is open; it merges on your word.
 
 ---
 
