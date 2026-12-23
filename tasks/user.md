@@ -1,17 +1,25 @@
-# M6, share into doc-md from other iPhone apps (#76): passed in the simulator. Next: the build on your iPhone and your test
+# M6, share into doc-md from other iPhone apps (#76): passed in the simulator. Two things are yours: sign in to Xcode, then your iPhone test
 
 Branch `issue-76-share-extension`, in the worktree `.claude/worktrees/suspicious-shtern-800185` (not your main doc-md folder). Nothing is pushed. `main` with the #158 fix is merged into the branch.
 
-**Where it stands (2026-12-22, 8:40 pm):**
+**Where it stands (2026-12-22, 8:45 pm):**
 - You said "simulator" at 7:53 pm. The pass with Safari's and Photos' real share sheets ran from 8:08 to 8:33 pm and passed; the simulator is shut down again.
 - You did the three steps in Apple's developer portal (8:07 pm), with the group as `group.com.paperhurts.docmd`.
-- Not on your phone yet. Your phone was on the cable for the #165 look, so I installed nothing.
+- I tried the build for your phone at 8:38 pm, without installing it, to see whether the portal steps took. **It stopped at signing, for a reason that is not the portal steps: Xcode on this Mac has no Apple account signed in.** Nothing was installed.
 
 ## What I need from you
 
-**The word "phone"**, when your iPhone is free, on the cable and unlocked. Then I build the app for it (about five minutes, the Mac is busy meanwhile), check that the app and the share extension are both signed for the shared folder (this is where your portal steps show), and install it over the cable in place of the app that is there. Your notes stay. I do not open the app.
+**1. Sign in to your Apple account in Xcode** (two minutes; the password is yours to type, I cannot and must not).
 
-If the signing check fails, I tell you which of the three portal steps it points to; nothing is installed in that case.
+Xcode is open on the Mac. In its menu bar: **Xcode → Settings…** (⌘,) → **Accounts** → the **+** at the bottom left → **Apple Account** → Continue → sign in with the Apple ID of your developer team. Afterwards the list should show the account with your team under it. I cannot see your Xcode, so a label may differ a little; tell me what you see if it does.
+
+What I saw: the build said "No Accounts: Add a new account in Accounts settings", and Xcode's own list of accounts is empty. The signing certificate from 9 December is still in the keychain, and so is the general profile Xcode made that day, which is why the M5 build this afternoon worked. That profile does not cover the shared folder (the App Group), so this build needs a new one, and Xcode can only fetch it from Apple when it is signed in. When or why the account went missing I do not know.
+
+If a dialog says a workspace "has disappeared" (you sent me one at 8:39 pm): **Close**. It is about the removed worktree of the sync work, not this branch.
+
+**2. Then the word "phone"**, when your iPhone is free, on the cable and unlocked. "signed in, phone" in one message is fine. I build again (about five minutes, the Mac is busy meanwhile), check that the app and the share extension are both signed for the shared folder (this is where your portal steps show), and install over the cable in place of the app that is there. Your notes stay. I do not open the app.
+
+If the signing check then fails, I tell you which of the three portal steps it points to; nothing is installed in that case.
 
 ## Your iPhone test (about ten minutes)
 

@@ -145,6 +145,21 @@ only; with `doc-md shared inbox` the portal answered "invalid identifier"
 
 The extension needs no App Store Connect record of its own.
 
+**A build for the phone on the Mac needs an Apple account signed in to Xcode**
+(Settings → Accounts). Before the extension, the general profile Xcode had
+cached ("iOS Team Provisioning Profile: *") was enough, signed in or not.
+It does not carry the App Group, so Xcode has to fetch a new profile, and
+without an account it cannot. What that looks like (2026-12-22):
+
+```
+error: No Accounts: Add a new account in Accounts settings. (in target 'doc-md-share' ...)
+error: Provisioning profile "iOS Team Provisioning Profile: *" doesn't include the App Groups capability.
+error: Provisioning profile "iOS Team Provisioning Profile: *" doesn't support the group.com.paperhurts.docmd App Group.
+```
+
+`defaults read com.apple.dt.Xcode DVTDeveloperAccountManagerAppleIDLists`
+shows an empty list in that case. The simulator build needs no account.
+
 **What the workflow checks.** Before building, "Check App Store Connect
 access" also confirms that the extension's bundle ID is registered and that
 both IDs have the App Groups capability. After building, "Check the app and
