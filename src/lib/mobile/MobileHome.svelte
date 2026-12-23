@@ -60,9 +60,12 @@
   // ------------------------------------------------------------------ data
   const cache = new CardCache();
 
-  /** Every note as a card, newest first. */
+  /** Every note as a card, newest first. None until the notes have been
+   * read: the tree alone would give a card with a file name and "Empty
+   * note" for every one of them (#165). */
   const cards = $derived.by(() => {
     void vaultStore.indexVersion; // linkIndex is not reactive on its own
+    if (!vaultStore.indexed) return [];
     const notes = vaultStore.notes;
     const list = notes.map((note) => {
       // An open note's buffer is newer than the index
@@ -232,7 +235,7 @@
   {/if}
 
   <div class="scroller" bind:this={scroller}>
-    {#if !vaultStore.vault}
+    {#if !vaultStore.vault || !vaultStore.indexed}
       <p class="empty">Opening your notes…</p>
     {:else if visible.length === 0}
       <p class="empty">
