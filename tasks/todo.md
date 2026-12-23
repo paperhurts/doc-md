@@ -1,5 +1,24 @@
 # Session scratchpad
 
+## 2026-12-22: #168, the wait on "Opening your notes…". BUILT on `issue-168-first-read`, not pushed; waits for Sid's check on her phone
+
+Plan approved by Sid 2026-12-22 (about 11:05 pm). Branch cut from `main` at `a9dab95`; baseline `npm test`: 1114 tests in 67 files; `cargo test --no-default-features`: 142 passed, 2 ignored.
+
+- [x] Measured before, from Sid's phone's debug log: 1003, 838, 814, 768, 1166, 788 ms for the first index build (recorded on #168, times only)
+- [x] Tests first (commit `52238af`): 7 page tests fail on `main`; the backend tests do not compile there
+- [x] Backend: `read_files` + `read_many` (`commands/files.rs`), `resolve_within` and `VaultState::vault_root` (`commands/vault.rs`), registered in `lib.rs`
+- [x] Page: `readFiles` (`tauri.ts`, `mock.ts`), `FileRead` (`types/index.ts`); `LinkIndex` reads in batches of 200 (`READ_BATCH`) for `indexVault` and `syncWithTree`
+- [x] Found while writing it, test first: with batches, a note saved while a batch is on its way could get its older text put back into the index; both paths now keep the newer text (two tests, checked to fail without the guard)
+- [x] The log line: `[vault] indexed: … in N ms (reading R ms)`
+- [x] `npm test`: 1123 in 68 files (one existing test, `vault.session.test.ts`, followed the new way of reading); `tsc` only the old #104 error; `cargo test --no-default-features`: 149 passed, 2 ignored; `cargo check --target aarch64-apple-ios` clean
+- [x] Browser, mock mode: phone size (Pinned, Others, chips, search narrows the grid), desktop size (tree, backlinks); no console errors
+- [ ] iOS simulator with its made-up notes: the notes show with their text through the real backend
+- [x] Docs: `CHANGELOG.md`, `docs/MOBILE.md`, `docs/TECHNICAL_CONTEXT.md`, `PLAN.md` (36d, 45), `PROJECT_STATUS.md`, `tasks/user.md`
+- [x] Filed on Sid's word while this ran: #174 (select several notes at once to delete, archive, pin or label them)
+- [ ] Sid's check on the phone ("168 on the phone"); the time after goes on #168
+- [ ] Push, pull request, merge on her word
+- Not done, on purpose: keeping the cards' data between starts (option 3 in #168). Only if the time after is still noticeable
+
 ## 2026-12-22: M6, share into doc-md from other iPhone apps (#76). DONE: merged on Sid's word as pull request #172 (10:22 pm)
 
 Plan approved by Sid 2026-12-22 (about 16:00). Branch cut from `main` at `bc827e3`; baseline `npm test`: 929 tests in 62 files. Worktree `.claude/worktrees/suspicious-shtern-800185`.

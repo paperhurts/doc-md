@@ -1,3 +1,31 @@
+# #168: the wait on "Opening your notes…". BUILT on a branch; needs one look at your phone's debug log (two minutes)
+
+Branch `issue-168-first-read` in your doc-md folder (the main checkout). **Nothing is pushed.** You approved the plan on 2026-12-22 (about 11:05 pm).
+
+## What it is about
+Your debug log showed that reading the notes takes about 0.8 to 1.2 seconds on every cold start of the phone app (six starts: 1003, 838, 814, 768, 1166, 788 ms). That is how long the home screen says "Opening your notes…".
+
+## What changed
+The app used to ask its backend for each note separately and wait for each answer before asking for the next. It now asks for up to 200 notes at a time. Nothing about what you see changes, except that the wait should be shorter. The same change makes opening a vault quicker on the computer.
+
+## What I checked
+- New tests, written first: the index makes a few backend calls instead of one per note; the notes, links and labels in the index are the same as before; a note that cannot be read is skipped and the others are still read; a path outside your notes folder is refused by the new call exactly as by the old one.
+- All automated tests pass: 1123 on the page side, 149 on the backend side; the backend also compiles for the iPhone.
+- In a browser at phone size the grid shows Pinned, Others and the label chips as before, and search finds a note. At computer size the file tree and backlinks work.
+
+## What I have not checked
+- **The time on your phone.** I expect a few hundred milliseconds instead of about a second, but that is an estimate until your log says so.
+
+## Your look (two minutes, phone on the cable)
+1. Plug the phone in, unlock it, and tell me **"168 on the phone"**. I build this branch and install it over the cable (a few minutes; it replaces the TestFlight copy, your notes stay). I do this only when no other session is building.
+2. Close doc-md in the app switcher if it is open, then open it.
+3. The grid should look as always. Open ☰ → Settings → Debug log and read me the newest line that starts with `[vault] indexed:`. It now ends with two numbers, like `in 240 ms (reading 150 ms)`.
+4. Tell me **"168 passed"** with the numbers, or what you saw.
+
+After that: I write the numbers into #168 (times only), push the branch and open the pull request; it merges on your word.
+
+---
+
 # M6, share into doc-md from other iPhone apps (#76): DONE. Your iPhone test passed, and it merged on your word as pull request #172 (2026-12-22). Nothing left for you
 
 Branch `issue-76-share-extension`, from the worktree `.claude/worktrees/suspicious-shtern-800185`. It was pushed after your "test passed" (9:25 pm) and merged on your "merge" (10:22 pm), once its checks had passed. #76 closed with it. **This was the last piece of the phone plan's first stage (M1 to M6):** doc-md on the iPhone now syncs, imports from Keep, takes photos, and takes what other apps share.
@@ -6,7 +34,7 @@ Branch `issue-76-share-extension`, from the worktree `.claude/worktrees/suspicio
 
 **Optional, whenever you like:**
 - **The test notes** are in your real notes, dated at the minutes you shared tonight. Deleting them is yours; I do not read or change your notes. Deleting a note leaves its pictures in the attachment folder (#140); the ones from this test are the files whose names start with `shared-`.
-- **Your notes app on the Mac** ("doc-md (import test)") is open since 9:21 pm, started on your word. ⌘Q closes it.
+- **Your notes app on the Mac** ("doc-md (import test)") was open from 9:21 pm, started on your word, and closed at about 10:27 pm. It is not running now.
 - **Left on the Mac by this work,** removed only on your word: a branch that exists only here (`m6-phone-test-with-165`, the build for your phone was made from it), and the test notes inside the iOS simulator.
 
 **A correction I owe you, kept here:** while you were testing I told you that nothing had been written to the phone's shared folder and that the Brave share must have stopped before saving. That was wrong. The Mac tool I looked with shows that folder empty even after shares that arrived, so it says nothing about it.

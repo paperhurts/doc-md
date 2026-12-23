@@ -67,7 +67,7 @@ User action → Svelte component → VaultStore → Tauri IPC (file I/O only) �
 ```
 
 ### Key services (`src/lib/services/`)
-- **tauri.ts** — Tauri IPC wrappers (file read/write/list/delete, vault commands)
+- **tauri.ts** — Tauri IPC wrappers (file read/write/list/delete, vault commands). `readFiles` returns the text of many files in one call (`read_files` in `src-tauri/src/commands/files.rs`); use it wherever more than a few files are read in a row, because every call is a round trip between the page and the backend. The index does, in batches of 200 (#168)
 - **parser.ts** — Extract wikilinks, tags, frontmatter from markdown content
 - **indexer.ts** — `LinkIndex` class: backlinks, forward links, tags, graph data, content cache
 - **search.ts** — `SearchIndex` class: MiniSearch wrapper with snippet highlighting; `searchPaths` for filtering a list
@@ -161,7 +161,7 @@ What a share becomes, and what a run guarantees: `docs/MOBILE.md` → "Share int
 - **Tests:** `shareInbox.test.ts` (reading, note text, the run against an in-memory phone, including a stop after every single step), `MobileApp.share.test.ts` (the phone shell in mock mode), `shareExtensionProject.test.ts` (the names shared by the Xcode spec, the entitlements, Swift, Rust and the Info.plist), Rust tests in `share_inbox.rs`, Swift tests in `ShareInboxKit/Tests`. The invented items in `src/lib/services/__fixtures__/share-inbox/` are read by the TypeScript and the Swift tests.
 
 ### Security
-- All file commands validate paths are within the vault boundary (path traversal protection)
+- All file commands validate paths are within the vault boundary (path traversal protection). The rule is one function, `resolve_within` in `src-tauri/src/commands/vault.rs`: single-path commands reach it through `VaultState::validate_path`, and `read_files` applies it to every path in its list, so a path outside the vault gets an error entry instead of text
 - CSP enabled in `tauri.conf.json`; `connect-src ipc:` means the webview itself cannot reach the network
 - HTML escaped before rendering in markdown preview and search snippets (XSS protection)
 - Shell plugin removed (no process spawning capability)

@@ -542,7 +542,7 @@ Not checked in the simulator: the notice and Settings → Shared items with a re
 
 ## Resolved questions (Sid, 2026-09-27)
 
-1. **Home grid scope:** every note in the vault (recency-sorted, pinned first, filterable by label/folder). On start the file tree is known before the notes have been read; the grid draws no cards until the first index build is done (`vaultStore.indexed`) and says "Opening your notes…" meanwhile, because cards made from the tree alone would show every note as empty (#165).
+1. **Home grid scope:** every note in the vault (recency-sorted, pinned first, filterable by label/folder). On start the file tree is known before the notes have been read; the grid draws no cards until the first index build is done (`vaultStore.indexed`) and says "Opening your notes…" meanwhile, because cards made from the tree alone would show every note as empty (#165). The index reads the notes in batches: one backend call (`read_files`) returns the text of up to 200 notes (`READ_BATCH` in `src/lib/services/indexer.ts`). One call per note, as it was until #168, took about 0.8 to 1.2 s on an iPhone with a large notes folder, because each call is a round trip between the page and the backend. The debug log line `[vault] indexed: … in N ms (reading R ms)` says how long the build took and how much of it was waiting for the backend.
 2. **Notes repo:** `paperhurts/dm-notes`, private.
 3. **Mac:** a 2020 MacBook Air (M1) is available. It's used for the dev loop and to generate `gen/apple`; CI still produces the TestFlight builds.
 4. **Keep colors:** dropped entirely (no card tints, no color menu, the importer ignores `color`). Themes cover the look.
