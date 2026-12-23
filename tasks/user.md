@@ -12,12 +12,14 @@ The app used to ask its backend for each note separately and wait for each answe
 - New tests, written first: the index makes a few backend calls instead of one per note; the notes, links and labels in the index are the same as before; a note that cannot be read is skipped and the others are still read; a path outside your notes folder is refused by the new call exactly as by the old one.
 - All automated tests pass: 1123 on the page side, 149 on the backend side; the backend also compiles for the iPhone.
 - In a browser at phone size the grid shows Pinned, Others and the label chips as before, and search finds a note. At computer size the file tree and backlinks work.
+- In the iOS simulator, with made-up notes, the notes show with their text and pictures.
 
 ## What I have not checked
+- **The ☰ menu on a real phone.** In the simulator two taps on it opened nothing while the Mac was heavily loaded; in the browser it opens. This change does not touch the menu. If it does not open on your phone, tell me.
 - **The time on your phone.** I expect a few hundred milliseconds instead of about a second, but that is an estimate until your log says so.
 
 ## Your look (two minutes, phone on the cable)
-1. Plug the phone in, unlock it, and tell me **"168 on the phone"**. I build this branch and install it over the cable (a few minutes; it replaces the TestFlight copy, your notes stay). I do this only when no other session is building.
+1. Nothing to start for this one: the build the #170 session installs on your phone (your word "phone", 2026-12-23) holds #168 as well, so one install serves both checks. It replaces the TestFlight copy; your notes stay.
 2. Close doc-md in the app switcher if it is open, then open it.
 3. The grid should look as always. Open ☰ → Settings → Debug log and read me the newest line that starts with `[vault] indexed:`. It now ends with two numbers, like `in 240 ms (reading 150 ms)`.
 4. Tell me **"168 passed"** with the numbers, or what you saw.

@@ -12,10 +12,12 @@ Plan approved by Sid 2026-12-22 (about 11:05 pm). Branch cut from `main` at `a9d
 - [x] The log line: `[vault] indexed: … in N ms (reading R ms)`
 - [x] `npm test`: 1123 in 68 files (one existing test, `vault.session.test.ts`, followed the new way of reading); `tsc` only the old #104 error; `cargo test --no-default-features`: 149 passed, 2 ignored; `cargo check --target aarch64-apple-ios` clean
 - [x] Browser, mock mode: phone size (Pinned, Others, chips, search narrows the grid), desktop size (tree, backlinks); no console errors
-- [ ] iOS simulator with its made-up notes: the notes show with their text through the real backend
+- [x] iOS simulator with its made-up notes (2026-12-22, 11:43 pm): the three notes show with their text and pictures, so the new call works through the real backend. The first load took about two minutes on a white screen while the Mac was heavily loaded
+- [ ] Seen there and not explained: two taps on the menu button opened no drawer. In a browser at phone size on the same code the menu, Settings and the debug log open, and this branch does not touch the menu; it may have been the load. Sid's check goes through the menu, so it shows on her phone
+- [x] Browser (2026-12-23): Settings → Debug log shows the new line with both numbers
 - [x] Docs: `CHANGELOG.md`, `docs/MOBILE.md`, `docs/TECHNICAL_CONTEXT.md`, `PLAN.md` (36d, 45), `PROJECT_STATUS.md`, `tasks/user.md`
 - [x] Filed on Sid's word while this ran: #174 (select several notes at once to delete, archive, pin or label them)
-- [ ] Sid's check on the phone ("168 on the phone"); the time after goes on #168
+- [ ] Sid's check on the phone, from one build that also holds #170 (local-only branch `local-only/phone-test-170-with-168`, built by the #170 session on her word "phone", 2026-12-23; #168's code in it is the same as here); the time after goes on #168
 - [ ] Push, pull request, merge on her word
 - Not done, on purpose: keeping the cards' data between starts (option 3 in #168). Only if the time after is still noticeable
 
