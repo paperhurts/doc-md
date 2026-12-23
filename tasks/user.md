@@ -82,6 +82,35 @@ Push on your "test passed". Then, on your word, the iOS (TestFlight) workflow on
 
 ## The three portal steps, as you did them (for the record; `RELEASING.md` → Share extension has them too)
 developer.apple.com → Account → **Certificates, Identifiers & Profiles → Identifiers**: the App Group `group.com.paperhurts.docmd`; the App ID `com.paperhurts.docmd.share` (Explicit) with App Groups configured for that group; App Groups with that group added to `com.paperhurts.docmd`. The identifiers have no hyphen. The portal also accepts `group.com.paperhurts.doc-md`, which would be a different group that the build cannot use; you chose the one without the hyphen (8:02 pm). With `doc-md shared inbox` the portal answered "invalid identifier" at 7:57 pm; which box that was about I do not know.
+
+---
+
+# #165: the phone's home grid showed bare cards on opening. FIXED; your look on the phone passed (2026-12-22, 7:48 pm). Pushed; the pull request merges on your word
+
+Branch `issue-165-home-grid-loading` in your doc-md folder (the main checkout). **You looked at it on your phone on 2026-12-22 and reported "165 passed" (7:48 pm).** I pushed the branch after that and opened its pull request, which closes #165 when it merges. **One step left for you: say the word to merge it.** After the merge, a TestFlight run puts it on the phone without the Mac. Since 2026-12-22, 7:45 pm the branch also holds `main` as of pull request #167 (the #158 keychain fix), so the build on your phone has both changes, the same as `main` will after this merges.
+
+## What was wrong
+You reported it on 2026-12-22 from the new TestFlight build: on opening, the home grid first showed every note as a box with only a title or "Empty note", without Pinned, labels or pictures, and a moment later changed into the real grid. The app knows the list of files before it has read the notes, and the grid drew its cards from the list alone. With a few notes nobody sees that moment; with a large notes folder it lasts long enough to look broken. It is not caused by the photo work.
+
+## What you get
+- On opening, the home screen says **"Opening your notes…"** until the notes have been read, then shows the grid as it is. No bare boxes in between.
+- The wait itself is as long as before; only what you see during it changed. How long it is on your phone, I have not measured. The app now writes that time to its debug log (Settings → Debug log, a line starting `[vault] indexed:` and ending `in … ms`).
+
+## What I checked
+- A new test that holds the file reads back: before the fix it found 8 bare cards, now none and the "Opening your notes…" line; after the reads, the notes with their text; and if the notes cannot be read, they are still listed.
+- All automated tests pass (932 before `main` was merged in, 968 with it); in a browser at phone size the grid shows Pinned, Others and the label chips as before.
+
+## What I have not checked
+- **Your phone, with your notes.** The browser's demo notes load at once, so I have not seen the "Opening your notes…" line on a screen, only in the test.
+
+## Your look (two minutes, phone on the cable): done, passed
+1. Plug the phone in, unlock it, and tell me **"165 on the phone"**. I build this branch and install it over the cable (about two minutes, the same kind of build as this afternoon; it needs no Wi-Fi). I do this only when no other session is building.
+2. Close doc-md in the app switcher if it is open, then open it.
+3. You should see "Opening your notes…" for a moment, then the usual grid. No boxes with only a title, no "Empty note" where a note has text.
+4. Tell me **"165 passed"**, or what you saw. If the wait feels long, tell me the number from the debug log; making the first read faster is the follow-up in #165.
+
+After "165 passed" (given 7:48 pm): the branch is pushed and its pull request is open; it merges on your word; the next TestFlight run carries it. The wait itself (how long "Opening your notes…" stays) is now its own item, #168: measure it from the debug log first, then decide whether to speed up the reading.
+
 ---
 
 # #158: sync looked disconnected after the Mac had slept. DONE: your check in the real app passed, and it merged on your word as pull request #167 (2026-12-22). Nothing left for you

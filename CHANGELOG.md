@@ -33,6 +33,7 @@
 - **Open notes come back after a restart** (#84) — the desktop app reopens the tabs you had open, with the same one active; the phone reopens the note you were in when iOS reloads the app.
 
 ### Fixes
+- **Phone: no more bare cards on opening** (#165) — with a large notes folder, the home grid first showed every note as a title with "Empty note", without pins, labels or pictures, and changed into the real grid a moment later. It now says "Opening your notes…" until the notes have been read, then shows them as they are.
 - **Sync no longer looks disconnected when the keychain could not be read** (#158). If the app was started while the computer was asleep, or the system's keychain prompt was closed, denied or left open, Settings → Sync used to show the empty Connect form, as if sync had never been set up, until the app was restarted. The saved connection was there all along. Now it says "Keychain could not be read" (or "Waiting for the keychain") with the reason, for example that the Mac was asleep, and a **Try again** button; on a computer the top bar says so too. Unless you said no to the prompt yourself, the app also asks again by itself when you come back to its window and every five minutes; after a no it waits for Try again. Then it carries on syncing where it left off. Nothing has to be typed again.
   - Why it mattered: connecting again starts over as a first connect, after which a note deleted on another device could come back.
   - An unanswered keychain prompt no longer makes the app ask the keychain a second time.
