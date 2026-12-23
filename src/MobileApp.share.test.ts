@@ -803,6 +803,65 @@ describe("while shares are being taken in (#170)", () => {
     expect(shareInboxStore.incoming).toBe(0);
   });
 
+  /** The stand-in's listing, with the calls numbered from 1 in `lateCalls` answered only when the test says so. */
+  function holdLooks(lateCalls: number[]): () => void {
+    const list = mockShare.list.bind(mockShare);
+    let answer: () => void = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    let calls = 0;
+    vi.spyOn(mockShare, "list").mockImplementation(async () => {
+      // What was there when it was asked; the answer is what is late
+      const listing = await list();
+      if (lateCalls.includes(++calls)) await held;
+      return listing;
+    });
+    return answer;
+  }
+
+  it("a run waits for every look that is under way, not only the last one", async () => {
+    await openApp();
+    share("link-with-title");
+    const answerTheFirst = holdLooks([1]);
+
+    void shareInboxStore.look();
+    await shareInboxStore.look();
+    const run = shareInboxStore.drain();
+    await settle();
+    // The second look is answered, the first is not: the run has not begun
+    expect(noteText("inbox", "2026-12-22 1545.md")).toBeUndefined();
+
+    answerTheFirst();
+    expect(await run).toBe(1);
+    await settle();
+
+    expect(q(".share-incoming")).toBeNull();
+    expect(shareInboxStore.incoming).toBe(0);
+  });
+
+  it("a look that begins during a run is waited for by the run that follows", async () => {
+    await openApp();
+    share("link-with-title");
+    holdTheRun();
+    // Listing 1 is the first run's own; listing 2 is the look made while it is at work
+    const answerTheLook = holdLooks([2]);
+
+    const run = shareInboxStore.drain();
+    await settle();
+    void shareInboxStore.look();
+    void shareInboxStore.drain();
+    finishItem?.();
+    await settle();
+    // The first run is over and has taken the line down; the look still thinks the item is there
+    expect(noteText("inbox", "2026-12-22 1545.md")).toBeDefined();
+
+    answerTheLook();
+    await run;
+    await settle();
+
+    expect(q(".share-incoming")).toBeNull();
+    expect(shareInboxStore.incoming).toBe(0);
+  });
+
   it("coming to the front while the app is still starting leaves the line up", async () => {
     share("link-with-title");
     holdTheNotes();

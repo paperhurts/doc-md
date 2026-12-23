@@ -1,5 +1,24 @@
 # Session scratchpad
 
+## 2026-12-22 (late): #170, a shared note on its way; #164, plan only. Waiting for Sid's iPhone test; nothing pushed
+
+Plan approved by Sid 2026-12-22 (about 11:20 pm), with the read of her phone's timings. Branch `issue-170-shared-note-on-its-way` from `main` at `a9dab95`; baseline `npm test`: 1114 in 67 files. Worktree `.claude/worktrees/exciting-rosalind-015603`.
+
+- [x] 0. Read `PROJECT_STATUS.md`, `tasks/lessons.md`, the open issues, the M6 hand-over note; branch; "being worked on" comment on #170
+- [x] #164, plan only: options, costs, risks and a recommendation as a comment on the issue. No code
+- [x] 1. Timings of that evening's shares from the phone's debug log (times only, the copy deleted): the share's own part of the wait is short; the first read of the notes is the larger part of a start (#168). Nothing reordered
+- [x] 2. Tests first: 18 tests, 17 failed on `main`
+- [x] 3. The fix: `look()` and `incoming` in the store, `ShareIncoming.svelte`, `comeToFront()` in `MobileApp.svelte`, the times in the debug log
+- [x] 3b. Twelve deliberate breakages: ten caught, two not; a test added for each (three new tests)
+- [x] 3c. Re-read of the finished change: a run waited only for the latest look. Two tests (failing first), the fix, two more breakages (caught)
+- [x] 5. The slow first card: nothing of ours to make lighter (read from the extension's code); one sentence in the README
+- [x] 6. `npm test` 1137 in 67 files, `npm run build`, `tsc` only #104; a real browser in mock mode at 390×844 (`.verify/issue-170-browser-*.jpg`)
+- [x] Docs: README, `docs/MOBILE.md`, `docs/TECHNICAL_CONTEXT.md`, `RELEASING.md`, `CHANGELOG.md`, `PLAN.md` (40a, 40b), `PROJECT_STATUS.md`, `tasks/user.md`
+- [ ] 7. On Sid's word "phone": tell the coordinator, check that nothing else is building, seed the Rust cache, `npx tauri ios build --debug --export-method debugging --ci`, install over the cable; her five steps (`tasks/user.md`, top); read the two times from the debug log
+- [ ] Sid's OK for what the docs say about the times from her phone, before anything is pushed
+- [ ] 8. On "test passed": fetch, merge `main` if it moved, checks again, push, pull request ("Closes #170"), bind it, read CI. Merge only on her word
+- [ ] After the merge: one share from the TestFlight build, and the two times from its debug log (a debug build is slower)
+
 ## 2026-12-22: M6, share into doc-md from other iPhone apps (#76). DONE: merged on Sid's word as pull request #172 (10:22 pm)
 
 Plan approved by Sid 2026-12-22 (about 16:00). Branch cut from `main` at `bc827e3`; baseline `npm test`: 929 tests in 62 files. Worktree `.claude/worktrees/suspicious-shtern-800185`.

@@ -40,6 +40,8 @@
 <style>
   /* The look of the sync conflict notice (SyncNotice.svelte), which sits in the same place */
   .share-notice {
+    /* The strip it sits in (.m-notice in MobileApp.svelte) lets taps through */
+    pointer-events: auto;
     display: flex;
     align-items: center;
     gap: 8px;

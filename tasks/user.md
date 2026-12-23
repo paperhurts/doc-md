@@ -1,3 +1,67 @@
+# #170, a shared note says it is on its way: built, waiting for your test on the iPhone. Nothing is pushed
+
+Branch `issue-170-shared-note-on-its-way` (2026-12-22, late evening), in the worktree `.claude/worktrees/exciting-rosalind-015603`. Only the app's pages changed; the share sheet and the Rust side are as they were.
+
+**What is different**
+- When something you shared is waiting, doc-md says so: a small line above the bottom bar, **"Adding 1 shared item…"**, from the moment the app sees the share until its note is on the grid. It is also there while the screen says "Opening your notes…".
+- If the note is there within a quarter of a second, no line is shown. With doc-md already open in the background and a shared link, that is the usual case.
+- Coming back to doc-md no longer skips shared items and sync if re-reading the notes folder fails.
+- Settings → Debug log now holds the times, in one line that starts with `[share]`.
+
+**What your phone's log said** (you approved the read; times only, the copy is deleted): the share's own part of the wait was short for every share of the evening. The numbers are in the chat, not in this file. At a start, most of the wait is reading the notes, which is #168. So I changed nothing about the order in which the app works, only what it says meanwhile. What the log cannot tell me is which share looked late to you, or why the first card did not appear.
+
+**The slow first share card:** nothing in doc-md's share sheet runs before the card shows that could take time, so there is nothing of ours to make lighter. The README now says that the first share after an install or update can take a moment, and to choose doc-md again if nothing appears. I have not measured how long that first card takes on a phone; step 1 below looks at it once more.
+
+## I need three things from you
+
+1. **The word "phone"**, with the phone unlocked and on the cable. I then build this branch for it (about ten minutes of building on the Mac, one build at a time, the coordinator is told) and install it over the cable, in place: your notes on the phone stay. If iOS refuses the install I stop and tell you. I will not remove the app from the phone: that would remove the notes on it.
+2. **The five steps below.** What you share goes into your real notes and syncs to your notes repository, as last time. Share pages and pictures you do not mind keeping there.
+3. **An OK for what the docs say from your phone's log**, which would be public once this is pushed (`docs/MOBILE.md`, `PROJECT_STATUS.md`, `PLAN.md`): that for that evening's shares the share's own part of the wait was "short, under the half second the plan had taken as long", that the first read of the notes is the larger part of a start, and that every share became a note at the next start or the next time the app came to the front. No number and nothing about your notes is in it. Say "leave it out" and I do.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Safari, any page → Share → **doc-md**. This is the first share after the install | The card (Cancel, "doc-md", Save). Is it there at once, or does it take a moment? If nothing comes, choose doc-md again. Then **Save** |
+| 2 | Open doc-md (it was not swiped away, so it comes back from the background) | The note is on the grid at once, or the line "Adding 1 shared item…" shows above the bottom bar until it is |
+| 3 | Swipe doc-md away in the app switcher. Safari: share a second page → doc-md → Save. Open doc-md | "Opening your notes…", and above the bottom bar "Adding 1 shared item…". Then the grid, with the new note, and the line gone |
+| 4 | Photos: Select, three photos → Share → doc-md → Save. Open doc-md | The line stays for the seconds the pictures take. Then one note with the three pictures, and the line gone |
+| 5 | Menu (☰) → Settings → Debug log. Find the newest lines that start with `[share]` | Lines like `[share] 1 added, 0 set aside, 0 left in … ms; on the grid … ms after the app started`. Tell me the two numbers of each, or leave the phone on the cable and I read them the way I did tonight (times only) |
+
+I have not run these five steps: they need your phone. What I ran is below.
+
+After the test the phone carries this test build until the next TestFlight build replaces it. A test build is slower than a TestFlight build, so the numbers that count come after the merge: one share from the TestFlight build, and the same line in the debug log. I will give you the build number to wait for.
+
+On **"test passed"** I push the branch and open the pull request. It merges only on your word.
+
+## What I checked myself
+
+- 23 new tests; `npm test`: 1137 passed in 67 files. 18 were written before the fix, and 17 of them failed without it. Then I broke the fix on purpose in twelve ways: ten were caught by a test at once, two were not, and each of those got a test. Reading my own change once more, I found one more gap (the app could look at the inbox twice in quick succession and wait for only one answer, which could have left the line up): two tests that failed, then the fix.
+- `npm run build` passes; the type check reports only the old #104 error.
+- In a real browser, at the size of a phone, with made-up shares: with the stand-in for the share inbox slowed down, the line shows over the grid and goes when the note is there; at normal speed the note was on the grid in under a tenth of a second and the line never became visible; the "could not be turned into a note" notice still takes a tap. Pictures: `.verify/issue-170-browser-*.jpg`.
+
+**To see the line without the phone** (I ran exactly this, from this session's folder):
+
+```bash
+npx vite --port 5428 --strictPort
+```
+
+Open http://localhost:5428/?mobile=1 in a browser window about as narrow as a phone, open the browser's console, and paste:
+
+```js
+const m = window.__docmdMockShare, id = "20261222T154501123Z-0a1b2c3d";
+m.put(id, JSON.stringify({ version: 1, id, created: Date.UTC(2026, 11, 22, 15, 45, 1, 123), text: "Example Domain", sourceText: "Example Domain", texts: [], urls: ["https://example.com/"], pictures: [] }));
+const read = m.read.bind(m);
+m.read = async (i) => { await new Promise((r) => setTimeout(r, 12000)); return read(i); };
+document.dispatchEvent(new Event("visibilitychange"));
+```
+
+"Adding 1 shared item…" shows above the bottom bar for twelve seconds, then a card "Example Domain" is on the grid. Everything there is invented and lives in the page's memory. Stop the server with Ctrl+C. If the command says the port is in use, another session's server has it: use 5429 in both places.
+
+## #164 (a share reaches your other devices only once doc-md has been opened): yours to decide
+
+Options, what each costs and risks, and my recommendation are a comment on the issue: https://github.com/paperhurts/doc-md/issues/164#issuecomment-7979029355. No code is written. The two questions for you are at its end: whether "usually within seconds, but not after doc-md was swiped away" would be good enough, and whether a day of trying on the phone is worth it.
+
+---
+
 # M6, share into doc-md from other iPhone apps (#76): DONE. Your iPhone test passed, and it merged on your word as pull request #172 (2026-12-22). Nothing left for you
 
 Branch `issue-76-share-extension`, from the worktree `.claude/worktrees/suspicious-shtern-800185`. It was pushed after your "test passed" (9:25 pm) and merged on your "merge" (10:22 pm), once its checks had passed. #76 closed with it. **This was the last piece of the phone plan's first stage (M1 to M6):** doc-md on the iPhone now syncs, imports from Keep, takes photos, and takes what other apps share.
@@ -6,8 +70,8 @@ Branch `issue-76-share-extension`, from the worktree `.claude/worktrees/suspicio
 
 **Optional, whenever you like:**
 - **The test notes** are in your real notes, dated at the minutes you shared tonight. Deleting them is yours; I do not read or change your notes. Deleting a note leaves its pictures in the attachment folder (#140); the ones from this test are the files whose names start with `shared-`.
-- **Your notes app on the Mac** ("doc-md (import test)") is open since 9:21 pm, started on your word. ⌘Q closes it.
-- **Left on the Mac by this work,** removed only on your word: a branch that exists only here (`m6-phone-test-with-165`, the build for your phone was made from it), and the test notes inside the iOS simulator.
+- **Your notes app on the Mac** ("doc-md (import test)"), started at 9:21 pm on your word, was closed again at about 10:27 pm (not by a session).
+- **Left on the Mac by this work:** nothing. On your word (10:30 pm) the M6 session removed the branch that existed only here (`m6-phone-test-with-165`) and, by its own note, its test notes inside the iOS simulator.
 
 **A correction I owe you, kept here:** while you were testing I told you that nothing had been written to the phone's shared folder and that the Brave share must have stopped before saving. That was wrong. The Mac tool I looked with shows that folder empty even after shares that arrived, so it says nothing about it.
 

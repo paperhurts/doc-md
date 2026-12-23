@@ -13,6 +13,7 @@
   import DialogHost from "./lib/components/DialogHost.svelte";
   import SyncNotice from "./lib/components/SyncNotice.svelte";
   import ShareNotice from "./lib/components/ShareNotice.svelte";
+  import ShareIncoming from "./lib/components/ShareIncoming.svelte";
   import { vaultStore } from "./lib/stores/vault.svelte";
   import { syncStore } from "./lib/stores/sync.svelte";
   import { shareInboxStore } from "./lib/stores/shareInbox.svelte";
@@ -33,7 +34,9 @@
       settingsStore.init(PHONE_DEFAULTS);
       // Before the vault opens, so sync hears about it
       syncStore.start();
-      // ...and so what other apps shared while this one was closed becomes notes (#76)
+      // ...and so what other apps shared while this one was closed becomes
+      // notes (#76). It looks at the share inbox at once, so the home screen
+      // can say that something is on its way while the notes are read (#170)
       shareInboxStore.start();
       void vaultStore.init();
     });
@@ -53,14 +56,27 @@
   // Coming back is also when shares from other apps arrive (#76): the share
   // sheet runs while this app is in the background or closed, so the inbox
   // is emptied before the pass, which then carries the new notes along.
+  async function comeToFront() {
+    // In the debug log, the wait for a shared note is read from this line to
+    // "[share] … on the grid" (#170)
+    console.log("[app] came to the front");
+    // Beside the re-read of the folder, not after it: the home screen says
+    // that something is on its way from the first moment
+    void shareInboxStore.look();
+    try {
+      await vaultStore.refreshFromDisk();
+    } catch (e) {
+      // The shares and the pass do not hang on this: each looks at the disk itself
+      console.error("[app] catching up with the disk failed:", e instanceof Error ? e.message : String(e));
+    }
+    await shareInboxStore.drain();
+    await syncStore.request();
+  }
+
   $effect(() => {
     const onVisibility = () => {
       if (document.hidden) void syncStore.beforeSuspend();
-      else
-        void vaultStore
-          .refreshFromDisk()
-          .then(() => shareInboxStore.drain())
-          .then(() => syncStore.request());
+      else void comeToFront();
     };
     const onPageHide = () => void vaultStore.flushAll();
     document.addEventListener("visibilitychange", onVisibility);
@@ -189,6 +205,7 @@
 
   {#if !note && !settingsOpen}
     <div class="m-notice">
+      <ShareIncoming />
       <ShareNotice onshow={() => openSettings()} />
       <SyncNotice onshow={() => openSettings(true)} />
     </div>
@@ -209,9 +226,13 @@
     visibility: hidden;
   }
 
-  /* Notices (a sync conflict, a shared item that was set aside) float over
-     the home grid, clear of the bottom bar */
+  /* Notices (a sync conflict, a shared item that was set aside) and the
+     line that says a shared note is on its way float over the home grid,
+     clear of the bottom bar. The strip itself takes no taps (each notice
+     does, the line does not), so the grid beside the short line stays in
+     reach */
   .m-notice {
+    pointer-events: none;
     display: flex;
     flex-direction: column;
     gap: 8px;
