@@ -1,5 +1,23 @@
 # Session scratchpad
 
+## 2026-12-22: #165, bare cards on the phone's home grid on opening. FIXED on `issue-165-home-grid-loading`; Sid's look passed; pushed, pull request open, merges on her word
+
+Reported by Sid from the TestFlight build of `main` (after #159). Cause: the grid drew cards from the file tree before the index had read the notes.
+
+- [x] Issue #165 filed (no note names in it)
+- [x] Failing test first: `src/MobileApp.loading.test.ts` (file reads held back; 8 bare cards before the fix)
+- [x] Fix: `vaultStore.indexed`; `MobileHome` draws no cards and says "Opening your notes…" until it is set. Set after a failed index build too
+- [x] The index time is logged (`[vault] indexed: … in N ms`), so the phone's debug log shows how long the wait is
+- [x] `npm test`: 932 in 63 files; `tsc` only the old #104 error; no `svelte-check` error in the changed files; browser, mock mode, 390×844: Pinned, Others, chips, no "Empty note" card
+- [x] `main` at `5e69cb8` (pull request #167, #158) merged into the branch before the phone build; conflicts only in `CHANGELOG.md`, `PROJECT_STATUS.md`, `tasks/todo.md`, `tasks/user.md`, both sides kept; `npm test`: 968 in 63 files
+- [x] Phone build of that merge made and installed over the cable (2026-12-22, 7:47 pm; `tauri ios build --debug --export-method debugging --ci`, 62 s). Checked before installing: the bundle holds the "Opening your notes…" text and the #158 keychain text, the app binary embeds that bundle, the phone is in the provisioning profile. Not launched by me
+- [x] Sid's look at it on the phone: "165 passed" (7:48 pm)
+- [x] Follow-up filed: #168 (measure the first read on the phone; make it faster if it is long). #165's text reworded so that it says nothing about the size of Sid's notes folder
+- [x] Docs: `README.md` (On the phone → Home), `PLAN.md` (36c), `PROJECT_STATUS.md`, `CHANGELOG.md`, `docs/MOBILE.md`, `tasks/user.md`
+- [x] Pushed as two commits on top of `main` (the test, then the fix and docs; the local commits were rebuilt before the push so that no wording about the size of Sid's notes folder is in the history); pull request opened ("Closes #165")
+- [ ] Merge on her word; then a TestFlight run on `main` if she wants it on the phone without the Mac
+- Not done, on purpose: making the first read faster (the index reads one note per call, one after the other). That is #168; measure first: the debug log now has the number
+
 ## 2026-12-22: #158, a keychain read that fails once shows the empty Connect form. DONE, merged as pull request #167 (branch `issue-158-keychain-read-failed`)
 
 Branch cut from `main` at `f937dbd`; baseline `npm test`: 929 tests in 62 files. Worktree `.claude/worktrees/great-satoshi-58b479`.

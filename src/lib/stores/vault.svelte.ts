@@ -68,6 +68,11 @@ class VaultStore {
   /** Bumped whenever the link index changes. `linkIndex` itself is plain
    * Maps, so anything that renders from it reads this to stay in step. */
   indexVersion = $state(0);
+  /** The notes of this vault have been read into the index at least once.
+   * The file tree is known before that, and a note's text is not: whatever
+   * draws notes from their text (the phone's home grid) waits for this, or
+   * it would show every note as an empty one (#165). */
+  indexed = $state(false);
 
   /** path -> when we last wrote it ourselves. The tree only learns a file's
    * new modified time at the next listing, which on the phone (no watcher)
@@ -121,6 +126,7 @@ class VaultStore {
   }
 
   async init() {
+    this.indexed = false;
     try {
       const saved = await getCurrentVault();
       console.log("[vault] init, saved:", saved);
@@ -144,6 +150,7 @@ class VaultStore {
     try {
       await this.flushAll();
       this.ready = false;
+      this.indexed = false;
       const config = await setCurrentVault(path);
       this.vault = config;
       this.openFiles = [];
@@ -876,8 +883,11 @@ class VaultStore {
     if (!this.vault) return;
     try {
       // Build link index from the file tree (reads all files via Rust IPC)
+      const started = performance.now();
       const result = await linkIndex.indexVault(this.tree);
-      console.log("[vault] indexed:", result);
+      // The time shows up in the phone's debug log: it is how long the home
+      // grid waits on "Opening your notes…" (#165)
+      console.log("[vault] indexed:", result, `in ${Math.round(performance.now() - started)} ms`);
 
       this.noteNames = linkIndex.getAllNoteNames();
 
@@ -893,6 +903,9 @@ class VaultStore {
       console.error("[vault] buildIndex error:", e);
       this.error = "Failed to build index. Search and backlinks may be unavailable.";
     }
+    // Also after a failure: the notes are then listed without their text,
+    // which is better than a grid that never appears
+    this.indexed = true;
     this.indexVersion++;
   }
 

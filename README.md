@@ -120,7 +120,7 @@ doc-md/
 
 The iPhone app is the same notes in a layout made for a thumb. It keeps your vault in the app's own folder, visible in Files → On My iPhone → doc-md as plain `.md` files.
 
-- **Home** is a grid of note cards, newest first, with pinned notes on top. Each card shows the title, the first lines, checklist items, the first image and the note's labels.
+- **Home** is a grid of note cards, newest first, with pinned notes on top. Each card shows the title, the first lines, checklist items, the first image and the note's labels. When the app opens, the screen says "Opening your notes…" until the notes have been read, then shows the grid.
 - **Search** by typing in the bar at the top; the grid narrows as you type. Tap a **label chip** to see only that label.
 - **Take a note…** (or the **+** button) starts a note and opens the keyboard. The checkbox button next to it starts a checklist, and the camera button starts a note from a photo. A new note is saved once you type something; an empty one is not kept. New notes go to `inbox/` (Settings → New notes go to).
 - **In a note:** the field at the top is the title, and it is the note's file name. A note you leave untitled is named by date and time. The toolbar above the keyboard adds checklist items, bullets, headings, bold, italic, `[[` note links, `#` labels, photos, undo and redo.
