@@ -1,7 +1,7 @@
 # Mobile App Design (Phase 13)
 
 Goal: a doc-md app on Sid's iPhone good enough to **retire Google Keep**. Android follows.
-Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPhone from TestFlight. M2, the Keep-style shell (#73), is done (2026-12-11). M3 sync (#21) is done (2026-12-12): Mac and iPhone stay in step through `paperhurts/dm-notes` (see "Sync engine"). M4, the Google Keep import (#74), is done (2026-12-21): Sid's own export was imported on the Mac and is on her phone, in Keep's order (see "Google Keep import from Takeout"). M5, photos (#75), is done (2026-12-22). M6, the share extension (#76), is built on `issue-76-share-extension` (2026-12-22) and not yet checked in the simulator or on the phone (see "Share into doc-md").
+Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPhone from TestFlight. M2, the Keep-style shell (#73), is done (2026-12-11). M3 sync (#21) is done (2026-12-12): Mac and iPhone stay in step through `paperhurts/dm-notes` (see "Sync engine"). M4, the Google Keep import (#74), is done (2026-12-21): Sid's own export was imported on the Mac and is on her phone, in Keep's order (see "Google Keep import from Takeout"). M5, photos (#75), is done (2026-12-22). M6, the share extension (#76), is built on `issue-76-share-extension` (2026-12-22); the simulator pass and Sid's iPhone test passed that evening; the TestFlight build is still to come (see "Share into doc-md").
 
 ## Decisions
 
@@ -399,7 +399,7 @@ Not in M5: several pictures at once (#156), a full-screen view on tap (#157), th
 
 ### As built (2026-12-22, branch `issue-76-share-extension`)
 
-**Checked so far:** unit and component tests (TypeScript, Rust, Swift), a real browser in mock mode with generated pictures, and the iOS 27.2 simulator with Safari's and Photos' real share sheets (table below: "Checked in the iOS simulator"). Signing for a phone is checked too (2026-12-22): a debug build made on the Mac is signed, app and extension, for the App Group, and is on Sid's iPhone. **Not checked yet:** her test on the iPhone, and the TestFlight build. This section is updated as those are done.
+**Checked so far:** unit and component tests (TypeScript, Rust, Swift), a real browser in mock mode with generated pictures, and the iOS 27.2 simulator with Safari's and Photos' real share sheets (table below: "Checked in the iOS simulator"). Signing for a phone is checked too (2026-12-22): a debug build made on the Mac is signed, app and extension, for the App Group. **Sid's test on her iPhone 16 Pro Max passed** that evening (9:25 pm) on that build: shares from Safari and from Brave became notes. **Not checked yet:** the TestFlight build, whose store signing uses other profiles.
 
 ```
 other app ─ share sheet ─► Share Extension (Swift, com.paperhurts.docmd.share)
@@ -492,6 +492,8 @@ What that order guarantees:
 | Photos: six pictures in one share (a 48-megapixel one, a PNG, a small one, three stock photos, one of them stored as HEIC) | One item with six files, about 10 MB. **Photos hands a HEIC picture over as a JPEG** (named `.jpeg`). One note with six pictures. Every JPEG is at most 2048 pixels and has no EXIF, XMP, colour-profile or Photoshop block; the PNG is the same bytes as the original; the small one is not enlarged |
 | Five pictures shared; doc-md started and stopped (`SIGKILL`) the moment the first picture was in the attachment folder | At the stop: one of five pictures saved, no note, the item still in the inbox. After the next start: one note with five pictures, the first one not saved twice, the inbox empty, nothing set aside |
 | The inbox folder made read-only, then Safari → doc-md → Save | "Not saved: doc-md could not save this, so nothing was kept. Try again." OK goes back to Safari's share sheet; the inbox holds nothing |
+
+**On the phone (2026-12-22).** Sid reported "test passed". Two things she met on the way, neither a fault in what was saved: the first time, doc-md's card did not seem to appear in a browser's sheet (it did on the next try), and a shared note was not on the grid at once when the app was opened (it was a little later). Nothing on the screen says that a share is being taken in; that is #170. An attempt to look into the phone's group container from the Mac with `xcrun devicectl device info files --domain-type appGroupDataContainer` showed it without `share-inbox` both before and after shares that had arrived, so that listing says nothing about what the app wrote.
 
 Not checked in the simulator: the notice and Settings → Shared items with a real item (unit tests and the browser only), the guard against an item that stops the app twice (unit tests only), sync (the simulator's notes are not connected), that doc-md is absent from the sheet for a video or a file, and Photos' own "Options" switch for the location. In the simulator on this Mac everything is slow (the card takes about ten seconds to appear, a closed app about twenty to its first note), which says nothing about the phone.
 

@@ -1,18 +1,23 @@
-# M6, share into doc-md from other iPhone apps (#76): on your iPhone since 9:10 pm (2026-12-22). Your test is the next step
+# M6, share into doc-md from other iPhone apps (#76): your iPhone test PASSED (2026-12-22, 9:25 pm). Pushed, pull request open. Two words left: "testflight" and "merge"
 
-Branch `issue-76-share-extension`, in the worktree `.claude/worktrees/suspicious-shtern-800185` (not your main doc-md folder). Nothing is pushed. `main` is merged into the branch, with the #158 and #165 fixes.
+Branch `issue-76-share-extension`, in the worktree `.claude/worktrees/suspicious-shtern-800185` (not your main doc-md folder), pushed after your "test passed". `main` is merged into it, with the #158 and #165 fixes.
 
-**Where it stands (2026-12-22, 9:20 pm):**
-- The simulator pass with Safari's and Photos' real share sheets passed (8:08 to 8:33 pm, on your word "simulator").
-- You did the three steps in Apple's developer portal (8:07 pm) and signed in to Xcode (9:03 pm). **Both took:** the build for your phone is signed, app and share extension, for the shared folder `group.com.paperhurts.docmd`. I checked that on the built file with the same check the TestFlight workflow will run.
-- You said "phone" (9:04 pm) and "go ahead and merge" (9:05 pm). #165 merged as pull request #169 at 9:07 pm. The build went onto your phone over the cable at 9:10 pm, in place of the one that was there. Your notes stayed. I did not open the app.
-- **What is on the phone:** this branch plus the #165 fix, as a test build that carries its own files (it needs nothing from the Mac). It is the same code as the branch is now, with `main` merged in.
+**Where it stands (2026-12-22, 9:40 pm):**
+- The simulator pass passed (8:08 to 8:33 pm). Your portal steps and the Xcode sign-in took: the build for your phone is signed, app and share extension, for the shared folder.
+- The build is on your phone since 9:10 pm: this branch plus the #165 fix. **You tested it and said "test passed" at 9:25 pm**; you saw the page you saved text from twice, shared once from Safari and once from Brave.
+- What you met on the way: the first time, doc-md's card did not seem to appear in Brave, and a shared note showed a little later than you expected. Both shares had arrived. Nothing on the phone says "a shared note is on its way"; that is now #170.
+- **A correction:** while you were testing I told you that nothing had been written to the phone's shared folder and that the Brave share must have stopped before saving. That was wrong. The Mac tool I looked with shows that folder empty even after shares that arrived, so it says nothing about it.
+- Your notes app is open on the Mac since 9:21 pm ("doc-md (import test)"), started on your word. ⌘Q closes it.
 
 ## What I need from you
 
-**The test below, and then "test passed"** or the number of the step and what you saw. On "test passed" I push the branch and open the pull request.
+**1. "testflight"**, when you want it: I start the iOS (TestFlight) workflow on this branch. It is the only place where the store signing of both programs can be shown; the build for your phone tonight used development signing. It takes about half an hour on GitHub and loads nothing on the Mac. If its signing step fails, nothing is uploaded, and I tell you what it says. If it passes, the build appears in TestFlight; one share from that build is the last check.
 
-## Your iPhone test (about ten minutes)
+**2. "merge"**, after that (or before, if you would rather not wait for TestFlight): the pull request merges once its checks have passed, and #76 closes.
+
+**The test notes** are in your real notes, dated at the minutes you shared tonight. Deleting them is yours; I do not read or change your notes. Deleting a note leaves its pictures in the attachment folder (#140); the ones from this test are the files whose names start with `shared-`.
+
+## The iPhone test you ran (for the record)
 
 **What you share in this test goes into your real notes and syncs to your notes repository**, where it stays in the history even if you delete the notes afterwards. Share a page and pictures you do not mind keeping there.
 
@@ -29,9 +34,6 @@ Branch `issue-76-share-extension`, in the worktree `.claude/worktrees/suspicious
 
 Where doc-md sits in the share sheet on your phone I have not seen. In the simulator it was in the first row of apps. If it is not in the row: scroll the row to its end → **More** → doc-md.
 
-Tell me "test passed", or the number of the step and what you saw.
-
-**Afterwards.** The test leaves four notes in your notes, dated at the minutes you shared. Deleting them is yours; I do not read or change your notes. Deleting a note leaves its pictures in the attachment folder (#140); the ones from this test are the files whose names start with `shared-`.
 
 ## What you get
 - **doc-md in the share sheet** of other apps, for text, web links and pictures (up to ten at once).
@@ -64,12 +66,8 @@ Tell me "test passed", or the number of the step and what you saw.
 - **An independent review** of the code, before any device: a second reader, given my claims to break. It found no way to replace a note, to reach outside the shared folder, or to get a photo's location through. It did find nine other problems, all fixed with a failing test first; the worst were an oversized share that would have sat in the inbox for good, and a page title that could have put a second link into the note. The automated review of that fix found a tenth (one odd item could have stopped every later run), also fixed. The list is in `PROJECT_STATUS.md`.
 
 ## What nobody has checked yet
-- **Your iPhone**: the share sheet there, and a shared note reaching the Mac. That is the test above.
 - **Signing for TestFlight.** The build for your phone is signed correctly; the store build uses other profiles, and how Tauri's builder signs an extension in CI I have read in its source, not seen.
 - In the simulator I did not try: the notice for something that cannot become a note (tests and a browser only), a video or a file (doc-md should not be offered for those), and Photos' own switch that leaves the location out.
-
-## After that
-Push on your "test passed". Then, on your word, the iOS (TestFlight) workflow on the branch: it is the only place the store signing of both programs can be shown, and one share from that build is the last check before merging.
 
 ## The three portal steps, as you did them (for the record; `RELEASING.md` → Share extension has them too)
 developer.apple.com → Account → **Certificates, Identifiers & Profiles → Identifiers**: the App Group `group.com.paperhurts.docmd`; the App ID `com.paperhurts.docmd.share` (Explicit) with App Groups configured for that group; App Groups with that group added to `com.paperhurts.docmd`. The identifiers have no hyphen. The portal also accepts `group.com.paperhurts.doc-md`, which would be a different group that the build cannot use; you chose the one without the hyphen (8:02 pm). With `doc-md shared inbox` the portal answered "invalid identifier" at 7:57 pm; which box that was about I do not know.

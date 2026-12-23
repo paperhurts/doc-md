@@ -17,8 +17,8 @@ Plan approved by Sid 2026-12-22 (about 16:00). Branch cut from `main` at `bc827e
 - [x] 7a. Sid: three steps in Apple's developer portal (8:07 pm) and the sign-in to Xcode (9:03 pm; a first build at 8:38 pm had stopped with "No Accounts"). Both took: the device build of 9:09 pm is signed, app and extension, with the App Group (the workflow's own check, run on the IPA)
 - [x] 7b. `main` at `6d89a1e` merged in (pull request #169, the #165 fix, merged on Sid's word at 9:07 pm). `npm test` 1114 in 67 files. The phone build was made from the local-only branch `m6-phone-test-with-165` (this branch plus the #165 branch), whose `src` and `src-tauri` are the same as this branch after the merge
 - [x] 7c. Installed on Sid's iPhone over the cable, in place (9:10 pm, on her word "phone"); not opened by me
-- [ ] 7d. Sid's test on her iPhone (`tasks/user.md`, eight steps)
-- [ ] 8. On "test passed": push, pull request
+- [x] 7d. Sid's test on her iPhone (`tasks/user.md`, eight steps): "test passed" (9:25 pm). Shares from Safari and Brave arrived; the first card and one note showed late, which is #170 (filed)
+- [x] 8. On "test passed": `cargo test --no-default-features` 142, iOS check clean, `npm test` 1114; pushed, pull request opened
 - [ ] 9. On her word: the iOS (TestFlight) workflow on the branch (proves CI builds and signs both targets)
 - [ ] 10. Merge on her word; close #76; follow-ups filed
 - [x] Docs as of the build: README, `docs/MOBILE.md`, `docs/TECHNICAL_CONTEXT.md`, `RELEASING.md`, `PLAN.md` item 40, `PROJECT_STATUS.md`, `CHANGELOG.md`, `tasks/lessons.md` (three lessons, one of them the missing "check the Mac is awake"), `tasks/user.md`
