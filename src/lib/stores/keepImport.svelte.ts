@@ -27,6 +27,7 @@ import {
 import { syncStatus } from "../services/syncBackend";
 import { folderAsOnDisk } from "../services/vaultTree";
 import { settingsStore } from "./settings.svelte";
+import { syncStore } from "./sync.svelte";
 import { vaultStore } from "./vault.svelte";
 
 export type KeepImportPhase =
@@ -86,8 +87,10 @@ class KeepImportStore {
       }
       // The folders as they are on disk right now: their spelling decides where the notes go
       await vaultStore.refreshTree();
-      // The vault this import is for: the backend refuses its writes if another one is open by then
-      const { vaultId } = await syncStatus();
+      // The vault this import is for: the backend refuses its writes if another one is open by then.
+      // The sync store knows it already; asking the backend again would also ask the keychain,
+      // which can put a permission prompt up for something an import does not need (#158).
+      const vaultId = syncStore.status.vaultId || (await syncStatus()).vaultId;
       this.host = this.hostFor(source, vaultId);
       const scan = await scanExport(this.host, (done, total) => {
         this.phase = { kind: "scanning", done, total };

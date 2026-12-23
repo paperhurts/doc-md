@@ -30,9 +30,15 @@ keyring-core = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
+# Only to read the status code out of a failed keychain call, so the app can
+# say "the Mac was asleep" instead of the raw error (#158). Already in the
+# build through the store crate above; the versions have to stay in step, or
+# the code is no longer found and the raw error is shown again.
+security-framework = "3.7"
 
 [target.'cfg(target_os = "ios")'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["protected"] }
+security-framework = "3.7"
 # Background time to finish a sync after the app is put away (background.rs).
 # The same crates Tauri's own iOS layer is built on; no new code is pulled in.
 objc2 = "0.6"

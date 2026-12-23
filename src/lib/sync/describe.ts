@@ -4,6 +4,9 @@
  */
 import type { PassResult, SyncPreview } from "./types";
 
+/** The ways a vault's connection can be unknown (`SyncStatusInfo.keychain`, without "ok"). */
+export type Unread = "failed" | "refused" | "waiting" | "unasked";
+
 /** How the row should look: quiet, working, or asking for attention. */
 export type SyncTone = "off" | "ok" | "busy" | "warn" | "error";
 
@@ -18,8 +21,14 @@ export interface SyncSummary {
 export interface SyncSnapshot {
   connected: boolean;
   repo: string | null;
-  /** Why an existing connection cannot be used. */
+  /** Why there is no usable connection (the keychain's reason, or a damaged entry). */
   problem: string | null;
+  /**
+   * What the keychain said when asked for the connection; "ok" when left
+   * out. Anything else means the connection is not known, which is not the
+   * same as not connected (#158). See `SyncStatusInfo.keychain`.
+   */
+  keychain?: Unread | "ok";
   syncing: boolean;
   /** When the last pass that reached GitHub and finished ended, ms; null if never. */
   lastOkAt: number | null;
@@ -68,7 +77,19 @@ export function describeSync(snapshot: SyncSnapshot): SyncSummary {
   const { lastResult } = snapshot;
 
   if (!snapshot.connected) {
-    // A saved connection that can no longer be read
+    // The keychain was not read: nothing is known about the connection, and
+    // a saved one is still there. Never "Not connected".
+    if (snapshot.keychain === "waiting") {
+      return { label: "Waiting for the keychain", tone: "warn", detail: snapshot.problem ?? undefined };
+    }
+    if (snapshot.keychain === "failed" || snapshot.keychain === "refused") {
+      return { label: "Keychain could not be read", tone: "error", detail: snapshot.problem ?? undefined };
+    }
+    // The backend itself could not be asked: nothing is known, and the keychain is not to blame
+    if (snapshot.keychain === "unasked") {
+      return { label: "Sync status unavailable", tone: "error", detail: snapshot.problem ?? undefined };
+    }
+    // A saved connection that is damaged
     if (snapshot.problem) return { label: "Needs attention", tone: "error", detail: snapshot.problem };
     return { label: "Not connected", tone: "off" };
   }
@@ -126,6 +147,27 @@ export function describeSync(snapshot: SyncSnapshot): SyncSummary {
   // Files still waiting are part of the headline, wherever only the headline is shown
   const label = waiting > 0 ? `${synced}, ${waiting} waiting` : synced;
   return { label, tone: waiting > 0 ? "warn" : "ok", detail: notes.length ? `${notes.join(". ")}.` : undefined };
+}
+
+/**
+ * The paragraph under an unread keychain's status (Settings → Sync, both
+ * screens): what is still safe, and who asks the keychain next. `place` is
+ * "computer" or "phone".
+ */
+export function describeUnread(keychain: Unread, hasState: boolean, place: "computer" | "phone"): string {
+  // Only what is known to be true: a vault that never synced here may never
+  // have been connected at all
+  const safe = hasState
+    ? `This ${place === "phone" ? "phone" : "vault"} has synced before, so its connection should still be saved, with nothing about it changed. There is nothing to set up again.`
+    : `doc-md cannot tell whether this ${place === "phone" ? "phone" : "vault"} is connected until the keychain can be read. Nothing has been changed.`;
+  const back = place === "phone" ? "when you come back to the app" : "when you come back to this window, and every few minutes";
+  const next =
+    keychain === "waiting"
+      ? "Sync carries on by itself as soon as the keychain answers."
+      : keychain === "refused"
+        ? "After a no to its prompt, doc-md does not ask the keychain again by itself: press Try again when you want it to."
+        : `doc-md asks again by itself ${back}.`;
+  return `${safe} ${next}`;
 }
 
 /** One line for the log about a finished pass. File counts only, never names or text. */

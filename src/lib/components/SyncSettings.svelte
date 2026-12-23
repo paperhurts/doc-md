@@ -5,6 +5,11 @@
    * "Sync now", conflict copies and disconnect. The phone has its own screen
    * (mobile/MobileSync.svelte); both are thin views over the sync store.
    *
+   * When the keychain could not be read, or has not answered yet, the screen
+   * says so and offers "Try again", and nothing else. It must not show the
+   * Connect form then: a saved connection is still in the keychain, and
+   * connecting over it starts again as a first connect (#158).
+   *
    * The token field is the only place a token is ever typed. It goes from
    * this component straight to the backend (and from there to the OS
    * keychain) and the field is emptied at once.
@@ -13,7 +18,7 @@
   import { settingsStore } from "../stores/settings.svelte";
   import { dialogStore } from "../stores/dialogs.svelte";
   import { vaultStore } from "../stores/vault.svelte";
-  import { describePreview } from "../sync/describe";
+  import { describePreview, describeUnread } from "../sync/describe";
   import { defaultDeviceName } from "../services/platform";
 
   let { onopennote }: { onopennote: () => void } = $props();
@@ -23,6 +28,8 @@
 
   const pending = $derived(syncStore.pending);
   const connected = $derived(syncStore.status.connected);
+  /** Set when the keychain was not read, so the connection is not known: how it went. */
+  const unread = $derived(syncStore.status.keychain === "ok" ? null : syncStore.status.keychain);
   const summary = $derived(syncStore.summary);
   const previewText = $derived(
     pending ? describePreview(pending.preview, pending.info.repo, "computer") : null,
@@ -179,6 +186,31 @@
           Disconnect
         </button>
       </div>
+    </div>
+  {:else if unread}
+    <!-- Not "not connected": the keychain has not said. No form, no token field -->
+    <div class="space-y-2" data-testid="sync-unread">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <div class="text-sm" style="color: {toneColor};" data-testid="sync-status" role="status">
+            {summary.label}
+          </div>
+          {#if summary.detail}
+            <div class="text-xs" style="color: var(--text-secondary);">{summary.detail}</div>
+          {/if}
+        </div>
+        <button
+          class="shrink-0 px-3 py-1 text-xs hover:opacity-80 disabled:opacity-40"
+          style={buttonStyle}
+          disabled={syncStore.asking}
+          onclick={() => syncStore.retryKeychain()}
+        >
+          Try again
+        </button>
+      </div>
+      <p class="text-xs" style="color: var(--text-secondary);">
+        {describeUnread(unread, syncStore.status.hasState, "computer")}
+      </p>
     </div>
   {:else}
     <form class="space-y-3" onsubmit={connect}>

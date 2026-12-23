@@ -4,11 +4,18 @@
 // The backend is the in-memory mock: a fake GitHub seeded with "the Mac's"
 // notes (services/mockSync.ts).
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { EDIT_DELAY_MS, HEARTBEAT_EVENT, INTERVAL_MS, syncStore } from "./sync.svelte";
+import {
+  EDIT_DELAY_MS,
+  FOCUS_GAP_MS,
+  HEARTBEAT_EVENT,
+  INTERVAL_MS,
+  STATUS_EVENT,
+  syncStore,
+} from "./sync.svelte";
 import { vaultStore } from "./vault.svelte";
 import { settingsStore } from "./settings.svelte";
 import { emitMockEvent, mockBackend, resetMock, MOCK_VAULT_PATH } from "../services/mock";
-import { mockSync } from "../services/mockSync";
+import { MOCK_ASLEEP, MOCK_DENIED, mockKeychain, mockSync } from "../services/mockSync";
 import { getDebugLog, installDebugLog, clearDebugLog } from "../services/debugLog";
 import { BACKGROUND_HOOK } from "../services/background";
 import { isConflictCopy } from "../sync/plan";
@@ -677,6 +684,517 @@ describe("the app's own clock (a hidden desktop window)", () => {
     await syncStore.idle();
 
     expect(remote().requests).toEqual([]);
+  });
+});
+
+// Found on the Mac (2026-12-22, #158): the app was started while the Mac was
+// asleep, macOS could not show its keychain prompt, and Settings → Sync
+// showed the empty Connect form, as if the vault had never been connected.
+// The saved connection was in the keychain the whole time. Connecting again
+// "worked", and dropped the sync state: after that a note deleted on another
+// device comes back.
+describe("a keychain that cannot be read (#158)", () => {
+  const tick = () => emitMockEvent(HEARTBEAT_EVENT, null);
+  const focus = () => window.dispatchEvent(new Event("focus"));
+  /** Time passes, but no page timer fires. */
+  const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+  /** The app is started again: its window knows nothing yet. */
+  async function restarted() {
+    syncStore.resetForTests();
+    await vaultStore.init();
+    await syncStore.idle();
+  }
+
+  it("is not 'not connected': it says why, and nothing is forgotten", async () => {
+    await connected();
+    const state = await mockSync.loadState();
+    mockKeychain.fails(MOCK_ASLEEP);
+
+    await restarted();
+
+    expect(syncStore.status.connected).toBe(false);
+    expect(syncStore.status.keychain).toBe("failed");
+    expect(syncStore.summary).toEqual({ label: "Keychain could not be read", tone: "error", detail: MOCK_ASLEEP });
+    // The saved connection and the sync state are where they were
+    expect(state).not.toBeNull();
+    expect(await mockSync.loadState()).toBe(state);
+    mockKeychain.answers();
+    expect(await mockSync.status()).toMatchObject({ connected: true, repo: REPO });
+  });
+
+  it("Try again brings the connection back without a restart, with the sync state from before", async () => {
+    await connected();
+    const state = await mockSync.loadState();
+    // Meanwhile another device deletes a note. Only a pass that still has its
+    // state can tell "deleted there" from "never there": a first connect
+    // would upload the note again
+    remote().commitFiles({ "Ideas.md": null }, "Sync from iPhone");
+    mockKeychain.fails(MOCK_ASLEEP, 1);
+    await restarted();
+    expect(syncStore.status.keychain).toBe("failed");
+    expect(await mockSync.loadState()).toBe(state);
+
+    await syncStore.retryKeychain();
+    await syncStore.idle();
+
+    expect(syncStore.status).toMatchObject({ connected: true, repo: REPO, keychain: "ok" });
+    expect(syncStore.lastResult?.status).toBe("ok");
+    expect(syncStore.summary.label).toBe("Synced just now");
+    expect(await exists(IDEAS)).toBe(false);
+    expect(remote().text("Ideas.md")).toBeNull();
+  });
+
+  it("asks again by itself when the window gets the focus, but not right after an answer", async () => {
+    await connected();
+    mockKeychain.fails(MOCK_ASLEEP, 2);
+    await restarted();
+    const asked = mockKeychain.reads;
+    const start = Date.now();
+    /** The clock reads this long after the failed read (no page timer fires). */
+    const at = (ms: number) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(start + ms);
+    };
+
+    // A permission prompt that closes hands the focus back to the window.
+    // Asking again at that moment would open the next prompt.
+    at(500);
+    focus();
+    expect(mockKeychain.reads).toBe(asked);
+
+    at(FOCUS_GAP_MS + 1000);
+    focus();
+    vi.useRealTimers();
+    await syncStore.idle();
+    expect(mockKeychain.reads).toBe(asked + 1);
+    expect(syncStore.status.keychain).toBe("failed");
+
+    at(2 * (FOCUS_GAP_MS + 1000));
+    focus();
+    vi.useRealTimers();
+    await syncStore.idle();
+    expect(syncStore.status.connected).toBe(true);
+    expect(syncStore.lastResult?.status).toBe("ok");
+  });
+
+  it("asks again on the five-minute clock, not every minute", async () => {
+    await connected();
+    mockKeychain.fails(MOCK_ASLEEP, 1);
+    await restarted();
+    const asked = mockKeychain.reads;
+    vi.useFakeTimers();
+
+    later(60_000);
+    tick();
+    later(60_000);
+    tick();
+    expect(mockKeychain.reads).toBe(asked);
+
+    later(INTERVAL_MS);
+    tick();
+    vi.useRealTimers();
+    await syncStore.idle();
+
+    expect(syncStore.status.connected).toBe(true);
+    expect(syncStore.lastResult?.status).toBe("ok");
+  });
+
+  it("asks again when a sync is asked for (the phone app is shown), half a minute after the last answer", async () => {
+    await connected();
+    mockKeychain.fails(MOCK_ASLEEP, 1);
+    await restarted();
+    const asked = mockKeychain.reads;
+
+    await syncStore.request();
+    expect(mockKeychain.reads).toBe(asked);
+
+    vi.useFakeTimers();
+    later(FOCUS_GAP_MS + 1000);
+    const asking = syncStore.request();
+    vi.useRealTimers();
+    await asking;
+    await syncStore.idle();
+
+    expect(syncStore.status.connected).toBe(true);
+  });
+
+  it("says so while the keychain has not answered, and hears the answer without asking twice", async () => {
+    await connected();
+    remote().commitFiles({ "Ideas.md": null }, "Sync from iPhone");
+    mockKeychain.waits();
+
+    await restarted();
+
+    expect(syncStore.status.keychain).toBe("waiting");
+    expect(syncStore.summary.label).toBe("Waiting for the keychain");
+    expect(syncStore.summary.tone).toBe("warn");
+    expect(syncStore.summary.detail).toContain("answer that prompt");
+    const asked = mockKeychain.reads;
+
+    // "Try again" joins the question that is still open: no second prompt
+    await syncStore.retryKeychain();
+    expect(mockKeychain.reads).toBe(asked);
+    expect(syncStore.status.keychain).toBe("waiting");
+
+    // The user allows it: the backend tells the page, and sync carries on
+    mockKeychain.answers();
+    await syncStore.idle();
+    expect(syncStore.status).toMatchObject({ connected: true, repo: REPO, keychain: "ok" });
+    expect(syncStore.lastResult?.status).toBe("ok");
+    expect(await exists(IDEAS)).toBe(false);
+  });
+
+  it("nothing asks again by itself while the first question is still open", async () => {
+    await connected();
+    mockKeychain.waits();
+    await restarted();
+    const asked = mockKeychain.reads;
+    const status = vi.spyOn(mockSync, "status");
+    vi.useFakeTimers();
+
+    later(INTERVAL_MS * 2);
+    tick();
+    focus();
+    void syncStore.request();
+    vi.useRealTimers();
+    await syncStore.idle();
+
+    // The answer comes as an event; until then only "Try again" asks
+    expect(status).not.toHaveBeenCalled();
+    expect(mockKeychain.reads).toBe(asked);
+    expect(syncStore.status.keychain).toBe("waiting");
+  });
+
+  it("the keychain's answer is not lost when it crosses a question that still says 'waiting'", async () => {
+    await connected();
+    mockKeychain.waits();
+    await restarted();
+    // "Try again" is on its way back with "still waiting" at the moment the
+    // prompt is answered: the answer travels as an event and gets here first
+    const status = mockSync.status.bind(mockSync);
+    vi.spyOn(mockSync, "status").mockImplementation(async () => {
+      const stillWaiting = await status();
+      mockKeychain.answers();
+      return stillWaiting;
+    });
+
+    await syncStore.retryKeychain();
+    vi.restoreAllMocks();
+    await syncStore.idle();
+
+    expect(syncStore.status).toMatchObject({ connected: true, repo: REPO, keychain: "ok" });
+    expect(syncStore.lastResult?.status).toBe("ok");
+  });
+
+  it("takes a late answer only while the keychain is unread, and only for the open vault", async () => {
+    await connected();
+    const gone = {
+      vaultId: "mock",
+      connected: false,
+      repo: null,
+      branch: null,
+      problem: null,
+      keychain: "ok",
+      hasState: false,
+    };
+
+    // Connected and in step: an answer nobody is waiting for changes nothing
+    emitMockEvent(STATUS_EVENT, gone);
+    expect(syncStore.status.connected).toBe(true);
+
+    mockKeychain.waits();
+    await restarted();
+    emitMockEvent(STATUS_EVENT, { ...gone, vaultId: "another-vault" });
+    expect(syncStore.status.keychain).toBe("waiting");
+
+    mockKeychain.answers();
+    await syncStore.idle();
+    expect(syncStore.status.connected).toBe(true);
+  });
+
+  it("a late answer for the vault that was open before is not taken for the one that is open now", async () => {
+    await connected();
+    mockKeychain.waits();
+    await restarted();
+    // Another vault is opened, and its keychain entry needs a prompt as
+    // well. While that is being asked, the first vault's read ends.
+    vi.spyOn(mockSync, "status").mockImplementation(async () => {
+      emitMockEvent(STATUS_EVENT, {
+        vaultId: "mock",
+        connected: true,
+        repo: REPO,
+        branch: "main",
+        problem: null,
+        keychain: "ok",
+      });
+      return {
+        vaultId: "other-vault",
+        connected: false,
+        repo: null,
+        branch: null,
+        problem: "The keychain has not answered yet.",
+        keychain: "waiting",
+        hasState: false,
+      };
+    });
+
+    await syncStore.retryKeychain();
+
+    expect(syncStore.status).toMatchObject({ vaultId: "other-vault", connected: false, keychain: "waiting" });
+  });
+
+  // From the independent review: on the first question about a vault the
+  // store does not know the vault's id yet, and it used to drop the answer
+  // for that reason. The read was over, so nothing else ever came.
+  it("the keychain's answer is not lost when it crosses the very first question about a vault", async () => {
+    await connected();
+    mockKeychain.waits();
+    syncStore.resetForTests();
+    const status = mockSync.status.bind(mockSync);
+    vi.spyOn(mockSync, "status").mockImplementation(async () => {
+      const stillWaiting = await status();
+      mockKeychain.answers();
+      return stillWaiting;
+    });
+
+    await vaultStore.init();
+    vi.restoreAllMocks();
+    await syncStore.idle();
+
+    expect(syncStore.status).toMatchObject({ connected: true, repo: REPO, keychain: "ok" });
+  });
+
+  it("after a no to the prompt it does not ask again by itself, only on Try again", async () => {
+    await connected();
+    mockKeychain.refuses(MOCK_DENIED, 1);
+    await restarted();
+    expect(syncStore.status.keychain).toBe("refused");
+    expect(syncStore.summary).toEqual({ label: "Keychain could not be read", tone: "error", detail: MOCK_DENIED });
+    const asked = mockKeychain.reads;
+    vi.useFakeTimers();
+
+    // Coming back to the window, the five-minute clock, the phone being shown: none of them
+    later(INTERVAL_MS * 3);
+    focus();
+    tick();
+    void syncStore.request();
+    vi.useRealTimers();
+    await syncStore.idle();
+    expect(mockKeychain.reads).toBe(asked);
+    expect(syncStore.status.keychain).toBe("refused");
+
+    await syncStore.retryKeychain();
+    await syncStore.idle();
+    expect(syncStore.status.connected).toBe(true);
+  });
+
+  it("a prompt denied after the question gave up waiting is not followed by the next prompt", async () => {
+    await connected();
+    mockKeychain.waits();
+    await restarted();
+    const asked = mockKeychain.reads;
+    const start = Date.now();
+    vi.useFakeTimers();
+    vi.setSystemTime(start + 5 * 60_000);
+
+    // The person takes five minutes, then says no. The prompt closes and
+    // the window has the focus again.
+    mockKeychain.denies();
+    focus();
+    tick();
+    vi.useRealTimers();
+    await syncStore.idle();
+
+    expect(syncStore.status.keychain).toBe("refused");
+    expect(syncStore.status.problem).toBe(MOCK_DENIED);
+    expect(mockKeychain.reads).toBe(asked);
+  });
+
+  it("a late answer is also taken while the last one was a failure", async () => {
+    await connected();
+    mockKeychain.fails(MOCK_ASLEEP);
+    await restarted();
+    expect(syncStore.status.keychain).toBe("failed");
+
+    // Something else asked the backend meanwhile, and its read has ended
+    emitMockEvent(STATUS_EVENT, {
+      vaultId: "mock",
+      connected: false,
+      repo: null,
+      branch: null,
+      problem: MOCK_DENIED,
+      keychain: "refused",
+      hasState: true,
+    });
+
+    expect(syncStore.status.keychain).toBe("refused");
+  });
+
+  it("the window's focus and the clock at the same moment make one question", async () => {
+    await connected();
+    mockKeychain.fails(MOCK_ASLEEP, 1);
+    await restarted();
+    const status = vi.spyOn(mockSync, "status");
+    const start = Date.now();
+    vi.useFakeTimers();
+    vi.setSystemTime(start + INTERVAL_MS + 1000);
+
+    focus();
+    tick();
+    void syncStore.request();
+    vi.useRealTimers();
+    await syncStore.idle();
+
+    expect(status).toHaveBeenCalledTimes(1);
+    expect(syncStore.status.connected).toBe(true);
+  });
+
+  it("a sync asked for while the keychain is being asked waits for the answer and the pass", async () => {
+    await connected();
+    await vaultStore.editNote(IDEAS, (text) => `${text}typed before the phone was put away\n`);
+    mockKeychain.fails(MOCK_ASLEEP, 1);
+    await restarted();
+    // The keychain takes its time over the next question
+    let answer!: () => void;
+    const slow = new Promise<void>((resolve) => (answer = resolve));
+    const status = mockSync.status.bind(mockSync);
+    vi.spyOn(mockSync, "status").mockImplementation(async () => {
+      await slow;
+      return status();
+    });
+
+    // "Try again" was pressed a moment ago, and now the app is put away
+    void syncStore.retryKeychain();
+    let putAway = false;
+    const suspended = syncStore.beforeSuspend().then(() => (putAway = true));
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    // The system must not be told "done" while the question is still out
+    expect(putAway).toBe(false);
+
+    answer();
+    await suspended;
+    vi.restoreAllMocks();
+
+    expect(syncStore.status.connected).toBe(true);
+    expect(remote().text("Ideas.md")).toBe(`${IDEAS_TEXT}typed before the phone was put away\n`);
+  });
+
+  it("a vault that never synced gets no badge in the top bar, one that has does", async () => {
+    // A system without a keychain reports every vault as unread
+    mockKeychain.fails("Could not open the system keychain: no Secret Service is running");
+    await restarted();
+    expect(syncStore.status).toMatchObject({ keychain: "failed", hasState: false });
+    expect(syncStore.inTopBar).toBe(false);
+
+    mockKeychain.answers();
+    await syncStore.retryKeychain();
+    await connected();
+    expect(syncStore.inTopBar).toBe(true);
+    mockKeychain.fails(MOCK_ASLEEP);
+    await restarted();
+    expect(syncStore.status).toMatchObject({ keychain: "failed", hasState: true });
+    expect(syncStore.inTopBar).toBe(true);
+  });
+
+  it("before the first answer about a vault it is 'not known yet', never 'not connected'", async () => {
+    await connected();
+    let seen: { keychain: string; label: string; connectRefused: boolean } | null = null;
+    const status = mockSync.status.bind(mockSync);
+    vi.spyOn(mockSync, "status").mockImplementation(async () => {
+      if (!seen) {
+        seen = {
+          keychain: syncStore.status.keychain,
+          label: syncStore.summary.label,
+          connectRefused: !(await syncStore.connect(REPO, TOKEN)),
+        };
+      }
+      return status();
+    });
+
+    await restarted();
+    vi.restoreAllMocks();
+
+    expect(seen).toEqual({ keychain: "waiting", label: "Waiting for the keychain", connectRefused: true });
+    expect(syncStore.status.connected).toBe(true);
+  });
+
+  it("does not connect again while the keychain is unread: that would drop the sync state", async () => {
+    await connected();
+    const state = await mockSync.loadState();
+    mockKeychain.fails(MOCK_ASLEEP);
+    await restarted();
+
+    expect(await syncStore.connect(REPO, TOKEN)).toBe(false);
+
+    expect(syncStore.connectError).toContain("Try again");
+    expect(syncStore.pending).toBeNull();
+    expect(await mockSync.loadState()).toBe(state);
+  });
+
+  it("a status the backend could not give is 'unavailable', never 'not connected'", async () => {
+    await connected();
+    vi.spyOn(mockSync, "status").mockRejectedValue("Vault root resolve error: No such file or directory");
+
+    await restarted();
+
+    expect(syncStore.status.connected).toBe(false);
+    expect(syncStore.status.keychain).toBe("unasked");
+    expect(syncStore.summary.label).toBe("Sync status unavailable");
+    expect(syncStore.summary.tone).toBe("error");
+    expect(syncStore.summary.detail).toContain("Vault root resolve error");
+
+    vi.restoreAllMocks();
+    await syncStore.retryKeychain();
+    await syncStore.idle();
+    expect(syncStore.status.connected).toBe(true);
+  });
+
+  it("a vault opened again while its keychain prompt is open joins the same question", async () => {
+    await connected();
+    mockKeychain.waits();
+    await restarted();
+    const asked = mockKeychain.reads;
+
+    // The vault is opened once more (a reload, a switch away and back)
+    await vaultStore.init();
+    await syncStore.idle();
+    expect(syncStore.status.keychain).toBe("waiting");
+    expect(mockKeychain.reads).toBe(asked);
+
+    mockKeychain.answers();
+    await syncStore.idle();
+    expect(syncStore.status.connected).toBe(true);
+    expect(syncStore.lastResult?.status).toBe("ok");
+  });
+
+  it("a preview that was never agreed to is dropped as well when the answer comes late", async () => {
+    await syncStore.connect(REPO, TOKEN);
+    const head = remote().head();
+    mockKeychain.waits();
+    await restarted();
+
+    mockKeychain.answers();
+    await syncStore.idle();
+
+    expect(syncStore.status).toMatchObject({ connected: false, keychain: "ok" });
+    expect((await mockSync.status()).connected).toBe(false);
+    expect(remote().head()).toBe(head);
+  });
+
+  it("a connection whose preview was never agreed to is still dropped once the keychain answers", async () => {
+    await syncStore.connect(REPO, TOKEN);
+    const head = remote().head();
+    mockKeychain.fails(MOCK_ASLEEP, 1);
+    await restarted();
+    expect(syncStore.status.keychain).toBe("failed");
+
+    await syncStore.retryKeychain();
+    await syncStore.idle();
+
+    expect(syncStore.status).toMatchObject({ connected: false, keychain: "ok" });
+    expect((await mockSync.status()).connected).toBe(false);
+    expect(remote().head()).toBe(head);
   });
 });
 
