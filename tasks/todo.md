@@ -19,7 +19,8 @@ Plan approved by Sid 2026-12-22 (about 16:00). Branch cut from `main` at `bc827e
 - [x] 7c. Installed on Sid's iPhone over the cable, in place (9:10 pm, on her word "phone"); not opened by me
 - [x] 7d. Sid's test on her iPhone (`tasks/user.md`, eight steps): "test passed" (9:25 pm). Shares from Safari and Brave arrived; the first card and one note showed late, which is #170 (filed)
 - [x] 8. On "test passed": `cargo test --no-default-features` 142, iOS check clean, `npm test` 1114; pushed, pull request #172 opened. `main` merged in once more after that (pull request #171, one lesson; a conflict in `tasks/lessons.md` only)
-- [ ] 9. On her word ("testflight", 9:33 pm): the iOS (TestFlight) workflow on the branch (proves CI builds and signs both targets). Started 9:34 pm at `fc83ff2`, run 51229290691; result and one share from that build still to come
+- [x] 9. On her word ("testflight", 9:33 pm): the iOS (TestFlight) workflow on the branch, run 51229290691 at `fc83ff2`: passed at 9:44 pm. Preflight against Apple's API, both signatures with the App Group, upload accepted; build 0.3.0.9
+- [ ] 9b. Sid: one share from the TestFlight build on her phone
 - [ ] 10. Merge on her word; close #76; follow-ups filed
 - [x] Docs as of the build: README, `docs/MOBILE.md`, `docs/TECHNICAL_CONTEXT.md`, `RELEASING.md`, `PLAN.md` item 40, `PROJECT_STATUS.md`, `CHANGELOG.md`, `tasks/lessons.md` (the "check the Mac is awake" lesson came with `main` in the end, pull request #171), `tasks/user.md`
 - [x] Docs after the simulator: what the sheet looks like, what Safari and Photos hand over, the table in `docs/MOBILE.md`

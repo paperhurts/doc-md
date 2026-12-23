@@ -168,8 +168,9 @@ anything is uploaded, unless both are validly signed, both for the group,
 with the same version and build number. Without the group in its signature
 the extension finds no shared folder and can only say "Not saved".
 
-**How it is signed** (read from the Tauri CLI 2.13.0 source; not yet seen
-in a TestFlight build). With the API key set (CI), the Tauri CLI builds
+**How it is signed** (read from the Tauri CLI 2.13.0 source, and seen to
+work in the TestFlight run of 2026-12-22, build 0.3.0.9: both programs
+signed with the App Group, upload accepted). With the API key set (CI), the Tauri CLI builds
 without signing, signs the extension and then the app itself with each
 target's entitlements file, and lets `xcodebuild -exportArchive` re-sign for
 distribution. Without it (the Mac), Xcode signs both targets through the

@@ -1,4 +1,4 @@
-# M6, share into doc-md from other iPhone apps (#76): your iPhone test PASSED (2026-12-22, 9:25 pm). Pull request #172. The TestFlight run is under way; then one share from that build, and "merge"
+# M6, share into doc-md from other iPhone apps (#76): your iPhone test PASSED (2026-12-22, 9:25 pm). Pull request #172. The TestFlight run passed (build 0.3.0.9). Left: one share from that build, and "merge"
 
 Branch `issue-76-share-extension`, in the worktree `.claude/worktrees/suspicious-shtern-800185` (not your main doc-md folder), pushed after your "test passed". `main` is merged into it, with the #158 and #165 fixes.
 
@@ -11,7 +11,7 @@ Branch `issue-76-share-extension`, in the worktree `.claude/worktrees/suspicious
 
 ## What I need from you
 
-**1. One share from the TestFlight build.** You said "testflight" at 9:33 pm and I started the iOS (TestFlight) workflow on this branch at 9:34 pm (run 51229290691 on GitHub). The phone does not need to be on the cable: when the run has passed and Apple has processed the build, it shows up in the TestFlight app on your phone; install it there and share one thing into doc-md. Why this run: It is the only place where the store signing of both programs can be shown; the build for your phone tonight used development signing. It takes about half an hour on GitHub and loads nothing on the Mac. If its signing step fails, nothing is uploaded, and I tell you what it says. If it passes, the build appears in TestFlight; one share from that build is the last check.
+**1. One share from the TestFlight build.** You said "testflight" at 9:33 pm; the iOS (TestFlight) workflow ran on this branch from 9:34 to 9:44 pm and **passed**: Apple's records hold both programs and the shared folder, both programs are signed for the store with it, and the upload was accepted as **build 0.3.0.9**. The phone does not need to be on the cable. When Apple has processed the build (usually some minutes, sometimes longer), it shows up in the TestFlight app on your phone: install it there, then share one thing into doc-md and open doc-md. It should become a note as before. Installing it replaces tonight's test build; your notes stay.
 
 **2. "merge"**, after that (or before, if you would rather not wait for TestFlight): the pull request merges once its checks have passed, and #76 closes.
 
@@ -66,7 +66,7 @@ Where doc-md sits in the share sheet on your phone I have not seen. In the simul
 - **An independent review** of the code, before any device: a second reader, given my claims to break. It found no way to replace a note, to reach outside the shared folder, or to get a photo's location through. It did find nine other problems, all fixed with a failing test first; the worst were an oversized share that would have sat in the inbox for good, and a page title that could have put a second link into the note. The automated review of that fix found a tenth (one odd item could have stopped every later run), also fixed. The list is in `PROJECT_STATUS.md`.
 
 ## What nobody has checked yet
-- **Signing for TestFlight.** The build for your phone is signed correctly; the store build uses other profiles, and how Tauri's builder signs an extension in CI I have read in its source, not seen.
+- **A share from the TestFlight build on your phone.** The build itself is checked: the workflow built both programs, signed them for the store with the shared folder, and Apple accepted the upload.
 - In the simulator I did not try: the notice for something that cannot become a note (tests and a browser only), a video or a file (doc-md should not be offered for those), and Photos' own switch that leaves the location out.
 
 ## The three portal steps, as you did them (for the record; `RELEASING.md` → Share extension has them too)

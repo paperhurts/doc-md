@@ -1,7 +1,7 @@
 # Mobile App Design (Phase 13)
 
 Goal: a doc-md app on Sid's iPhone good enough to **retire Google Keep**. Android follows.
-Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPhone from TestFlight. M2, the Keep-style shell (#73), is done (2026-12-11). M3 sync (#21) is done (2026-12-12): Mac and iPhone stay in step through `paperhurts/dm-notes` (see "Sync engine"). M4, the Google Keep import (#74), is done (2026-12-21): Sid's own export was imported on the Mac and is on her phone, in Keep's order (see "Google Keep import from Takeout"). M5, photos (#75), is done (2026-12-22). M6, the share extension (#76), is built on `issue-76-share-extension` (2026-12-22); the simulator pass and Sid's iPhone test passed that evening; the TestFlight build is still to come (see "Share into doc-md").
+Status: **in progress.** M1 (#72) is done (2026-12-10): doc-md runs on Sid's iPhone from TestFlight. M2, the Keep-style shell (#73), is done (2026-12-11). M3 sync (#21) is done (2026-12-12): Mac and iPhone stay in step through `paperhurts/dm-notes` (see "Sync engine"). M4, the Google Keep import (#74), is done (2026-12-21): Sid's own export was imported on the Mac and is on her phone, in Keep's order (see "Google Keep import from Takeout"). M5, photos (#75), is done (2026-12-22). M6, the share extension (#76), is built on `issue-76-share-extension` (2026-12-22); the simulator pass and Sid's iPhone test passed that evening; the TestFlight workflow built and uploaded it from the branch (see "Share into doc-md").
 
 ## Decisions
 
@@ -399,7 +399,7 @@ Not in M5: several pictures at once (#156), a full-screen view on tap (#157), th
 
 ### As built (2026-12-22, branch `issue-76-share-extension`)
 
-**Checked so far:** unit and component tests (TypeScript, Rust, Swift), a real browser in mock mode with generated pictures, and the iOS 27.2 simulator with Safari's and Photos' real share sheets (table below: "Checked in the iOS simulator"). Signing for a phone is checked too (2026-12-22): a debug build made on the Mac is signed, app and extension, for the App Group. **Sid's test on her iPhone 16 Pro Max passed** that evening (9:25 pm) on that build: shares from Safari and from Brave became notes. **Not checked yet:** the TestFlight build, whose store signing uses other profiles.
+**Checked so far:** unit and component tests (TypeScript, Rust, Swift), a real browser in mock mode with generated pictures, and the iOS 27.2 simulator with Safari's and Photos' real share sheets (table below: "Checked in the iOS simulator"). Signing for a phone is checked too (2026-12-22): a debug build made on the Mac is signed, app and extension, for the App Group. **Sid's test on her iPhone 16 Pro Max passed** that evening (9:25 pm) on that build: shares from Safari and from Brave became notes. **The TestFlight workflow, run on the branch that evening, built, store-signed and uploaded both programs** (build 0.3.0.9; its check of both signatures passed). **Not checked yet:** a share from that TestFlight build on the phone.
 
 ```
 other app ─ share sheet ─► Share Extension (Swift, com.paperhurts.docmd.share)
