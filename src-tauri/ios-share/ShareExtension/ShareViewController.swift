@@ -40,6 +40,36 @@ final class ShareViewController: SLComposeServiceViewController {
         if sourceText == nil { showAttachedText() }
     }
 
+    /// The card's title, and under it what happens after Save (#164). This
+    /// program cannot sync: it sees neither the notes folder nor the sync
+    /// token, by design. Without the line, a share that has not reached the
+    /// computer yet looks lost.
+    ///
+    /// It stands here because it is always seen here. A row under the text
+    /// box (`configurationItems`) is the sheet's own place for such a line,
+    /// but on iOS 27 the card is too short for it: cut in half without the
+    /// keyboard, out of sight with it.
+    private static func makeHeading() -> UIView {
+        let name = UILabel()
+        name.text = "doc-md"
+        name.font = .systemFont(ofSize: 17, weight: .semibold)
+        let line = UILabel()
+        line.text = "Syncs when you open doc-md"
+        line.font = .systemFont(ofSize: 12)
+        line.textColor = .secondaryLabel
+        // Between Cancel and Save on a narrow phone: smaller, not cut off
+        line.adjustsFontSizeToFitWidth = true
+        line.minimumScaleFactor = 0.7
+        let both = UIStackView(arrangedSubviews: [name, line])
+        both.axis = .vertical
+        both.alignment = .center
+        // VoiceOver reads the two as one heading
+        both.isAccessibilityElement = true
+        both.accessibilityLabel = "doc-md. Syncs when you open doc-md"
+        both.accessibilityTraits = .header
+        return both
+    }
+
     /// Some apps attach the text they share instead of putting it into the
     /// box. The box is what the person sees and what gets saved, so that
     /// text is shown there, to be read, changed or removed like any other.
@@ -69,17 +99,24 @@ final class ShareViewController: SLComposeServiceViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        nameTheButton()
+        nameTheBar()
     }
 
     override func presentationAnimationDidFinish() {
         super.presentationAnimationDidFinish()
-        nameTheButton()
+        nameTheBar()
     }
 
-    /// The sheet's button says "Post", a word for social networks.
-    private func nameTheButton() {
-        navigationController?.navigationBar.topItem?.rightBarButtonItem?.title = "Save"
+    private lazy var heading = Self.makeHeading()
+
+    /// The sheet's button says "Post", a word for social networks; and its
+    /// title gets a second line. Both go on the item the bar shows, which is
+    /// the sheet's own: what this controller's `navigationItem` holds is not
+    /// taken over.
+    private func nameTheBar() {
+        guard let shown = navigationController?.navigationBar.topItem else { return }
+        shown.rightBarButtonItem?.title = "Save"
+        if shown.titleView !== heading { shown.titleView = heading }
     }
 
     /// Save is on while there is something to save: words in the box, a

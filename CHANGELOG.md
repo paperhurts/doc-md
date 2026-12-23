@@ -5,7 +5,7 @@
 ### Features
 - **Share into doc-md on the iPhone** (#76) — doc-md is in the share sheet of other apps: a link from Safari, selected text, or pictures from Photos (up to ten at once) become a new note. Choose doc-md, add a line of your own if you like, tap Save; the note is there the next time doc-md is opened, dated when you shared it.
   - A link carries the page's title. Text arrives as it was. Pictures get the same treatment as photos: made smaller, with location and camera details removed.
-  - Sharing works while doc-md is closed. A share reaches your other devices once doc-md has been opened on the phone (#164).
+  - Sharing works while doc-md is closed. A share reaches your other devices once doc-md has been opened on the phone, and the share card says so: "Syncs when you open doc-md" (#164).
   - Nothing shared is thrown away: if something cannot be turned into a note (a picture the phone cannot read, say), doc-md says so once and keeps it under Settings → Shared items, where you can try again or delete it.
   - If the app is stopped in the middle, the next start finishes the job: every share becomes one note, not none and not two.
 - **Preview mode shows escaped characters as themselves** — `\<`, `\*`, `` \` `` and the like show without their backslash away from the line you are editing, as the Split preview always did; the cards on the phone's home grid do the same. A link whose text holds an address keeps it: only the link's destination is hidden.

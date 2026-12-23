@@ -1,3 +1,21 @@
+# #164: the share card now says when a share syncs. BUILT on a branch; needs your look
+
+Branch `issue-164-share-card-says-when` in your doc-md folder (the main checkout). **Nothing is pushed.** You chose this on 2026-12-23 ("A.").
+
+## What you get
+Under the title of the card that comes up when you share something to doc-md, there is a small grey line: **"Syncs when you open doc-md"**. When a share syncs has not changed.
+
+## What I checked
+In the iPhone simulator, sharing a page from Safari: the line shows with the keyboard up, without it, and in dark mode, and Save still works. Not checked: a small iPhone, and VoiceOver. No automated test covers the line, because iOS draws the card.
+
+## Your look, either way
+- **From TestFlight (no cable):** tell me **"TestFlight for 164"**. I push the branch and run the TestFlight workflow on it. The build also has the faster opening (#168) and "Adding 1 shared item…" (#170). When it has arrived on your phone, share any page from Safari to doc-md.
+- **Over the cable:** plug the phone in, unlock it, and tell me **"164 on the phone"**.
+
+You should see the line under "doc-md", between Cancel and Save. Then tell me **"164 passed"**, or what you saw. The pull request merges on your word.
+
+---
+
 # #170, a shared note says it is on its way: DONE. Your test passed, and it merged on your word as pull request #175 (2026-12-23). Nothing left for you
 
 Branch `issue-170-shared-note-on-its-way` (2026-12-22, late evening), in the worktree `.claude/worktrees/exciting-rosalind-015603`. Only the app's pages changed; the share sheet and the Rust side are as they were.
