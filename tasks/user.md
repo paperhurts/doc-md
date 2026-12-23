@@ -1,4 +1,4 @@
-# #170, a shared note says it is on its way: built, waiting for your test on the iPhone. Nothing is pushed
+# #170, a shared note says it is on its way: ON YOUR PHONE since 4:48 pm (2026-12-23), waiting for your test. Nothing is pushed
 
 Branch `issue-170-shared-note-on-its-way` (2026-12-22, late evening), in the worktree `.claude/worktrees/exciting-rosalind-015603`. Only the app's pages changed; the share sheet and the Rust side are as they were.
 
@@ -12,25 +12,27 @@ Branch `issue-170-shared-note-on-its-way` (2026-12-22, late evening), in the wor
 
 **The slow first share card:** nothing in doc-md's share sheet runs before the card shows that could take time, so there is nothing of ours to make lighter. The README now says that the first share after an install or update can take a moment, and to choose doc-md again if nothing appears. I have not measured how long that first card takes on a phone; step 1 below looks at it once more.
 
-## I need three things from you
+## The test (about five minutes)
 
-1. **The word "phone"**, with the phone unlocked and on the cable. I then build this branch for it (about ten minutes of building on the Mac, one build at a time, the coordinator is told) and install it over the cable, in place: your notes on the phone stay. If iOS refuses the install I stop and tell you. I will not remove the app from the phone: that would remove the notes on it.
-2. **The five steps below.** What you share goes into your real notes and syncs to your notes repository, as last time. Share pages and pictures you do not mind keeping there.
-3. **An OK for what the docs say from your phone's log**, which would be public once this is pushed (`docs/MOBILE.md`, `PROJECT_STATUS.md`, `PLAN.md`): that for that evening's shares the share's own part of the wait was "short, under the half second the plan had taken as long", that the first read of the notes is the larger part of a start, and that every share became a note at the next start or the next time the app came to the front. No number and nothing about your notes is in it. Say "leave it out" and I do.
+**What is on your phone:** a test build that holds this fix **and #168** (the shorter wait on "Opening your notes…"), installed over the cable in place on your word "phone" (2026-12-23, 4:48 pm). Your notes stayed. You can pass or fail each of the two on its own. I have not run these steps: they need your phone.
+
+What you share goes into your real notes and syncs to your notes repository, as last time. Share pages and pictures you do not mind keeping there.
 
 | # | Do this | You should see |
 |---|---|---|
-| 1 | Safari, any page → Share → **doc-md**. This is the first share after the install | The card (Cancel, "doc-md", Save). Is it there at once, or does it take a moment? If nothing comes, choose doc-md again. Then **Save** |
-| 2 | Open doc-md (it was not swiped away, so it comes back from the background) | The note is on the grid at once, or the line "Adding 1 shared item…" shows above the bottom bar until it is |
-| 3 | Swipe doc-md away in the app switcher. Safari: share a second page → doc-md → Save. Open doc-md | "Opening your notes…", and above the bottom bar "Adding 1 shared item…". Then the grid, with the new note, and the line gone |
-| 4 | Photos: Select, three photos → Share → doc-md → Save. Open doc-md | The line stays for the seconds the pictures take. Then one note with the three pictures, and the line gone |
-| 5 | Menu (☰) → Settings → Debug log. Find the newest lines that start with `[share]` | Lines like `[share] 1 added, 0 set aside, 0 left in … ms; on the grid … ms after the app started`. Tell me the two numbers of each, or leave the phone on the cable and I read them the way I did tonight (times only) |
+| 1 | Do not open doc-md yet. Safari, any page → Share → **doc-md** | The card (Cancel, "doc-md", Save). Is it there at once, or does it take a moment? If nothing comes, choose doc-md again. Then **Save** |
+| 2 | Open doc-md. It is a fresh start, because the install closed it | "Opening your notes…", then the grid with the new note. Above the bottom bar "Adding 1 shared item…" may show for a moment; if everything is quick you may not see it |
+| 3 | Go back to Safari without swiping doc-md away. Share a second page → doc-md → Save. Return to doc-md | The note is on the grid at once or nearly so, most likely without the line |
+| 4 | Swipe doc-md away in the app switcher. Photos: Select, three photos → Share → doc-md → Save. Open doc-md | "Adding 1 shared item…" above the bottom bar for as long as the pictures take. Then one note with the three pictures, and the line is gone. This is the step where the line should be easy to see |
+| 5 | Tap ☰ → Settings → Debug log | The menu opens at the first tap. In the log, the newest line that starts with `[vault] indexed:` ends like `in 240 ms (reading 150 ms)`: that is #168. The lines that start with `[share]` end with times: that is #170. Read them to me, or leave the phone on the cable and say so, and I read the times only |
 
-I have not run these five steps: they need your phone. What I ran is below.
+Then tell me **"170 passed"** and **"168 passed"**, or what you saw instead.
+
+**Still open, whenever you like:** an OK for what the docs say from your phone's log, which would be public once this is pushed (`docs/MOBILE.md`, `PROJECT_STATUS.md`, `PLAN.md`): that for the evening of 2026-12-22 the share's own part of the wait was "short, under the half second the plan had taken as long", that the first read of the notes is the larger part of a start, and that every share became a note at the next start or the next time the app came to the front. No number and nothing about your notes is in it. Say "leave it out" and I do.
 
 After the test the phone carries this test build until the next TestFlight build replaces it. A test build is slower than a TestFlight build, so the numbers that count come after the merge: one share from the TestFlight build, and the same line in the debug log. I will give you the build number to wait for.
 
-On **"test passed"** I push the branch and open the pull request. It merges only on your word.
+On **"170 passed"** I push the branch and open the pull request. #168 goes first, then this one; each merges only on your word.
 
 ## What I checked myself
 
