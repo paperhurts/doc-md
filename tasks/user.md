@@ -1,25 +1,25 @@
-# M6, share into doc-md from other iPhone apps (#76): your iPhone test PASSED (2026-12-22, 9:25 pm). Pull request #172. The TestFlight build 0.3.0.9 is on your phone and sharing works from it. One word left: "merge"
+# M6, share into doc-md from other iPhone apps (#76): DONE. Your iPhone test passed, and it merged on your word as pull request #172 (2026-12-22). Nothing left for you
 
-Branch `issue-76-share-extension`, in the worktree `.claude/worktrees/suspicious-shtern-800185` (not your main doc-md folder), pushed after your "test passed". `main` is merged into it, with the #158 and #165 fixes.
+Branch `issue-76-share-extension`, from the worktree `.claude/worktrees/suspicious-shtern-800185`. It was pushed after your "test passed" (9:25 pm) and merged on your "merge" (10:22 pm), once its checks had passed. #76 closed with it. **This was the last piece of the phone plan's first stage (M1 to M6):** doc-md on the iPhone now syncs, imports from Keep, takes photos, and takes what other apps share.
 
-**Where it stands (2026-12-22, 9:40 pm):**
-- The simulator pass passed (8:08 to 8:33 pm). Your portal steps and the Xcode sign-in took: the build for your phone is signed, app and share extension, for the shared folder.
-- The build is on your phone since 9:10 pm: this branch plus the #165 fix. **You tested it and said "test passed" at 9:25 pm**; you saw the page you saved text from twice, shared once from Safari and once from Brave.
-- What you met on the way: the first time, doc-md's card did not seem to appear in Brave, and a shared note showed a little later than you expected. Both shares had arrived. Nothing on the phone says "a shared note is on its way"; that is now #170.
-- **A correction:** while you were testing I told you that nothing had been written to the phone's shared folder and that the Brave share must have stopped before saving. That was wrong. The Mac tool I looked with shows that folder empty even after shares that arrived, so it says nothing about it.
-- Your notes app is open on the Mac since 9:21 pm ("doc-md (import test)"), started on your word. ⌘Q closes it.
+**What is on your phone:** build 0.3.0.9 from TestFlight, which is exactly what merged, apart from documentation.
 
-## What I need from you
+**Optional, whenever you like:**
+- **The test notes** are in your real notes, dated at the minutes you shared tonight. Deleting them is yours; I do not read or change your notes. Deleting a note leaves its pictures in the attachment folder (#140); the ones from this test are the files whose names start with `shared-`.
+- **Your notes app on the Mac** ("doc-md (import test)") is open since 9:21 pm, started on your word. ⌘Q closes it.
+- **Left on the Mac by this work,** removed only on your word: a branch that exists only here (`m6-phone-test-with-165`, the build for your phone was made from it), and the test notes inside the iOS simulator.
 
-**"merge"**, when you want it. Pull request #172 has both of its checks green and nothing else in its way; on your word it merges, and #76 closes.
+**A correction I owe you, kept here:** while you were testing I told you that nothing had been written to the phone's shared folder and that the Brave share must have stopped before saving. That was wrong. The Mac tool I looked with shows that folder empty even after shares that arrived, so it says nothing about it.
+
+## How the evening went (for the record)
+- The simulator pass passed (8:08 to 8:33 pm). Your portal steps (8:07 pm) and the Xcode sign-in (9:03 pm) took: the build for your phone was signed, app and share extension, for the shared folder.
+- That build went onto your phone at 9:10 pm: this branch plus the #165 fix. You tested it and said "test passed" at 9:25 pm; you saw the page you saved text from twice, shared once from Safari and once from Brave.
 
 **What happened with TestFlight (for the record).** You said "testflight" at 9:33 pm; the workflow ran on this branch from 9:34 to 9:44 pm and passed: Apple's records hold both programs and the shared folder, both programs are signed for the store with it, and the upload was accepted as build 0.3.0.9. TestFlight first offered you the older build 0.3.0.8 (this afternoon's `main`, without the #165 fix and without sharing), because Apple had not finished processing 0.3.0.9; you installed that and noticed #165 was missing. I should have given you the build number to wait for before you opened TestFlight. By 10:16 pm the phone had 0.3.0.9 (I read the installed build over the cable), and you shared from it: a recipe from a site's print view, with its text, "working great".
 
 **Two things from your sharing tonight, both written down:**
 - A shared page arrives as a link, because a browser hands over only the address and the title. To get the text, select it and use **Share…** in the selection's own menu; the browser's Share button sends the link. Sharing a page with its text and pictures is an idea, #173, with your print-to-PDF route added to it (doc-md is not offered there, because it takes text, links and pictures, not files).
 - Nothing on the phone says a shared note is on its way, so the first one looked lost for a moment: #170.
-
-**The test notes** are in your real notes, dated at the minutes you shared tonight. Deleting them is yours; I do not read or change your notes. Deleting a note leaves its pictures in the attachment folder (#140); the ones from this test are the files whose names start with `shared-`.
 
 ## The iPhone test you ran (for the record)
 

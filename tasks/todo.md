@@ -1,6 +1,6 @@
 # Session scratchpad
 
-## 2026-12-22: M6, share into doc-md from other iPhone apps (#76). IN PROGRESS on `issue-76-share-extension`
+## 2026-12-22: M6, share into doc-md from other iPhone apps (#76). DONE: merged on Sid's word as pull request #172 (10:22 pm)
 
 Plan approved by Sid 2026-12-22 (about 16:00). Branch cut from `main` at `bc827e3`; baseline `npm test`: 929 tests in 62 files. Worktree `.claude/worktrees/suspicious-shtern-800185`.
 
@@ -21,10 +21,11 @@ Plan approved by Sid 2026-12-22 (about 16:00). Branch cut from `main` at `bc827e
 - [x] 8. On "test passed": `cargo test --no-default-features` 142, iOS check clean, `npm test` 1114; pushed, pull request #172 opened. `main` merged in once more after that (pull request #171, one lesson; a conflict in `tasks/lessons.md` only)
 - [x] 9. On her word ("testflight", 9:33 pm): the iOS (TestFlight) workflow on the branch, run 51229290691 at `fc83ff2`: passed at 9:44 pm. Preflight against Apple's API, both signatures with the App Group, upload accepted; build 0.3.0.9
 - [x] 9b. Sid: shares from the TestFlight build 0.3.0.9 on her phone work (about 10:15 pm; she first got the older 0.3.0.8 from TestFlight and noticed #165 missing). Her print-to-PDF idea is a comment on #173
-- [ ] 10. Merge on her word; close #76; follow-ups filed
+- [x] 10. Merged on her word ("merge", 10:22 pm) as pull request #172; #76 closes with it; follow-ups filed: #163, #164, #170, #173
+- [ ] Left on the Mac, each on her word: the local-only branch `m6-phone-test-with-165`; the simulator's test notes
 - [x] Docs as of the build: README, `docs/MOBILE.md`, `docs/TECHNICAL_CONTEXT.md`, `RELEASING.md`, `PLAN.md` item 40, `PROJECT_STATUS.md`, `CHANGELOG.md`, `tasks/lessons.md` (the "check the Mac is awake" lesson came with `main` in the end, pull request #171), `tasks/user.md`
 - [x] Docs after the simulator: what the sheet looks like, what Safari and Photos hand over, the table in `docs/MOBILE.md`
-- [ ] Docs again after the phone test
+- [x] Docs again after the phone test, the TestFlight run and the merge
 
 ## 2026-12-22: #165, bare cards on the phone's home grid on opening. DONE: Sid's look passed, merged on her word as pull request #169 (9:07 pm), #165 closed
 
