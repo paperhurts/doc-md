@@ -768,6 +768,7 @@ Two things from its list are left as they are: the store asks again every five m
 - #157 — Phone: tap a picture to see it full screen
 - #168 — Phone: measure the first read of the notes on opening, and make it faster if it is long (follow-up of #165; the time is in the phone's debug log)
 - #170 — Phone: after a share, nothing says the note is on its way; the first card and the note can appear late
+- #173 — Phone (idea): share a web page with its text and pictures, not only its link
 - #111 — Sync: a note renamed on one device and edited on the other ends up as two notes
 - #112 — Phone: pull down on the home grid to sync
 - #113 — Sync conflicts: a screen to compare both versions and pick
