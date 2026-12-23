@@ -78,6 +78,8 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           BUNDLE_ID: com.paperhurts.docmd
+          # The share extension (#76) is signed separately, under its own ID
+          SHARE_BUNDLE_ID: com.paperhurts.docmd.share
         run: |
           ruby <<'RUBY'
           require "openssl"; require "base64"; require "json"; require "net/http"
@@ -105,8 +107,25 @@ jobs:
           else abort "::error::App Store Connect API returned HTTP #{code}"
           end
           puts "API key accepted (HTTP 200)"
-          abort "::error::Bundle ID #{bundle} is not registered (developer.apple.com -> Identifiers)" if ids.to_a.empty?
-          puts "Bundle ID registered"
+          # The app and its share extension are two App IDs, and both have
+          # to carry the App Groups capability: the extension hands shares
+          # to the app through a folder of that group. Automatic signing
+          # does not set this up (RELEASING.md -> iOS -> Share extension).
+          # The filter may answer with other IDs that begin the same way, so
+          # the exact one is picked out.
+          [bundle, ENV.fetch("SHARE_BUNDLE_ID")].each do |identifier|
+            code, ids = get.("bundleIds?filter%5Bidentifier%5D=#{identifier}")
+            abort "::error::App Store Connect API returned HTTP #{code} for #{identifier}" if code != 200
+            found = ids.to_a.find { |entry| entry.dig("attributes", "identifier") == identifier }
+            abort "::error::Bundle ID #{identifier} is not registered (developer.apple.com -> Identifiers; RELEASING.md -> iOS -> Share extension)" unless found
+            puts "Bundle ID #{identifier} registered"
+            code, capabilities = get.("bundleIds/#{found["id"]}/bundleIdCapabilities")
+            abort "::error::Could not read the capabilities of #{identifier} (HTTP #{code})" if code != 200
+            unless capabilities.to_a.any? { |entry| entry.dig("attributes", "capabilityType") == "APP_GROUPS" }
+              abort "::error::#{identifier} does not have the App Groups capability (developer.apple.com -> Identifiers -> #{identifier}; RELEASING.md -> iOS -> Share extension)"
+            end
+            puts "App Groups enabled on #{identifier}"
+          end
           code, apps = get.("apps?filter%5BbundleId%5D=#{bundle}")
           abort "::error::No App Store Connect app record for #{bundle} (HTTP #{code})" if code != 200 || apps.to_a.empty?
           puts "App record found"
@@ -157,6 +176,49 @@ jobs:
         run: |
           if [ -n "$TEAM_OVERRIDE" ]; then export APPLE_DEVELOPMENT_TEAM="$TEAM_OVERRIDE"; fi
           npm run tauri ios build -- --ci --export-method app-store-connect --build-number "$BUILD_NUMBER"
+
+      # The IPA holds two signed programs: the app, and the share extension
+      # inside it (#76). Both must be validly signed, both for the App Group
+      # they hand shares through, and with the same version, or sharing
+      # fails on the phone without a word (the extension finds no shared
+      # folder). Checked here, before anything is uploaded.
+      - name: Check the app and the share extension are both signed
+        env:
+          APP_GROUP: group.com.paperhurts.docmd
+          SHARE_BUNDLE_ID: com.paperhurts.docmd.share
+        run: |
+          ipa=$(ls src-tauri/gen/apple/build/arm64/*.ipa)
+          work=$(mktemp -d)
+          unzip -q "$ipa" -d "$work"
+          app=$(ls -d "$work"/Payload/*.app)
+          extension="$app/PlugIns/doc-md-share.appex"
+          if [ ! -d "$extension" ]; then
+            echo "::error::The IPA has no share extension (PlugIns/doc-md-share.appex)"
+            exit 1
+          fi
+          plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Info.plist"; }
+          for bundle in "$app" "$extension"; do
+            name=$(basename "$bundle")
+            if ! codesign --verify --strict "$bundle"; then
+              echo "::error::$name is not validly signed"
+              exit 1
+            fi
+            if ! codesign -d --entitlements - --xml "$bundle" 2>/dev/null | grep -q "<string>$APP_GROUP</string>"; then
+              echo "::error::$name is not signed for the App Group $APP_GROUP"
+              exit 1
+            fi
+            echo "$name: signed, with the App Group ($(plist "$bundle" CFBundleIdentifier), $(plist "$bundle" CFBundleShortVersionString) build $(plist "$bundle" CFBundleVersion))"
+          done
+          if [ "$(plist "$extension" CFBundleIdentifier)" != "$SHARE_BUNDLE_ID" ]; then
+            echo "::error::The share extension's bundle ID is $(plist "$extension" CFBundleIdentifier), not $SHARE_BUNDLE_ID"
+            exit 1
+          fi
+          for key in CFBundleShortVersionString CFBundleVersion; do
+            if [ "$(plist "$app" "$key")" != "$(plist "$extension" "$key")" ]; then
+              echo "::error::$key differs: app $(plist "$app" "$key"), share extension $(plist "$extension" "$key")"
+              exit 1
+            fi
+          done
 
       - name: Keep the IPA
         uses: actions/upload-artifact@v4

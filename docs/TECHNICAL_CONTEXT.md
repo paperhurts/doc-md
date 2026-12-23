@@ -148,6 +148,18 @@ What is mapped to what, and what a run guarantees: `docs/MOBILE.md` → "Google 
 - **Tests:** `keepImport.test.ts` (converter, per fixture), `keepImportRun.test.ts` (run against an in-memory export and vault, and one import taken through sync to a second `MemoryVault`), `KeepImportDialog.svelte.test.ts` (the flow against the mock backend), Rust tests in `keep_import.rs` and `sync/files.rs`.
 - **A real export:** `node scripts/keep-check.mjs survey <Takeout/Keep>` (counts and key names only) and `verify <Takeout/Keep> <vault>` (checks an import against the export, sharing no code with the importer). Never commit anything from a real export; fixtures are invented.
 
+### Share inbox (#76, iOS)
+What a share becomes, and what a run guarantees: `docs/MOBILE.md` → "Share into doc-md". Where things are:
+
+- **`src-tauri/ios-share/ShareExtension/ShareViewController.swift`**: the sheet iOS shows for "doc-md" in another app's share sheet. A separate program, pure Swift, no Rust; it writes one item into the App Group container and exits.
+- **`src-tauri/ios-share/ShareInboxKit/`** (Swift package, Foundation only): `ShareItem` (the `item.json` model) and `ShareInbox` (the id, and the write into a `.tmp-` folder that is renamed when finished). The extension target compiles these files directly; the package exists for `swift test`.
+- **`src-tauri/gen/apple/project.yml`**: the `doc-md-share` target, embedded in the app, and the App Group in both targets' entitlements. After changing it: `RELEASING.md` → The Xcode project.
+- **`src-tauri/src/share_inbox.rs`**: the container lookup (`objc2`, iOS only) and the commands over it. The inbox functions take a root folder, so they are tested with temporary folders on any platform. The note is written with `sync::files::place` (create-only: `written` / `same` / `taken`), which the Keep import uses too.
+- **`src/lib/services/shareInbox.ts`** (pure; files behind `ShareInboxHost`): `parseShareItem`, `shareNoteText`, `drainShareInbox`. **`shareInboxText.ts`**: the wording.
+- **`src/lib/services/shareInboxBackend.ts`** wraps the commands; outside Tauri it loads **`mockShare.ts`**, an inbox in memory (`window.__docmdMockShare.put(id, json, files)` stands in for the share sheet).
+- **`src/lib/stores/shareInbox.svelte.ts`**: runs the drain when a vault is ready and when the phone shell comes to the front, one run at a time; pictures through `makePictureSafe` (`photos.ts`), writes through `vaultStore.queued()`, then `vaultStore.filesAdded()`. Counts tries at an item's pictures in `localStorage` (`doc-md-share-attempts`). **`components/ShareNotice.svelte`** and the "Shared items" section of `mobile/MobileSettings.svelte` show what was set aside.
+- **Tests:** `shareInbox.test.ts` (reading, note text, the run against an in-memory phone, including a stop after every single step), `MobileApp.share.test.ts` (the phone shell in mock mode), `shareExtensionProject.test.ts` (the names shared by the Xcode spec, the entitlements, Swift, Rust and the Info.plist), Rust tests in `share_inbox.rs`, Swift tests in `ShareInboxKit/Tests`. The invented items in `src/lib/services/__fixtures__/share-inbox/` are read by the TypeScript and the Swift tests.
+
 ### Security
 - All file commands validate paths are within the vault boundary (path traversal protection)
 - CSP enabled in `tauri.conf.json`; `connect-src ipc:` means the webview itself cannot reach the network

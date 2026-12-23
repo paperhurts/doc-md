@@ -1,6 +1,85 @@
-# #165: the phone's home grid showed bare cards on opening. FIXED; your look on the phone passed (2026-12-22, 7:48 pm). Pushed; the pull request merges on your word
+# M6, share into doc-md from other iPhone apps (#76): DONE. Your iPhone test passed, and it merged on your word as pull request #172 (2026-12-22). Nothing left for you
 
-Branch `issue-165-home-grid-loading` in your doc-md folder (the main checkout). **You looked at it on your phone on 2026-12-22 and reported "165 passed" (7:48 pm).** I pushed the branch after that and opened its pull request, which closes #165 when it merges. **One step left for you: say the word to merge it.** After the merge, a TestFlight run puts it on the phone without the Mac. Since 2026-12-22, 7:45 pm the branch also holds `main` as of pull request #167 (the #158 keychain fix), so the build on your phone has both changes, the same as `main` will after this merges.
+Branch `issue-76-share-extension`, from the worktree `.claude/worktrees/suspicious-shtern-800185`. It was pushed after your "test passed" (9:25 pm) and merged on your "merge" (10:22 pm), once its checks had passed. #76 closed with it. **This was the last piece of the phone plan's first stage (M1 to M6):** doc-md on the iPhone now syncs, imports from Keep, takes photos, and takes what other apps share.
+
+**What is on your phone:** build 0.3.0.9 from TestFlight, which is exactly what merged, apart from documentation.
+
+**Optional, whenever you like:**
+- **The test notes** are in your real notes, dated at the minutes you shared tonight. Deleting them is yours; I do not read or change your notes. Deleting a note leaves its pictures in the attachment folder (#140); the ones from this test are the files whose names start with `shared-`.
+- **Your notes app on the Mac** ("doc-md (import test)") is open since 9:21 pm, started on your word. ⌘Q closes it.
+- **Left on the Mac by this work,** removed only on your word: a branch that exists only here (`m6-phone-test-with-165`, the build for your phone was made from it), and the test notes inside the iOS simulator.
+
+**A correction I owe you, kept here:** while you were testing I told you that nothing had been written to the phone's shared folder and that the Brave share must have stopped before saving. That was wrong. The Mac tool I looked with shows that folder empty even after shares that arrived, so it says nothing about it.
+
+## How the evening went (for the record)
+- The simulator pass passed (8:08 to 8:33 pm). Your portal steps (8:07 pm) and the Xcode sign-in (9:03 pm) took: the build for your phone was signed, app and share extension, for the shared folder.
+- That build went onto your phone at 9:10 pm: this branch plus the #165 fix. You tested it and said "test passed" at 9:25 pm; you saw the page you saved text from twice, shared once from Safari and once from Brave.
+
+**What happened with TestFlight (for the record).** You said "testflight" at 9:33 pm; the workflow ran on this branch from 9:34 to 9:44 pm and passed: Apple's records hold both programs and the shared folder, both programs are signed for the store with it, and the upload was accepted as build 0.3.0.9. TestFlight first offered you the older build 0.3.0.8 (this afternoon's `main`, without the #165 fix and without sharing), because Apple had not finished processing 0.3.0.9; you installed that and noticed #165 was missing. I should have given you the build number to wait for before you opened TestFlight. By 10:16 pm the phone had 0.3.0.9 (I read the installed build over the cable), and you shared from it: a recipe from a site's print view, with its text, "working great".
+
+**Two things from your sharing tonight, both written down:**
+- A shared page arrives as a link, because a browser hands over only the address and the title. To get the text, select it and use **Share…** in the selection's own menu; the browser's Share button sends the link. Sharing a page with its text and pictures is an idea, #173, with your print-to-PDF route added to it (doc-md is not offered there, because it takes text, links and pictures, not files).
+- Nothing on the phone says a shared note is on its way, so the first one looked lost for a moment: #170.
+
+## The iPhone test you ran (for the record)
+
+**What you share in this test goes into your real notes and syncs to your notes repository**, where it stays in the history even if you delete the notes afterwards. Share a page and pictures you do not mind keeping there.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Open doc-md once | Your notes as before, and no bare cards on opening (the #165 fix is in this build) |
+| 2 | Safari, any page → Share → **doc-md** | A small card: Cancel, "doc-md", Save, with the page's title in the box |
+| 3 | **Save**, then open doc-md | A new note at the top with the page's title; in the note it is a link, and tapping it opens the page |
+| 4 | Safari: press and hold a word, drag to select a sentence → **Share…** in the little menu (it may be behind the arrow) → doc-md → Save → open doc-md | A note with that text. The page's address is not in it: Safari does not pass it along with a selection |
+| 5 | Photos: one photo → Share → doc-md → type a line → Save → open doc-md | A note with your line and the picture |
+| 6 | Swipe doc-md away in the app switcher. Photos: Select, two or three photos → Share → doc-md → Save. Then open doc-md | One note with all of them, after a moment |
+| 7 | Share anything → doc-md → **Cancel** | Nothing arrives |
+| 8 | Let the phone sync, then look on the Mac | The notes are there with their pictures. No copy of doc-md was running on the Mac at 9:10 pm, so either start your notes app, or look at the repository on GitHub: the notes are in your folder for new notes, the pictures in the attachment folder with names starting `shared-` |
+
+Where doc-md sits in the share sheet on your phone I have not seen. In the simulator it was in the first row of apps. If it is not in the row: scroll the row to its end → **More** → doc-md.
+
+
+## What you get
+- **doc-md in the share sheet** of other apps, for text, web links and pictures (up to ten at once).
+- Tapping it opens a small sheet: what you are sharing, a box for a line of your own, **Save** and Cancel.
+- The next time you open doc-md, each share is a **new note** in the folder for new notes, dated when you shared it:
+  - a link shows the page's title and leads to the page;
+  - text arrives as it was;
+  - pictures get the photo button's treatment: smaller, and **without location or camera details**.
+- Then the note syncs. **A share reaches the Mac only once you have opened doc-md on the phone**: the share sheet cannot sync by itself (#164 is about changing that).
+- **Nothing you share is thrown away.** If something cannot become a note (a picture the phone cannot read, say), doc-md says so once on the home screen and keeps it under Settings → Shared items, with *Try again* and *Delete…*.
+- If doc-md is stopped in the middle, the next start finishes: every share becomes one note, not none and not two.
+
+## Different from what #76 said, as in the plan you approved
+- No Swift plugin. Rust asks iOS for the shared folder itself, and the page never sees a path.
+- The "Shared items" section in Settings, which only shows while something is waiting there.
+- Several pictures in one share are one note.
+
+## What I checked
+- 1114 automated tests pass, the build too (929 before this work; 146 are new here, the others came with the #158 and #165 fixes from `main`, which is merged into this branch). Rust: 142 pass (`cargo test --no-default-features`; 19 are new here, 17 came with the #158 fix), and the iOS compile check is clean. The extension's own Swift tests: 12 pass.
+- **In a real browser** at phone size, with pictures I generated: a link, a text, a sideways photo with a GPS position (saved upright, without it), a 48-megapixel photo (saved at 2048 × 1536), a screenshot-style PNG (kept as it is), a camera photo named `.png` (re-encoded all the same), and two items that cannot become notes (set aside, with the notice). Screenshots: `.verify/m6-browser-home-with-notice.jpg`, `.verify/m6-browser-settings-shared-items.jpg`.
+- **The iOS simulator (iPhone 18 Pro Max, iOS 27.2), with the real share sheets,** on test notes and generated pictures:
+  - doc-md is in Safari's share sheet for a page and for selected text, and in Photos' for one and for several pictures. I sent you the screenshot.
+  - A page became a note with its title as a link. A selected word became a note with that word.
+  - A picture with a GPS position, shared while doc-md was closed, with a typed line: one note; the saved file has no location and no camera data (I read it from the Mac: 4000 × 3000 with a position before, 1536 × 2048 without after).
+  - Six pictures in one share, a 48-megapixel one among them: one note with six pictures, none larger than 2048 pixels, none with metadata.
+  - I stopped doc-md when one of five pictures was saved. After the next start: one note with five pictures, nothing twice, nothing left behind.
+  - With the shared folder made read-only, the card says "Not saved: doc-md could not save this, so nothing was kept. Try again."
+  - Screenshots: `.verify/m6-sim-01-safari-share-sheet.png` to `.verify/m6-sim-11-home-after-the-pass.png` in the worktree.
+- **The build for your phone** (9:09 pm): both programs are validly signed, both list the shared folder, the extension's ID is `com.paperhurts.docmd.share`, and both carry the same version. Tests on that exact code: 1114 pass.
+- **An independent review** of the code, before any device: a second reader, given my claims to break. It found no way to replace a note, to reach outside the shared folder, or to get a photo's location through. It did find nine other problems, all fixed with a failing test first; the worst were an oversized share that would have sat in the inbox for good, and a page title that could have put a second link into the note. The automated review of that fix found a tenth (one odd item could have stopped every later run), also fixed. The list is in `PROJECT_STATUS.md`.
+
+## What nobody has checked yet
+- In the simulator I did not try: the notice for something that cannot become a note (tests and a browser only), a video or a file (doc-md should not be offered for those), and Photos' own switch that leaves the location out.
+
+## The three portal steps, as you did them (for the record; `RELEASING.md` → Share extension has them too)
+developer.apple.com → Account → **Certificates, Identifiers & Profiles → Identifiers**: the App Group `group.com.paperhurts.docmd`; the App ID `com.paperhurts.docmd.share` (Explicit) with App Groups configured for that group; App Groups with that group added to `com.paperhurts.docmd`. The identifiers have no hyphen. The portal also accepts `group.com.paperhurts.doc-md`, which would be a different group that the build cannot use; you chose the one without the hyphen (8:02 pm). With `doc-md shared inbox` the portal answered "invalid identifier" at 7:57 pm; which box that was about I do not know.
+
+---
+
+# #165: the phone's home grid showed bare cards on opening. DONE: your look on the phone passed, and it merged on your word as pull request #169 (2026-12-22, 9:07 pm). Nothing left for you
+
+Branch `issue-165-home-grid-loading` in your doc-md folder (the main checkout). **You looked at it on your phone on 2026-12-22 and reported "165 passed" (7:48 pm).** I pushed the branch after that and opened its pull request. **You gave the word to merge at 9:05 pm; it merged as pull request #169 at 9:07 pm, and #165 is closed.** The build that is on your phone now (the M6 test build, above) carries this fix; a TestFlight run of `main` puts it on the phone without the Mac. Since 2026-12-22, 7:45 pm the branch also holds `main` as of pull request #167 (the #158 keychain fix), so the build on your phone has both changes, the same as `main` will after this merges.
 
 ## What was wrong
 You reported it on 2026-12-22 from the new TestFlight build: on opening, the home grid first showed every note as a box with only a title or "Empty note", without Pinned, labels or pictures, and a moment later changed into the real grid. The app knows the list of files before it has read the notes, and the grid drew its cards from the list alone. With a few notes nobody sees that moment; with a large notes folder it lasts long enough to look broken. It is not caused by the photo work.
@@ -22,7 +101,7 @@ You reported it on 2026-12-22 from the new TestFlight build: on opening, the hom
 3. You should see "Opening your notes…" for a moment, then the usual grid. No boxes with only a title, no "Empty note" where a note has text.
 4. Tell me **"165 passed"**, or what you saw. If the wait feels long, tell me the number from the debug log; making the first read faster is the follow-up in #165.
 
-After "165 passed" (given 7:48 pm): the branch is pushed and its pull request is open; it merges on your word; the next TestFlight run carries it. The wait itself (how long "Opening your notes…" stays) is now its own item, #168: measure it from the debug log first, then decide whether to speed up the reading.
+After "165 passed" (given 7:48 pm): the branch was pushed, and its pull request #169 merged on your word at 9:07 pm; the next TestFlight run carries it. The wait itself (how long "Opening your notes…" stays) is now its own item, #168: measure it from the debug log first, then decide whether to speed up the reading.
 
 ---
 

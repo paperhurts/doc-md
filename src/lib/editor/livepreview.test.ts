@@ -61,6 +61,25 @@ describe("live preview decorations", () => {
     expect(hidden).not.toContain("site");
   });
 
+  // Seen with a shared page title (#76): the label lost every address in it,
+  // because any address inside a link was taken for its destination
+  it("keeps an address that is part of a link's text; only the destination is hidden", () => {
+    const doc = "[Docs at https://example.com/docs today](https://real.example/page)\ntext";
+    const hidden = hiddenText(doc);
+    expect(hidden).toContain("https://real.example/page");
+    expect(hidden).not.toContain("https://example.com/docs");
+  });
+
+  it("hides the backslash of an escaped character and keeps the character", () => {
+    const doc = "Vec\\<T\\> and \\`tick\\` and 2 \\* 3\ntext";
+    expect(hiddenText(doc)).toEqual(["\\", "\\", "\\", "\\", "\\"]);
+  });
+
+  it("shows the backslash again on the line being edited", () => {
+    const doc = "Vec\\<T\\>\ntext";
+    expect(hiddenText(doc, 2)).toEqual([]);
+  });
+
   it("hides wikilink brackets", () => {
     const doc = "go to [[Other Note]] now\nnext";
     const hidden = hiddenText(doc);

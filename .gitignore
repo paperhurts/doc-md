@@ -7,6 +7,9 @@ dist/
 # Rust / Tauri
 src-tauri/target/
 
+# SwiftPM build output (src-tauri/ios-share/ShareInboxKit, `swift test`)
+.build/
+
 # Python byte-compiled
 __pycache__/
 *.py[codz]

@@ -163,6 +163,30 @@ describe("card metadata", () => {
 });
 
 describe("plainText", () => {
+  it("shows an address in angle brackets without the brackets", () => {
+    expect(plainText("<https://example.com/a?b=1>")).toBe("https://example.com/a?b=1");
+    expect(plainText("see <http://example.com> now")).toBe("see http://example.com now");
+    // Only addresses: other things in angle brackets are text
+    expect(plainText("a < b and c > d, <not a link>")).toBe("a < b and c > d, <not a link>");
+  });
+
+  // Seen in the browser check of #76: a card showed "/x/y" for an address
+  // with "/_x_/*y*" in it, and stray backslashes for a title with escapes
+  it("shows an address in angle brackets whole, whatever marks it holds", () => {
+    expect(plainText("<https://example.org/_x_/*y*/__z__?q=~~w~~&r=%60>")).toBe(
+      "https://example.org/_x_/*y*/__z__?q=~~w~~&r=%60",
+    );
+  });
+
+  it("shows an escaped character as the character, and does not read it as a mark", () => {
+    expect(plainText("\\*not bold\\* and \\<b\\> and \\`tick\\` and a\\\\b")).toBe("*not bold* and <b> and `tick` and a\\b");
+    expect(plainText("[Sale \\<https://evil.example/login\\> now \\`tick\\`](https://real.example/page)")).toBe(
+      "Sale <https://evil.example/login> now `tick`",
+    );
+    // A backslash before a letter is only a backslash
+    expect(plainText("C:\\temp\\notes")).toBe("C:\\temp\\notes");
+  });
+
   it("leaves ordinary punctuation alone", () => {
     expect(plainText("2 * 3 = 6, a_b, 50% off!")).toBe("2 * 3 = 6, a_b, 50% off!");
   });

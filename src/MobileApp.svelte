@@ -12,8 +12,10 @@
   import MobileSettings from "./lib/mobile/MobileSettings.svelte";
   import DialogHost from "./lib/components/DialogHost.svelte";
   import SyncNotice from "./lib/components/SyncNotice.svelte";
+  import ShareNotice from "./lib/components/ShareNotice.svelte";
   import { vaultStore } from "./lib/stores/vault.svelte";
   import { syncStore } from "./lib/stores/sync.svelte";
+  import { shareInboxStore } from "./lib/stores/shareInbox.svelte";
   import { themeStore } from "./lib/stores/theme.svelte";
   import { settingsStore, type AppSettings } from "./lib/stores/settings.svelte";
   import { dialogStore } from "./lib/stores/dialogs.svelte";
@@ -31,6 +33,8 @@
       settingsStore.init(PHONE_DEFAULTS);
       // Before the vault opens, so sync hears about it
       syncStore.start();
+      // ...and so what other apps shared while this one was closed becomes notes (#76)
+      shareInboxStore.start();
       void vaultStore.init();
     });
   });
@@ -45,10 +49,18 @@
   // runs the same step through a hook (services/background.ts); the two
   // calls become one pass. If iOS cuts it short anyway, that is safe: the
   // next pass picks up wherever it stopped.
+  //
+  // Coming back is also when shares from other apps arrive (#76): the share
+  // sheet runs while this app is in the background or closed, so the inbox
+  // is emptied before the pass, which then carries the new notes along.
   $effect(() => {
     const onVisibility = () => {
       if (document.hidden) void syncStore.beforeSuspend();
-      else void vaultStore.refreshFromDisk().then(() => syncStore.request());
+      else
+        void vaultStore
+          .refreshFromDisk()
+          .then(() => shareInboxStore.drain())
+          .then(() => syncStore.request());
     };
     const onPageHide = () => void vaultStore.flushAll();
     document.addEventListener("visibilitychange", onVisibility);
@@ -177,6 +189,7 @@
 
   {#if !note && !settingsOpen}
     <div class="m-notice">
+      <ShareNotice onshow={() => openSettings()} />
       <SyncNotice onshow={() => openSettings(true)} />
     </div>
   {/if}
@@ -196,8 +209,12 @@
     visibility: hidden;
   }
 
-  /* The conflict notice floats over the home grid, clear of the bottom bar */
+  /* Notices (a sync conflict, a shared item that was set aside) float over
+     the home grid, clear of the bottom bar */
   .m-notice {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
     position: absolute;
     left: calc(12px + env(safe-area-inset-left));
     right: calc(12px + env(safe-area-inset-right));

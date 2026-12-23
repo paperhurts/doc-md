@@ -29,12 +29,11 @@
 //!   import cannot carry on into a vault that was opened meanwhile.
 
 use crate::commands::vault::VaultState;
-use crate::sync::files::{self, NewFileError};
+use crate::sync::files::{place, Placed};
 use crate::sync::{blocking, bound_vault};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::fs;
-use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -121,17 +120,6 @@ pub struct KeepSource {
 struct Listing {
     files: Vec<SourceFile>,
     left_out: usize,
-}
-
-/// How a create-only write ended.
-#[derive(Debug, Serialize, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum Placed {
-    Written,
-    /// The name is in use by a file with exactly these bytes: already imported.
-    Same,
-    /// The name is in use by something else.
-    Taken,
 }
 
 fn main_window_only(window: &tauri::Window) -> Result<(), String> {
@@ -275,35 +263,6 @@ fn read_note(chosen: &Chosen, name: &str) -> Result<String, String> {
     let path = source_file(chosen, name, MAX_NOTE_BYTES)?;
     let bytes = fs::read(&path).map_err(|e| format!("Read error: {}", e))?;
     String::from_utf8(bytes).map_err(|_| format!("Not text: {}", name))
-}
-
-/// Create the vault file `rel` with `bytes`, unless the name is in use.
-/// `root` must be the vault's canonical path.
-fn place(root: &Path, rel: &str, bytes: &[u8], modified: Option<u64>) -> Result<Placed, String> {
-    let target = files::resolve(root, rel)?;
-    match fs::symlink_metadata(&target) {
-        Ok(meta) => {
-            // Something has this name. It only counts as "the same file" when
-            // it is a plain file, reached by exactly this spelling and by no
-            // link, holding exactly these bytes.
-            let same = meta.is_file()
-                // Sizes first: no need to read a large file to learn it is another one
-                && meta.len() == bytes.len() as u64
-                && files::inside(root, rel).is_ok()
-                && fs::read(&target).is_ok_and(|existing| existing == bytes);
-            Ok(if same { Placed::Same } else { Placed::Taken })
-        }
-        Err(e) if e.kind() == ErrorKind::NotFound => {
-            let checked = files::inside(root, rel)?;
-            match files::write_new(&checked, bytes, modified) {
-                Ok(()) => Ok(Placed::Written),
-                // Something took the name between the look and the write
-                Err(NewFileError::Exists) => Ok(Placed::Taken),
-                Err(NewFileError::Other(message)) => Err(message),
-            }
-        }
-        Err(e) => Err(format!("Cannot look at {}: {}", rel, e)),
-    }
 }
 
 /// Ask for the export folder with the system's folder dialog.

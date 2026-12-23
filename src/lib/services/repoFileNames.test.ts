@@ -30,7 +30,7 @@ function windowsNameProblem(name: string): string | null {
 }
 
 /** Folders that hold the project's own files. Build output and local scratch folders are not looked at. */
-const ROOTS = ["src", "src-tauri/src", "docs", "scripts", "tasks"];
+const ROOTS = ["src", "src-tauri/src", "src-tauri/ios-share", "docs", "scripts", "tasks"];
 const SKIPPED = new Set(["node_modules", "target", "dist"]);
 
 /** Every file and folder under `dir`, as [path, its own name]. */

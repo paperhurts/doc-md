@@ -297,6 +297,51 @@ fn create_exclusive(path: &Path, bytes: &[u8], modified_ms: Option<u64>) -> Resu
     })
 }
 
+/// How a create-only write into the vault ended.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Placed {
+    Written,
+    /// The name is in use by a file with exactly these bytes: it is there already.
+    Same,
+    /// The name is in use by something else.
+    Taken,
+}
+
+/// Create the vault file `rel` with `bytes`, unless the name is in use.
+/// `root` must be the vault's canonical path.
+///
+/// For what comes in from outside the editor: the Google Keep import (#74)
+/// and shares from other apps (#76). `Same` is what lets a run that was cut
+/// short be repeated without writing anything twice. Its tests are in
+/// `keep_import.rs`, where it was first written.
+pub fn place(root: &Path, rel: &str, bytes: &[u8], modified: Option<u64>) -> Result<Placed, String> {
+    let target = resolve(root, rel)?;
+    match fs::symlink_metadata(&target) {
+        Ok(meta) => {
+            // Something has this name. It only counts as "the same file" when
+            // it is a plain file, reached by exactly this spelling and by no
+            // link, holding exactly these bytes.
+            let same = meta.is_file()
+                // Sizes first: no need to read a large file to learn it is another one
+                && meta.len() == bytes.len() as u64
+                && inside(root, rel).is_ok()
+                && fs::read(&target).is_ok_and(|existing| existing == bytes);
+            Ok(if same { Placed::Same } else { Placed::Taken })
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            let checked = inside(root, rel)?;
+            match write_new(&checked, bytes, modified) {
+                Ok(()) => Ok(Placed::Written),
+                // Something took the name between the look and the write
+                Err(NewFileError::Exists) => Ok(Placed::Taken),
+                Err(NewFileError::Other(message)) => Err(message),
+            }
+        }
+        Err(e) => Err(format!("Cannot look at {}: {}", rel, e)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

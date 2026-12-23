@@ -6,13 +6,7 @@
 import { vaultStore } from "../stores/vault.svelte";
 import { settingsStore } from "../stores/settings.svelte";
 import { savePastedImage } from "../services/images";
-import {
-  preparePhoto,
-  photoFileName,
-  stripPngMetadata,
-  sniffImage,
-  PhotoError,
-} from "../services/photos";
+import { preparePhoto, photoFileName, makePictureSafe, PhotoError } from "../services/photos";
 import { attachmentDirAsOnDisk, childNames } from "../services/vaultTree";
 import { joinPath } from "../services/paths";
 
@@ -43,36 +37,12 @@ export async function savePhoto(file: Blob): Promise<string> {
 }
 
 /**
- * Save a pasted image. A pasted picture must not be a way around what the
- * photo button does, so what happens goes by the file's bytes, never by the
- * type it claims:
- * - a PNG keeps its pixels and loses every chunk that is not needed to draw
- *   it (a screenshot stays sharp);
- * - a GIF is saved as it comes: cameras and photo libraries do not make
- *   GIFs, and re-encoding one would stop its animation;
- * - everything else goes through the same shrink-and-re-encode as a photo.
- *   That is the default on purpose: a format with no rule here is treated as
- *   a camera's.
- * Rejects with a PhotoError, and writes nothing, when a picture cannot be
- * made safe.
+ * Save a pasted image, after it has been made safe to keep
+ * (`makePictureSafe`: by the file's bytes, never by the type it claims).
+ * Rejects with a PhotoError, and writes nothing, when it cannot be.
  */
 export async function savePastedPicture(blob: Blob): Promise<string> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  switch (sniffImage(bytes)) {
-    case "png": {
-      let stripped: Uint8Array<ArrayBuffer>;
-      try {
-        stripped = stripPngMetadata(bytes);
-      } catch (cause) {
-        throw new PhotoError("unreadable", { cause });
-      }
-      return saveToAttachments(new Blob([stripped], { type: "image/png" }));
-    }
-    case "gif":
-      return saveToAttachments(new Blob([bytes], { type: "image/gif" }));
-    default:
-      return saveToAttachments(await preparePhoto(blob));
-  }
+  return saveToAttachments((await makePictureSafe(blob)).blob);
 }
 
 /** What to tell the person when `savePhoto` or `savePastedPicture` rejects. */

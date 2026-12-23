@@ -304,6 +304,45 @@ export async function preparePhoto(file: Blob, deps: PhotoDeps = browserPhotoDep
   return new Blob([clean], { type: "image/jpeg" });
 }
 
+/** A picture that may be kept, and the file extension its bytes call for. */
+export interface SafePicture {
+  blob: Blob;
+  ext: "jpg" | "png" | "gif";
+}
+
+/**
+ * Make a picture that did not come from the photo button safe to keep: one
+ * that was pasted, or shared from another app (#76). Such a picture must not
+ * be a way around what the photo button does, so what happens goes by the
+ * file's bytes, never by its name or the type it claims:
+ * - a PNG keeps its pixels and loses every chunk that is not needed to draw
+ *   it (a screenshot stays sharp);
+ * - a GIF is kept as it comes: cameras and photo libraries do not make
+ *   GIFs, and re-encoding one would stop its animation;
+ * - everything else goes through the same shrink-and-re-encode as a photo.
+ *   That is the default on purpose: a format with no rule here is treated as
+ *   a camera's.
+ * Rejects with a PhotoError when a picture cannot be made safe.
+ */
+export async function makePictureSafe(file: Blob, deps: PhotoDeps = browserPhotoDeps): Promise<SafePicture> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  switch (sniffImage(bytes)) {
+    case "png": {
+      let stripped: Uint8Array<ArrayBuffer>;
+      try {
+        stripped = stripPngMetadata(bytes);
+      } catch (cause) {
+        throw new PhotoError("unreadable", { cause });
+      }
+      return { blob: new Blob([stripped], { type: "image/png" }), ext: "png" };
+    }
+    case "gif":
+      return { blob: new Blob([bytes], { type: "image/gif" }), ext: "gif" };
+    default:
+      return { blob: await preparePhoto(file, deps), ext: "jpg" };
+  }
+}
+
 // ---------------------------------------------------------------- the browser
 
 async function decodeInBrowser(file: Blob): Promise<DecodedImage> {

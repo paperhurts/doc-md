@@ -1,6 +1,33 @@
 # Session scratchpad
 
-## 2026-12-22: #165, bare cards on the phone's home grid on opening. FIXED on `issue-165-home-grid-loading`; Sid's look passed; pushed, pull request open, merges on her word
+## 2026-12-22: M6, share into doc-md from other iPhone apps (#76). DONE: merged on Sid's word as pull request #172 (10:22 pm)
+
+Plan approved by Sid 2026-12-22 (about 16:00). Branch cut from `main` at `bc827e3`; baseline `npm test`: 929 tests in 62 files. Worktree `.claude/worktrees/suspicious-shtern-800185`.
+
+`main` merged in at `5e69cb8` (pull request #167, the #158 keychain fix) on 2026-12-22, 7:50 pm: conflicts only in the docs and one comment in `Cargo.toml`, both sides kept. On the merged tree: `npm test` 1111 in 66 files; `npm run build`; `tsc` only #104; `cargo test --no-default-features` 142 passed, 2 ignored; `cargo check --target aarch64-apple-ios` clean. The simulator app from 16:45 is older than all of this: rebuild it before step 5.
+
+- [x] 0. Branch, comment on #76, hand-over note, Rust cache seeded from the main checkout (read only)
+- [x] 1. TypeScript core: fixtures, parse, note text, drain (`src/lib/services/shareInbox.ts`). 70 tests, written with the code, not before it; each promise then checked by breaking the code (8 breakages, all caught). `makePictureSafe` split out of `savePastedPicture`
+- [x] 2. Rust inbox (`src-tauri/src/share_inbox.rs`), 15 tests; `place` moved to `sync/files.rs`. `cargo test --no-default-features`: 121 passed, 2 ignored; `cargo check --target aarch64-apple-ios`: clean
+- [x] 3. App wiring: store, start and foreground triggers, notice, Settings rows. `npm test`: 1028 in 65 files. Checked in a real browser (Chromium, mock mode, 390×844) with the generated pictures: link, text, EXIF-rotated photo with GPS (upright, 1536×2048, clean), 48 MP (2048×1536), PNG kept, a JPEG named `.png` re-encoded, two items set aside with the notice; Settings: Delete asks, Try again, OK. Screenshots `.verify/m6-browser-*.jpg`
+- [x] 4. Swift package `ShareInboxKit` (`swift test`: 12); extension target `doc-md-share` in `project.yml`; `xcodegen generate` (the project diff is additions only); `shareExtensionProject.test.ts`; CI: `swift test` and an extension compile in `ios-check`, signing checks in `ios.yml` (run only against stubbed answers so far)
+- [x] 5. Go / no-go in the iOS 27.2 simulator (2026-12-22, on Sid's word at 7:53 pm): the rebuilt app starts with the extension inside it, doc-md is in Safari's share sheet, Save puts an item into the group container
+- [x] 6. Simulator pass with the real share sheets (8:08 to 8:33 pm): Safari link, selected text, one picture with a GPS position shared while the app was closed, six pictures in one share, the app stopped mid-way (one note, nothing twice), "Not saved". Table in `docs/MOBILE.md`; screenshots `.verify/m6-sim-*.png`. Simulator shut down again, the coordinator told
+- [x] Independent review before the phone test: no way found to replace a note, leave the inbox or get metadata through; nine other findings fixed with failing tests first (commit `1974144`), one more from the automated review of that commit (`9eadf99`). `npm test` 1070, `cargo test --no-default-features` 125, `swift test` 12. Filed #163, #164
+- [x] 7a. Sid: three steps in Apple's developer portal (8:07 pm) and the sign-in to Xcode (9:03 pm; a first build at 8:38 pm had stopped with "No Accounts"). Both took: the device build of 9:09 pm is signed, app and extension, with the App Group (the workflow's own check, run on the IPA)
+- [x] 7b. `main` at `6d89a1e` merged in (pull request #169, the #165 fix, merged on Sid's word at 9:07 pm). `npm test` 1114 in 67 files. The phone build was made from the local-only branch `m6-phone-test-with-165` (this branch plus the #165 branch), whose `src` and `src-tauri` are the same as this branch after the merge
+- [x] 7c. Installed on Sid's iPhone over the cable, in place (9:10 pm, on her word "phone"); not opened by me
+- [x] 7d. Sid's test on her iPhone (`tasks/user.md`, eight steps): "test passed" (9:25 pm). Shares from Safari and Brave arrived; the first card and one note showed late, which is #170 (filed)
+- [x] 8. On "test passed": `cargo test --no-default-features` 142, iOS check clean, `npm test` 1114; pushed, pull request #172 opened. `main` merged in once more after that (pull request #171, one lesson; a conflict in `tasks/lessons.md` only)
+- [x] 9. On her word ("testflight", 9:33 pm): the iOS (TestFlight) workflow on the branch, run 51229290691 at `fc83ff2`: passed at 9:44 pm. Preflight against Apple's API, both signatures with the App Group, upload accepted; build 0.3.0.9
+- [x] 9b. Sid: shares from the TestFlight build 0.3.0.9 on her phone work (about 10:15 pm; she first got the older 0.3.0.8 from TestFlight and noticed #165 missing). Her print-to-PDF idea is a comment on #173
+- [x] 10. Merged on her word ("merge", 10:22 pm) as pull request #172; #76 closes with it; follow-ups filed: #163, #164, #170, #173
+- [ ] Left on the Mac, each on her word: the local-only branch `m6-phone-test-with-165`; the simulator's test notes
+- [x] Docs as of the build: README, `docs/MOBILE.md`, `docs/TECHNICAL_CONTEXT.md`, `RELEASING.md`, `PLAN.md` item 40, `PROJECT_STATUS.md`, `CHANGELOG.md`, `tasks/lessons.md` (the "check the Mac is awake" lesson came with `main` in the end, pull request #171), `tasks/user.md`
+- [x] Docs after the simulator: what the sheet looks like, what Safari and Photos hand over, the table in `docs/MOBILE.md`
+- [x] Docs again after the phone test, the TestFlight run and the merge
+
+## 2026-12-22: #165, bare cards on the phone's home grid on opening. DONE: Sid's look passed, merged on her word as pull request #169 (9:07 pm), #165 closed
 
 Reported by Sid from the TestFlight build of `main` (after #159). Cause: the grid drew cards from the file tree before the index had read the notes.
 
@@ -15,7 +42,8 @@ Reported by Sid from the TestFlight build of `main` (after #159). Cause: the gri
 - [x] Follow-up filed: #168 (measure the first read on the phone; make it faster if it is long). #165's text reworded so that it says nothing about the size of Sid's notes folder
 - [x] Docs: `README.md` (On the phone → Home), `PLAN.md` (36c), `PROJECT_STATUS.md`, `CHANGELOG.md`, `docs/MOBILE.md`, `tasks/user.md`
 - [x] Pushed as two commits on top of `main` (the test, then the fix and docs; the local commits were rebuilt before the push so that no wording about the size of Sid's notes folder is in the history); pull request opened ("Closes #165")
-- [ ] Merge on her word; then a TestFlight run on `main` if she wants it on the phone without the Mac
+- [x] Merged on her word ("i mean go ahead and merge so we can do the phone thing", 9:05 pm, given in the M6 session) as pull request #169 at 9:07 pm
+- [ ] A TestFlight run on `main` if she wants it on the phone without the Mac
 - Not done, on purpose: making the first read faster (the index reads one note per call, one after the other). That is #168; measure first: the debug log now has the number
 
 ## 2026-12-22: #158, a keychain read that fails once shows the empty Connect form. DONE, merged as pull request #167 (branch `issue-158-keychain-read-failed`)

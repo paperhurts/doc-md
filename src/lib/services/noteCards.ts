@@ -52,14 +52,28 @@ const HEADING = /^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/;
 const BULLET = /^\s*[-*+]\s+(.*)$/;
 const QUOTE = /^\s*>\s?(.*)$/;
 
+/**
+ * A character that must come through `plainText` as it is, moved out of the
+ * way of the patterns below: into the Unicode private-use block, which no
+ * note holds, and back at the end.
+ */
+const HELD = 0xe000;
+const hold = (text: string) => text.replace(/[!-/:-@[-`{-~]/g, (char) => String.fromCharCode(HELD + char.charCodeAt(0)));
+const release = (text: string) =>
+  text.replace(/[\ue021-\ue07e]/g, (char) => String.fromCharCode(char.charCodeAt(0) - HELD));
+
 /** Strip inline markdown down to the text a reader would see. */
 export function plainText(md: string): string {
-  return (
+  return release(
     md
+      // `\*`: a character the writer escaped is that character, not a mark
+      .replace(/\\([!-/:-@[-`{-~])/g, (_, char: string) => hold(char))
       .replace(IMAGE_ALL, "")
       .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
       .replace(/\[\[([^\]]+)\]\]/g, "$1")
       .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+      // <https://…>: an address that stands by itself, shown whole
+      .replace(/<(https?:\/\/[^<>\s]+)>/g, (_, address: string) => hold(address))
       .replace(/`([^`]+)`/g, "$1")
       .replace(/\*\*(.+?)\*\*/g, "$1")
       .replace(/__(.+?)__/g, "$1")
@@ -68,7 +82,7 @@ export function plainText(md: string): string {
       // No lookbehind: Safari before 16.4 rejects the whole script over one
       .replace(/(^|[^\w])_([^_\s](?:[^_]*[^_\s])?)_(?![\w])/g, "$1$2")
       .replace(/\s+/g, " ")
-      .trim()
+      .trim(),
   );
 }
 

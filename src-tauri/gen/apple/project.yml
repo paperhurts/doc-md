@@ -60,6 +60,10 @@ targets:
         CFBundleVersion: "0.3.0"
     entitlements:
       path: doc-md_iOS/doc-md_iOS.entitlements
+      # The container the app and the share extension (doc-md-share, below)
+      # have in common. XcodeGen writes the file from this.
+      properties:
+        com.apple.security.application-groups: [group.com.paperhurts.docmd]
     scheme:
       environmentVariables:
         RUST_BACKTRACE: full
@@ -75,6 +79,8 @@ targets:
         EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
       groups: [app]
     dependencies:
+      # Embedded as PlugIns/doc-md-share.appex
+      - target: doc-md-share
       - framework: libapp.a
         embed: false
       - sdk: CoreGraphics.framework
@@ -92,3 +98,57 @@ targets:
         outputFiles:
           - $(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a
           - $(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a
+
+  # The iOS Share Extension (#76): doc-md in other apps' share sheets, for
+  # text, web links and pictures. Pure Swift, no Rust; its source lives in
+  # src-tauri/ios-share, outside this generated folder. It writes into the
+  # App Group container and never touches the notes (docs/MOBILE.md → Share
+  # into doc-md).
+  #
+  # Hand-added: a re-init of gen/apple drops it (RELEASING.md → The Xcode
+  # project says what to re-apply, and shareExtensionProject.test.ts fails
+  # until it is back).
+  #
+  # The name must not contain "_iOS": the Tauri CLI finds the app's own
+  # target by that, and would write the app's bundle id onto this one. It
+  # also sets the team only on the app, so the team is spelled out here; it
+  # is the one in tauri.ios.conf.json.
+  doc-md-share:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: ../../ios-share/ShareExtension
+      - path: ../../ios-share/ShareInboxKit/Sources/ShareInboxKit
+    info:
+      path: ../../ios-share/ShareExtension/Info.plist
+      properties:
+        CFBundleDisplayName: doc-md
+        # Both must equal the app's, or App Store Connect complains. The
+        # build number follows the app's by itself (agvtool, run by the Tauri
+        # CLI before an archive); the version is checked by a test.
+        CFBundleShortVersionString: 0.3.0
+        CFBundleVersion: "0.3.0"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            # Shown in a share sheet only for these: text, one web address,
+            # up to ten pictures
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 10
+    entitlements:
+      path: ../../ios-share/ShareExtension/ShareExtension.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.paperhurts.docmd]
+    settings:
+      base:
+        PRODUCT_NAME: doc-md-share
+        PRODUCT_BUNDLE_IDENTIFIER: com.paperhurts.docmd.share
+        DEVELOPMENT_TEAM: 28673FZ285
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_VERSION: "5.0"
+        ENABLE_BITCODE: false
+        SKIP_INSTALL: true

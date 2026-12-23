@@ -1,0 +1,17 @@
+{
+  "created": 1797954661000,
+  "id": "20261222T155101000Z-60718293",
+  "pictures": [
+    "1.jpg",
+    "2.jpg"
+  ],
+  "sourceText": "A page about lighthouses",
+  "text": "Look at the second picture",
+  "texts": [
+    "An extra line the other app attached"
+  ],
+  "urls": [
+    "https://example.net/lighthouses"
+  ],
+  "version": 1
+}
