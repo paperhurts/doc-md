@@ -1,22 +1,37 @@
-# M6, share into doc-md from other iPhone apps (#76): built and reviewed, not yet on a device. Two things are yours
+# M6, share into doc-md from other iPhone apps (#76): passed in the simulator. Next: the build on your iPhone and your test
 
-Branch `issue-76-share-extension`, in the worktree `.claude/worktrees/suspicious-shtern-800185` (not your main doc-md folder). Nothing is pushed. Your notes app from the other worktree was not touched.
+Branch `issue-76-share-extension`, in the worktree `.claude/worktrees/suspicious-shtern-800185` (not your main doc-md folder). Nothing is pushed. `main` with the #158 fix is merged into the branch.
+
+**Where it stands (2026-12-22, 8:40 pm):**
+- You said "simulator" at 7:53 pm. The pass with Safari's and Photos' real share sheets ran from 8:08 to 8:33 pm and passed; the simulator is shut down again.
+- You did the three steps in Apple's developer portal (8:07 pm), with the group as `group.com.paperhurts.docmd`.
+- Not on your phone yet. Your phone was on the cable for the #165 look, so I installed nothing.
 
 ## What I need from you
 
-**1. The word "simulator".** The next step is the iOS simulator: Safari's and Photos' real share sheets, with generated pictures. It loads the Mac for 10 to 20 minutes, and your notes app is open, so I wait for your word, as with M5. Close the notes app first, or say "simulator" and leave it open; either is fine.
+**The word "phone"**, when your iPhone is free, on the cable and unlocked. Then I build the app for it (about five minutes, the Mac is busy meanwhile), check that the app and the share extension are both signed for the shared folder (this is where your portal steps show), and install it over the cable in place of the app that is there. Your notes stay. I do not open the app.
 
-**2. Three steps in Apple's developer portal** (about five minutes, any time before the build for your phone; the simulator does not need them). Xcode makes certificates and profiles by itself, but I found nothing that says it registers an App Group, and Apple's API cannot.
+If the signing check fails, I tell you which of the three portal steps it points to; nothing is installed in that case.
 
-developer.apple.com → Account → **Certificates, Identifiers & Profiles → Identifiers**
+## Your iPhone test (about ten minutes)
 
-1. **Register the group.** **+** → *App Groups* → Continue. Description `docmd shared inbox` (no hyphen), Identifier `group.com.paperhurts.docmd` → Continue → Register.
-2. **Register the extension's ID.** **+** → *App IDs* → Continue → *App* → Continue. Description `docmd Share Extension` (no hyphen), Bundle ID **Explicit**: `com.paperhurts.docmd.share`. Tick **App Groups** in the capability list → Continue → Register. Then open it again → *App Groups* → **Configure** → tick `group.com.paperhurts.docmd` → Continue → Save.
-3. **Add the group to the app's ID.** Open `com.paperhurts.docmd` → tick **App Groups** → **Configure** → tick the group → Continue → Save → confirm. Apple warns that existing profiles become invalid. That is expected: the app on your phone keeps working, and the next build makes new profiles.
+**What you share in this test goes into your real notes and syncs to your notes repository**, where it stays in the history even if you delete the notes afterwards. Share a page and pictures you do not mind keeping there.
 
-**The identifiers have to be exactly as written: `docmd` without a hyphen**, like the app's own ID `com.paperhurts.docmd`. The portal also accepts `group.com.paperhurts.doc-md`, but that is a different group, and the build could not use it (you chose the one without the hyphen on 2026-12-22, 8:02 pm). The descriptions are only labels for you; nothing reads them. With `doc-md shared inbox` the portal answered "invalid identifier" at 7:57 pm; I do not know which box that was about, so the descriptions here have no hyphen either.
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Safari, any page → Share → **doc-md** | A small card: Cancel, "doc-md", Save, with the page's title in the box |
+| 2 | **Save**, then open doc-md | A new note at the top with the page's title; in the note it is a link, and tapping it opens the page |
+| 3 | Safari: press and hold a word, drag to select a sentence → **Share…** in the little menu (it may be behind the arrow) → doc-md → Save → open doc-md | A note with that text. The page's address is not in it: Safari does not pass it along with a selection |
+| 4 | Photos: one photo → Share → doc-md → type a line → Save → open doc-md | A note with your line and the picture |
+| 5 | Swipe doc-md away in the app switcher. Photos: Select, two or three photos → Share → doc-md → Save. Then open doc-md | One note with all of them, after a moment |
+| 6 | Share anything → doc-md → **Cancel** | Nothing arrives |
+| 7 | Let the phone sync, then look on the Mac | The notes are there with their pictures. No copy of doc-md is running on the Mac right now (8:40 pm), so either start your notes app, or look at the repository on GitHub: the notes are in `inbox/`, the pictures in `attachments/` with names starting `shared-` |
 
-The labels are Apple's as I know them. I cannot see your account, so a button may be named a little differently; tell me if a step does not match what you see. Afterwards I check the result from the Mac: the build for your phone must list the group in the signature of both the app and the extension.
+Where doc-md sits in the share sheet on your phone I have not seen. In the simulator it was in the first row of apps. If it is not in the row: scroll the row to its end → **More** → doc-md.
+
+Tell me "test passed", or the number of the step and what you saw.
+
+**Afterwards.** The test leaves four notes in your notes, dated at the minutes you shared. Deleting them is yours; I do not read or change your notes. Deleting a note leaves its pictures in the attachment folder (#140); the ones from this test are the files whose names start with `shared-`.
 
 ## What you get
 - **doc-md in the share sheet** of other apps, for text, web links and pictures (up to ten at once).
@@ -37,27 +52,26 @@ The labels are Apple's as I know them. I cannot see your account, so a button ma
 ## What I checked
 - 1111 automated tests pass, the build too (929 before this work; 146 are new here, 36 came with the #158 fix from `main`, which is merged into this branch). Rust: 142 pass (`cargo test --no-default-features`; 19 are new here, 17 came with the #158 fix), and the iOS compile check is clean. The extension's own Swift tests: 12 pass.
 - **In a real browser** at phone size, with pictures I generated: a link, a text, a sideways photo with a GPS position (saved upright, without it), a 48-megapixel photo (saved at 2048 × 1536), a screenshot-style PNG (kept as it is), a camera photo named `.png` (re-encoded all the same), and two items that cannot become notes (set aside, with the notice). Screenshots: `.verify/m6-browser-home-with-notice.jpg`, `.verify/m6-browser-settings-shared-items.jpg`.
-- **The app builds for the simulator with the extension inside it**, both signed for the shared folder. The simulator itself was not started.
+- **The iOS simulator (iPhone 18 Pro Max, iOS 27.2), with the real share sheets,** on test notes and generated pictures:
+  - doc-md is in Safari's share sheet for a page and for selected text, and in Photos' for one and for several pictures. I sent you the screenshot.
+  - A page became a note with its title as a link. A selected word became a note with that word.
+  - A picture with a GPS position, shared while doc-md was closed, with a typed line: one note; the saved file has no location and no camera data (I read it from the Mac: 4000 × 3000 with a position before, 1536 × 2048 without after).
+  - Six pictures in one share, a 48-megapixel one among them: one note with six pictures, none larger than 2048 pixels, none with metadata.
+  - I stopped doc-md when one of five pictures was saved. After the next start: one note with five pictures, nothing twice, nothing left behind.
+  - With the shared folder made read-only, the card says "Not saved: doc-md could not save this, so nothing was kept. Try again."
+  - Screenshots: `.verify/m6-sim-01-safari-share-sheet.png` to `.verify/m6-sim-11-home-after-the-pass.png` in the worktree.
 - **An independent review** of the code, before any device: a second reader, given my claims to break. It found no way to replace a note, to reach outside the shared folder, or to get a photo's location through. It did find nine other problems, all fixed with a failing test first; the worst were an oversized share that would have sat in the inbox for good, and a page title that could have put a second link into the note. The automated review of that fix found a tenth (one odd item could have stopped every later run), also fixed. The list is in `PROJECT_STATUS.md`.
 
 ## What nobody has checked yet
-- **The share sheet itself**, anywhere: that doc-md shows up in Safari and Photos, what the sheet looks like, that Save really puts something where the app finds it.
-- **What Safari and Photos actually hand over** (where the page title sits; HEIC or JPEG). The rules follow Apple's documentation, not an observation.
-- **Signing**, for your phone and for TestFlight. How Tauri's builder signs an extension in CI I have read in its source, not seen.
-
-## Then: your iPhone test (I will write the final steps after the simulator)
-I build and install over the cable, as for M5; it replaces the app in place and keeps your notes. Roughly:
-1. Safari, any page → Share → doc-md → Save → open doc-md: a note with the page's title as a link.
-2. Safari, select a sentence → Share → doc-md → Save: a note with that text.
-3. Photos, one picture → Share → doc-md → Save: a note with the picture.
-4. Swipe doc-md away (closed), share something, open doc-md: it is there.
-5. Each of them arrives on the Mac.
-
-The test notes will be in your real notes; the final steps will say which to delete afterwards.
+- **Your iPhone**: the share sheet there, and a shared note reaching the Mac.
+- **Signing**, for your phone and for TestFlight. The build for your phone shows the first; how Tauri's builder signs an extension in CI I have read in its source, not seen.
+- In the simulator I did not try: the notice for something that cannot become a note (tests and a browser only), a video or a file (doc-md should not be offered for those), and Photos' own switch that leaves the location out.
 
 ## After that
 Push on your "test passed". Then, on your word, the iOS (TestFlight) workflow on the branch: it is the only place the store signing of both programs can be shown, and one share from that build is the last check before merging.
 
+## The three portal steps, as you did them (for the record; `RELEASING.md` → Share extension has them too)
+developer.apple.com → Account → **Certificates, Identifiers & Profiles → Identifiers**: the App Group `group.com.paperhurts.docmd`; the App ID `com.paperhurts.docmd.share` (Explicit) with App Groups configured for that group; App Groups with that group added to `com.paperhurts.docmd`. The identifiers have no hyphen. The portal also accepts `group.com.paperhurts.doc-md`, which would be a different group that the build cannot use; you chose the one without the hyphen (8:02 pm). With `doc-md shared inbox` the portal answered "invalid identifier" at 7:57 pm; which box that was about I do not know.
 ---
 
 # #158: sync looked disconnected after the Mac had slept. DONE: your check in the real app passed, and it merged on your word as pull request #167 (2026-12-22). Nothing left for you

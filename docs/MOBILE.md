@@ -399,7 +399,7 @@ Not in M5: several pictures at once (#156), a full-screen view on tap (#157), th
 
 ### As built (2026-12-22, branch `issue-76-share-extension`)
 
-**Checked so far:** unit and component tests (TypeScript, Rust, Swift), a real browser in mock mode with generated pictures, and a Tauri build for the iOS simulator that carries the extension inside the app with the App Group in both signatures. **Not checked yet:** the share sheet itself (simulator and phone), what Safari and Photos really hand over, signing for a phone, and the TestFlight build. This section is updated as those are done.
+**Checked so far:** unit and component tests (TypeScript, Rust, Swift), a real browser in mock mode with generated pictures, and the iOS 27.2 simulator with Safari's and Photos' real share sheets (table below: "Checked in the iOS simulator"). **Not checked yet:** Sid's iPhone, signing for a phone, and the TestFlight build. This section is updated as those are done.
 
 ```
 other app ─ share sheet ─► Share Extension (Swift, com.paperhurts.docmd.share)
@@ -477,6 +477,23 @@ What that order guarantees:
 **Limits.** A share reaches the other devices only once doc-md has been opened on the phone: the extension cannot see the vault or the sync token, by design (#164). The share sheet offers doc-md for text, one web address and up to ten pictures; not for videos, files or contacts. If the text box was filled by the other app and is then replaced, what it held is not kept: the box is what is saved. Shares that were never finished (the extension stopped while writing) are cleared out after a day. A GIF is kept as it comes, with any comment or XMP block in it, as when one is pasted (#163).
 
 **Independent review (2026-12-22),** before the simulator and the phone: a second reader was given the code and the claims above, to break them. It found no way to replace a note, to leave the two inbox folders through the new commands, or to get a camera's metadata through. It did find, and each is fixed with a failing test first: an item file over the read limit failed at every start and waited in the inbox for good; a page title with an address in angle brackets or a pair of backticks broke its link apart or put a second link inside it; `mailto:` and `ftp:` addresses were written as plain text, which the preview links (the test of "never a link" had only used schemes the renderer refuses anyway); web addresses with square brackets were refused; the extension took an address or a text from one attachment, never both; removing an item deleted its folder in place, which a kill could leave half done; Delete removed whatever was set aside by the time the answer came; a call during a run joined that run's old view of the inbox; and nothing stopped a picture that crashes the page from being tried at every start.
+
+**Checked in the iOS simulator (2026-12-22, iPhone 18 Pro Max, iOS 27.2).** A self-contained debug build (`npx tauri ios build --debug --target aarch64-sim --ci`) installed over the M5 test app, so on test notes only. The pictures were the generated ones (`scripts/make-test-photos.mjs`) and the simulator's stock photos. Items, notes and saved pictures were read from the containers on the Mac.
+
+| What was done | What happened |
+|---|---|
+| The app with the extension inside it, installed and started | Starts as before and shows its notes. iOS gives the app the group container `group.com.paperhurts.docmd` |
+| Safari, a web page → page menu → Share | doc-md is in the row of apps, with its icon |
+| Tap doc-md | Apple's small card: Cancel, the title "doc-md", Save. The box holds the page's title, with a preview of the page beside it |
+| Save | `share-inbox/<id>/item.json` is in the container and no temporary folder is left. **Safari hands over the page's title as the text and its address as an attachment** |
+| doc-md, which was still running, brought to the front | A note `[Example Domain](https://example.com/)` in the quick-notes folder, dated the moment of the share; the inbox is empty |
+| Safari: a word selected → Share… → doc-md → Save; then doc-md closed and started | The box holds the selection. **Safari hands over the selected text only, not the page's address.** The text arrives three times in the item (the box, what the app had put there, an attachment) and once in the note |
+| Photos: one picture with a GPS position and a sideways camera, while doc-md was closed; a line typed into the box; Save; doc-md started | The sheet says "Location Included". The box is empty with "Add a line of your own". The item holds the file as Photos gave it (4000 × 3000, EXIF with the position). After the start: one note with the typed line and the picture; the saved file is 1536 × 2048, upright, and has no EXIF and no position |
+| Photos: six pictures in one share (a 48-megapixel one, a PNG, a small one, three stock photos, one of them stored as HEIC) | One item with six files, about 10 MB. **Photos hands a HEIC picture over as a JPEG** (named `.jpeg`). One note with six pictures. Every JPEG is at most 2048 pixels and has no EXIF, XMP, colour-profile or Photoshop block; the PNG is the same bytes as the original; the small one is not enlarged |
+| Five pictures shared; doc-md started and stopped (`SIGKILL`) the moment the first picture was in the attachment folder | At the stop: one of five pictures saved, no note, the item still in the inbox. After the next start: one note with five pictures, the first one not saved twice, the inbox empty, nothing set aside |
+| The inbox folder made read-only, then Safari → doc-md → Save | "Not saved: doc-md could not save this, so nothing was kept. Try again." OK goes back to Safari's share sheet; the inbox holds nothing |
+
+Not checked in the simulator: the notice and Settings → Shared items with a real item (unit tests and the browser only), the guard against an item that stops the app twice (unit tests only), sync (the simulator's notes are not connected), that doc-md is absent from the sheet for a video or a file, and Photos' own "Options" switch for the location. In the simulator on this Mac everything is slow (the card takes about ten seconds to appear, a closed app about twenty to its first note), which says nothing about the phone.
 
 **Signing.** Two bundle IDs and the App Group need three steps in Apple's developer portal, once (`RELEASING.md` → Share extension). The TestFlight workflow checks them before building and checks both signatures in the IPA before uploading.
 

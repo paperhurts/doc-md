@@ -21,3 +21,5 @@ They are read by both sides of the format, so the writer and the reader cannot d
 | `malformed-version`, `malformed-empty`, `malformed-no-time`, `malformed-not-json` | items that cannot become notes: set aside, kept and reported |
 
 The picture files themselves are not here: the tests make their own bytes.
+
+Compared with what the extension really wrote in the iOS 27.2 simulator (2026-12-22): the shapes are the same, with one difference. The extension leaves `sourceText` out when the other app put nothing into the box (a share from Photos); the files here write it as `null`. The reader treats a missing key and `null` alike (`shareInbox.test.ts` → "treats a missing or mistyped field as empty").
