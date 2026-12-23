@@ -4,6 +4,11 @@
    * repository, see what connecting will do before it happens, then status,
    * "Sync now", conflict copies and disconnect.
    *
+   * When the keychain could not be read, or has not answered yet, the screen
+   * says so and offers "Try again", and nothing else. It must not show the
+   * Connect form then: a saved connection is still in the keychain, and
+   * connecting over it starts again as a first connect (#158).
+   *
    * The token field is the only place a token is ever typed. It goes from
    * this component straight to the backend (and from there to the keychain)
    * and the field is emptied at once.
@@ -11,7 +16,7 @@
   import { syncStore } from "../stores/sync.svelte";
   import { settingsStore } from "../stores/settings.svelte";
   import { dialogStore } from "../stores/dialogs.svelte";
-  import { describePreview } from "../sync/describe";
+  import { describePreview, describeUnread } from "../sync/describe";
   import { defaultDeviceName } from "../services/platform";
   import Icon from "./Icon.svelte";
 
@@ -22,6 +27,8 @@
 
   const pending = $derived(syncStore.pending);
   const connected = $derived(syncStore.status.connected);
+  /** Set when the keychain was not read, so the connection is not known: how it went. */
+  const unread = $derived(syncStore.status.keychain === "ok" ? null : syncStore.status.keychain);
   const summary = $derived(syncStore.summary);
   const previewText = $derived(
     pending ? describePreview(pending.preview, pending.info.repo, "phone") : null,
@@ -159,6 +166,29 @@
           <span class="row-main"><span class="row-name danger">Disconnect</span></span>
         </button>
       </div>
+    {:else if unread}
+      <!-- Not "not connected": the keychain has not said. No form, no token field -->
+      <h3>GitHub sync</h3>
+      <div class="group" data-testid="sync-unread">
+        <div class="sheet-row">
+          <span class="row-main">
+            <span class="row-name" data-tone={summary.tone} data-testid="sync-status" role="status">
+              {summary.label}
+            </span>
+            {#if summary.detail}<span class="row-note">{summary.detail}</span>{/if}
+          </span>
+        </div>
+        <button
+          type="button"
+          class="sheet-row"
+          disabled={syncStore.asking}
+          onclick={() => syncStore.retryKeychain()}
+        >
+          <Icon name="sync" />
+          <span class="row-main"><span class="row-name">Try again</span></span>
+        </button>
+      </div>
+      <p class="hint">{describeUnread(unread, syncStore.status.hasState, "phone")}</p>
     {:else}
       <p class="intro">
         Keep your notes in step with your other devices through a private GitHub repository. Notes

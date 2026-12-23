@@ -33,6 +33,9 @@
 - **Open notes come back after a restart** (#84) — the desktop app reopens the tabs you had open, with the same one active; the phone reopens the note you were in when iOS reloads the app.
 
 ### Fixes
+- **Sync no longer looks disconnected when the keychain could not be read** (#158). If the app was started while the computer was asleep, or the system's keychain prompt was closed, denied or left open, Settings → Sync used to show the empty Connect form, as if sync had never been set up, until the app was restarted. The saved connection was there all along. Now it says "Keychain could not be read" (or "Waiting for the keychain") with the reason, for example that the Mac was asleep, and a **Try again** button; on a computer the top bar says so too. Unless you said no to the prompt yourself, the app also asks again by itself when you come back to its window and every five minutes; after a no it waits for Try again. Then it carries on syncing where it left off. Nothing has to be typed again.
+  - Why it mattered: connecting again starts over as a first connect, after which a note deleted on another device could come back.
+  - An unanswered keychain prompt no longer makes the app ask the keychain a second time.
 - **Closing the command palette, search, Settings, the graph or a dialog puts the cursor back in the note** (#129, #131). After Esc the note used to have no cursor, and typing went nowhere until you clicked into it again. The same holds after a command from the palette, and after opening a note from the palette, search or the graph: the cursor is in that note.
 - **Settings and the graph take the keyboard while they are open** (#131). Opened with Ctrl+, from a note, Settings used to leave the cursor in the note behind it: typing changed that note, and Esc did not close Settings.
 - **Confirm and alert dialogs answer to Enter (OK) and Esc (Cancel)** (#131). The keys used to go to whatever was behind the dialog.
