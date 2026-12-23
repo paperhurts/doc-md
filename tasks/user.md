@@ -1,4 +1,4 @@
-# M6, share into doc-md from other iPhone apps (#76): passed in the simulator. Two things are yours: sign in to Xcode, then your iPhone test
+# M6, share into doc-md from other iPhone apps (#76): passed in the simulator. Yours: sign in to Xcode, say whether #169 merges first, then your iPhone test
 
 Branch `issue-76-share-extension`, in the worktree `.claude/worktrees/suspicious-shtern-800185` (not your main doc-md folder). Nothing is pushed. `main` with the #158 fix is merged into the branch.
 
@@ -17,7 +17,9 @@ What I saw: the build said "No Accounts: Add a new account in Accounts settings"
 
 If a dialog says a workspace "has disappeared" (you sent me one at 8:39 pm): **Close**. It is about the removed worktree of the sync work, not this branch.
 
-**2. Then the word "phone"**, when your iPhone is free, on the cable and unlocked. "signed in, phone" in one message is fine. I build again (about five minutes, the Mac is busy meanwhile), check that the app and the share extension are both signed for the shared folder (this is where your portal steps show), and install over the cable in place of the app that is there. Your notes stay. I do not open the app.
+**2. Decide the order with #165.** Your phone now carries the build with the #165 fix (the home grid no longer shows bare cards on opening). That fix is pull request #169; it has passed its checks and is not merged, so this branch does not hold it. A build of this branch as it is now would bring the bare cards back on your phone. The order I suggest, and the coordinator session is asking you the same: #169 merges on your word → I merge `main` into this branch (a few minutes, tests re-run) → then the build for your phone. If you would rather test sharing first and live with the bare cards for that test, say so.
+
+**3. Then the word "phone"**, with your iPhone on the cable and unlocked (it has been free since 7:48 pm). "signed in, phone" in one message is fine. I build again (about five minutes, the Mac is busy meanwhile), check that the app and the share extension are both signed for the shared folder (this is where your portal steps show), and install over the cable in place of the app that is there. Your notes stay. I do not open the app.
 
 If the signing check then fails, I tell you which of the three portal steps it points to; nothing is installed in that case.
 
