@@ -399,7 +399,7 @@ Not in M5: several pictures at once (#156), a full-screen view on tap (#157), th
 
 ### As built (2026-12-22, branch `issue-76-share-extension`)
 
-**Checked so far:** unit and component tests (TypeScript, Rust, Swift), a real browser in mock mode with generated pictures, and the iOS 27.2 simulator with Safari's and Photos' real share sheets (table below: "Checked in the iOS simulator"). **Not checked yet:** Sid's iPhone, signing for a phone, and the TestFlight build. This section is updated as those are done.
+**Checked so far:** unit and component tests (TypeScript, Rust, Swift), a real browser in mock mode with generated pictures, and the iOS 27.2 simulator with Safari's and Photos' real share sheets (table below: "Checked in the iOS simulator"). Signing for a phone is checked too (2026-12-22): a debug build made on the Mac is signed, app and extension, for the App Group, and is on Sid's iPhone. **Not checked yet:** her test on the iPhone, and the TestFlight build. This section is updated as those are done.
 
 ```
 other app ─ share sheet ─► Share Extension (Swift, com.paperhurts.docmd.share)

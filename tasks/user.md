@@ -1,27 +1,16 @@
-# M6, share into doc-md from other iPhone apps (#76): passed in the simulator. Yours: sign in to Xcode, say whether #169 merges first, then your iPhone test
+# M6, share into doc-md from other iPhone apps (#76): on your iPhone since 9:10 pm (2026-12-22). Your test is the next step
 
-Branch `issue-76-share-extension`, in the worktree `.claude/worktrees/suspicious-shtern-800185` (not your main doc-md folder). Nothing is pushed. `main` with the #158 fix is merged into the branch.
+Branch `issue-76-share-extension`, in the worktree `.claude/worktrees/suspicious-shtern-800185` (not your main doc-md folder). Nothing is pushed. `main` is merged into the branch, with the #158 and #165 fixes.
 
-**Where it stands (2026-12-22, 8:45 pm):**
-- You said "simulator" at 7:53 pm. The pass with Safari's and Photos' real share sheets ran from 8:08 to 8:33 pm and passed; the simulator is shut down again.
-- You did the three steps in Apple's developer portal (8:07 pm), with the group as `group.com.paperhurts.docmd`.
-- I tried the build for your phone at 8:38 pm, without installing it, to see whether the portal steps took. **It stopped at signing, for a reason that is not the portal steps: Xcode on this Mac has no Apple account signed in.** Nothing was installed.
+**Where it stands (2026-12-22, 9:20 pm):**
+- The simulator pass with Safari's and Photos' real share sheets passed (8:08 to 8:33 pm, on your word "simulator").
+- You did the three steps in Apple's developer portal (8:07 pm) and signed in to Xcode (9:03 pm). **Both took:** the build for your phone is signed, app and share extension, for the shared folder `group.com.paperhurts.docmd`. I checked that on the built file with the same check the TestFlight workflow will run.
+- You said "phone" (9:04 pm) and "go ahead and merge" (9:05 pm). #165 merged as pull request #169 at 9:07 pm. The build went onto your phone over the cable at 9:10 pm, in place of the one that was there. Your notes stayed. I did not open the app.
+- **What is on the phone:** this branch plus the #165 fix, as a test build that carries its own files (it needs nothing from the Mac). It is the same code as the branch is now, with `main` merged in.
 
 ## What I need from you
 
-**1. Sign in to your Apple account in Xcode** (two minutes; the password is yours to type, I cannot and must not).
-
-Xcode is open on the Mac. In its menu bar: **Xcode → Settings…** (⌘,) → **Accounts** → the **+** at the bottom left → **Apple Account** → Continue → sign in with the Apple ID of your developer team. Afterwards the list should show the account with your team under it. I cannot see your Xcode, so a label may differ a little; tell me what you see if it does.
-
-What I saw: the build said "No Accounts: Add a new account in Accounts settings", and Xcode's own list of accounts is empty. The signing certificate from 9 December is still in the keychain, and so is the general profile Xcode made that day, which is why the M5 build this afternoon worked. That profile does not cover the shared folder (the App Group), so this build needs a new one, and Xcode can only fetch it from Apple when it is signed in. When or why the account went missing I do not know.
-
-If a dialog says a workspace "has disappeared" (you sent me one at 8:39 pm): **Close**. It is about the removed worktree of the sync work, not this branch.
-
-**2. Decide the order with #165.** Your phone now carries the build with the #165 fix (the home grid no longer shows bare cards on opening). That fix is pull request #169; it has passed its checks and is not merged, so this branch does not hold it. A build of this branch as it is now would bring the bare cards back on your phone. The order I suggest, and the coordinator session is asking you the same: #169 merges on your word → I merge `main` into this branch (a few minutes, tests re-run) → then the build for your phone. If you would rather test sharing first and live with the bare cards for that test, say so.
-
-**3. Then the word "phone"**, with your iPhone on the cable and unlocked (it has been free since 7:48 pm). "signed in, phone" in one message is fine. I build again (about five minutes, the Mac is busy meanwhile), check that the app and the share extension are both signed for the shared folder (this is where your portal steps show), and install over the cable in place of the app that is there. Your notes stay. I do not open the app.
-
-If the signing check then fails, I tell you which of the three portal steps it points to; nothing is installed in that case.
+**The test below, and then "test passed"** or the number of the step and what you saw. On "test passed" I push the branch and open the pull request.
 
 ## Your iPhone test (about ten minutes)
 
@@ -29,13 +18,14 @@ If the signing check then fails, I tell you which of the three portal steps it p
 
 | # | Do this | You should see |
 |---|---|---|
-| 1 | Safari, any page → Share → **doc-md** | A small card: Cancel, "doc-md", Save, with the page's title in the box |
-| 2 | **Save**, then open doc-md | A new note at the top with the page's title; in the note it is a link, and tapping it opens the page |
-| 3 | Safari: press and hold a word, drag to select a sentence → **Share…** in the little menu (it may be behind the arrow) → doc-md → Save → open doc-md | A note with that text. The page's address is not in it: Safari does not pass it along with a selection |
-| 4 | Photos: one photo → Share → doc-md → type a line → Save → open doc-md | A note with your line and the picture |
-| 5 | Swipe doc-md away in the app switcher. Photos: Select, two or three photos → Share → doc-md → Save. Then open doc-md | One note with all of them, after a moment |
-| 6 | Share anything → doc-md → **Cancel** | Nothing arrives |
-| 7 | Let the phone sync, then look on the Mac | The notes are there with their pictures. No copy of doc-md is running on the Mac right now (8:40 pm), so either start your notes app, or look at the repository on GitHub: the notes are in `inbox/`, the pictures in `attachments/` with names starting `shared-` |
+| 1 | Open doc-md once | Your notes as before, and no bare cards on opening (the #165 fix is in this build) |
+| 2 | Safari, any page → Share → **doc-md** | A small card: Cancel, "doc-md", Save, with the page's title in the box |
+| 3 | **Save**, then open doc-md | A new note at the top with the page's title; in the note it is a link, and tapping it opens the page |
+| 4 | Safari: press and hold a word, drag to select a sentence → **Share…** in the little menu (it may be behind the arrow) → doc-md → Save → open doc-md | A note with that text. The page's address is not in it: Safari does not pass it along with a selection |
+| 5 | Photos: one photo → Share → doc-md → type a line → Save → open doc-md | A note with your line and the picture |
+| 6 | Swipe doc-md away in the app switcher. Photos: Select, two or three photos → Share → doc-md → Save. Then open doc-md | One note with all of them, after a moment |
+| 7 | Share anything → doc-md → **Cancel** | Nothing arrives |
+| 8 | Let the phone sync, then look on the Mac | The notes are there with their pictures. No copy of doc-md was running on the Mac at 9:10 pm, so either start your notes app, or look at the repository on GitHub: the notes are in your folder for new notes, the pictures in the attachment folder with names starting `shared-` |
 
 Where doc-md sits in the share sheet on your phone I have not seen. In the simulator it was in the first row of apps. If it is not in the row: scroll the row to its end → **More** → doc-md.
 
@@ -60,7 +50,7 @@ Tell me "test passed", or the number of the step and what you saw.
 - Several pictures in one share are one note.
 
 ## What I checked
-- 1111 automated tests pass, the build too (929 before this work; 146 are new here, 36 came with the #158 fix from `main`, which is merged into this branch). Rust: 142 pass (`cargo test --no-default-features`; 19 are new here, 17 came with the #158 fix), and the iOS compile check is clean. The extension's own Swift tests: 12 pass.
+- 1114 automated tests pass, the build too (929 before this work; 146 are new here, the others came with the #158 and #165 fixes from `main`, which is merged into this branch). Rust: 142 pass (`cargo test --no-default-features`; 19 are new here, 17 came with the #158 fix), and the iOS compile check is clean. The extension's own Swift tests: 12 pass.
 - **In a real browser** at phone size, with pictures I generated: a link, a text, a sideways photo with a GPS position (saved upright, without it), a 48-megapixel photo (saved at 2048 × 1536), a screenshot-style PNG (kept as it is), a camera photo named `.png` (re-encoded all the same), and two items that cannot become notes (set aside, with the notice). Screenshots: `.verify/m6-browser-home-with-notice.jpg`, `.verify/m6-browser-settings-shared-items.jpg`.
 - **The iOS simulator (iPhone 18 Pro Max, iOS 27.2), with the real share sheets,** on test notes and generated pictures:
   - doc-md is in Safari's share sheet for a page and for selected text, and in Photos' for one and for several pictures. I sent you the screenshot.
@@ -70,11 +60,12 @@ Tell me "test passed", or the number of the step and what you saw.
   - I stopped doc-md when one of five pictures was saved. After the next start: one note with five pictures, nothing twice, nothing left behind.
   - With the shared folder made read-only, the card says "Not saved: doc-md could not save this, so nothing was kept. Try again."
   - Screenshots: `.verify/m6-sim-01-safari-share-sheet.png` to `.verify/m6-sim-11-home-after-the-pass.png` in the worktree.
+- **The build for your phone** (9:09 pm): both programs are validly signed, both list the shared folder, the extension's ID is `com.paperhurts.docmd.share`, and both carry the same version. Tests on that exact code: 1114 pass.
 - **An independent review** of the code, before any device: a second reader, given my claims to break. It found no way to replace a note, to reach outside the shared folder, or to get a photo's location through. It did find nine other problems, all fixed with a failing test first; the worst were an oversized share that would have sat in the inbox for good, and a page title that could have put a second link into the note. The automated review of that fix found a tenth (one odd item could have stopped every later run), also fixed. The list is in `PROJECT_STATUS.md`.
 
 ## What nobody has checked yet
-- **Your iPhone**: the share sheet there, and a shared note reaching the Mac.
-- **Signing**, for your phone and for TestFlight. The build for your phone shows the first; how Tauri's builder signs an extension in CI I have read in its source, not seen.
+- **Your iPhone**: the share sheet there, and a shared note reaching the Mac. That is the test above.
+- **Signing for TestFlight.** The build for your phone is signed correctly; the store build uses other profiles, and how Tauri's builder signs an extension in CI I have read in its source, not seen.
 - In the simulator I did not try: the notice for something that cannot become a note (tests and a browser only), a video or a file (doc-md should not be offered for those), and Photos' own switch that leaves the location out.
 
 ## After that
