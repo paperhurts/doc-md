@@ -1,6 +1,17 @@
-# #158: sync looked disconnected after the Mac had slept. FIXED on a branch; needs your check in the real app (about three minutes)
+# #158: sync looked disconnected after the Mac had slept. FIXED; your check in the real app passed (2026-12-22, 7:12 pm); pull request open, merges on your word
 
-Branch `issue-158-keychain-read-failed`, in the worktree `.claude/worktrees/great-satoshi-58b479`. **Nothing is pushed.** It gets pushed, and a pull request opened, when you say "158 passed".
+Branch `issue-158-keychain-read-failed`, in the worktree `.claude/worktrees/great-satoshi-58b479`. You ran the check below in the real app on 2026-12-22 (7:08 to 7:12 pm) and reported that it passed. After that I pushed the branch and opened the pull request ("Closes #158"). **It merges on your word**, once CI has passed.
+
+## Your check: passed, and the one thing it showed
+In step 6 macOS showed its prompt **twice in a row** after one click on Try again. You typed the password twice and clicked Allow twice, and then the step passed. The steps had promised one prompt, so I looked at what happened:
+
+- **The app asked the keychain once.** macOS keeps a log of this. It has two questions from the test window for the whole run: one at the start (7:08:42, which you denied at 7:09:25) and one for Try again (7:10:30). Nothing after that.
+- **macOS asked you twice for that one question.** An entry in the keychain has two lists: the apps that may read it, and the signatures of the apps that may. You allowed the first at 7:11:14; four thousandths of a second later, inside the same read, macOS found that the test build's signature is not on the second list and asked again (its log says: "ACL partition mismatch … asking user about XARA partition"). You allowed that at 7:11:43.
+- **"Always Allow" asks once, "Allow" asks twice.** That is what you told me you saw earlier with Always Allow, and it fits: Always Allow settles both lists with one answer.
+- **Why the test build is asked at all:** a development build is not signed with a developer certificate. macOS tells such builds apart by a fingerprint of the program file, and that changes with every rebuild. For the keychain, each rebuilt development build is an app it has never seen. That is also why the start on the afternoon of 2026-12-22 needed a prompt in the first place. It is a nuisance of development builds, not of this fix, and it has its own issue now: #166.
+- **After your Deny the app stayed quiet.** The log has no question from the app in the 65 seconds between your Deny and your Try again.
+
+Nothing in the app changed after your check. The steps below are corrected (step 6), and the README says what to expect.
 
 ## What was wrong
 On 2026-12-22 the app was started while the Mac was asleep. In that state macOS shows no dialogs, so it could not ask you whether doc-md may read its entry in the keychain, and the read failed. The app took "I could not read it" for "there is nothing there": Settings → Sync showed the empty Connect form, and it stayed that way until the app was restarted. You typed the repository and the token again. The saved connection had been in the keychain the whole time.
@@ -22,8 +33,8 @@ Typing it again does work, but it makes the app start over as on the very first 
 - **An independent review** (a second reviewer, given my claims as things to break). It could not break the main ones: no form, the sync state kept, one keychain read at a time, an answer within three seconds, the token nowhere. It found nine smaller things, among them one real bug (an answer that arrived in the same instant as the app's first question was lost, and the screen stayed on "Waiting") and the nagging after Deny. All are fixed or answered; the list is in `PROJECT_STATUS.md` → "Recent Work (2026-12-22, #158 keychain read failed)".
 - The start command below, exactly as written: I ran it from this worktree on 2026-12-22 at 4:42 pm, on the final code. The window's process came up after about 20 seconds, and I stopped it again. For that run I took the test keychain entry out, so that no password prompt came up on your screen while you were doing something else; it is back in. I could not look at the window itself.
 
-## What nobody has checked: that is your part
-- **The real macOS prompt in the real app.** The tests use a stand-in keychain. What the real one answers to Deny, I know from Apple's header file and not from having seen it.
+## What is still unchecked
+- ~~The real macOS prompt in the real app~~: your check, passed (above).
 - **The Mac being asleep.** I cannot put the Mac to sleep and start an app in it on purpose. The check below uses Deny instead, which goes through the same code up to one point: after a Deny the app does not ask again by itself, after "asleep" it does. That second half is tested only with the stand-in.
 - **The iPhone.** Its keychain needs no prompt, so the case is rare there (a phone that has not been unlocked since it was switched on). The phone screen is tested in the browser only.
 - **Windows and Linux** (#162).
@@ -53,7 +64,7 @@ After about half a minute a window titled **doc-md (keychain test)** opens, and 
 | 3 | Click **Deny** on the prompt | The words in the top bar turn into a red **"Keychain could not be read"**. No new prompt comes, also not when you click into another app and back |
 | 4 | Click into the window, press ⌘, and scroll down to **Sync** | "Keychain could not be read"; under it one line saying that the prompt was denied (or cancelled); a **Try again** button; and a paragraph that says the vault has synced before, that there is nothing to set up again, and that doc-md does not ask again by itself after a no. **No Repository field, no Access token field, no Connect button** |
 | 5 | Click **Try again** | The same macOS prompt again |
-| 6 | Type your Mac password and click **Allow** | Without restarting anything, the Sync section changes within a few seconds to **"Needs attention"**, with `doc-md-test/keychain-check` under it, the line "GitHub rejected the token. Connect again with a new one.", and the buttons Sync now and Disconnect |
+| 6 | Type your Mac password and click **Allow**. macOS asks a second time straight away (the same question, for the second of the entry's two lists): type the password and click **Allow** again. With **Always Allow** it asks only once | Without restarting anything, the Sync section changes within a few seconds to **"Needs attention"**, with `doc-md-test/keychain-check` under it, the line "GitHub rejected the token. Connect again with a new one.", and the buttons Sync now and Disconnect |
 
 Step 6 is the pass, although it reads like an error: the app got the made-up connection back out of the keychain and tried to sync with it, and GitHub refused the made-up token. With your real connection that line would be "Synced just now".
 
@@ -66,7 +77,7 @@ Two things to tell me either way, because they are what I could not see:
 To close the test window: ⌘Q in it, or Ctrl+C in the terminal that started it.
 
 ## After the check
-- "158 passed": I look at the sync-state file of the test copy (it must be the one I put there, byte for byte: the point of the fix is that a failed read costs no state), push the branch and open the pull request ("Closes #158"). It merges on your word, once CI has passed.
+- Done after your check: I compared the sync-state file of the test copy with the one I had put there. It is the same, byte for byte (the point of the fix is that a failed read costs no state). Then I pushed the branch and opened the pull request ("Closes #158"). **It merges on your word**, once CI has passed.
 - "clean up the keychain test": I remove the keychain entry, the scratch vault and the settings folder listed above.
 - The copy of the app that is open on your notes ("doc-md (import test)") still has the old behaviour until this is merged and that copy is restarted from `main`. Until then, if it ever shows the Connect form although you had connected it: do not type anything, quit it and start it again.
 

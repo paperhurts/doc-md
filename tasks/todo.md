@@ -1,6 +1,6 @@
 # Session scratchpad
 
-## 2026-12-22: #158, a keychain read that fails once shows the empty Connect form. IN PROGRESS on `issue-158-keychain-read-failed`
+## 2026-12-22: #158, a keychain read that fails once shows the empty Connect form. CHECK PASSED, pull request open, on `issue-158-keychain-read-failed`
 
 Branch cut from `main` at `f937dbd`; baseline `npm test`: 929 tests in 62 files. Worktree `.claude/worktrees/great-satoshi-58b479`.
 
@@ -23,7 +23,8 @@ Branch cut from `main` at `f937dbd`; baseline `npm test`: 929 tests in 62 files.
 - [x] 6. Docs: `README.md`, `docs/MOBILE.md`, `docs/TECHNICAL_CONTEXT.md`, `PLAN.md`, `PROJECT_STATUS.md`, `CHANGELOG.md`, `tasks/lessons.md`; Sid's steps in `tasks/user.md`
 - [x] Independent review of the change: nine findings, seven fixed with tests, two answered (table in `PROJECT_STATUS.md` → "Recent Work (2026-12-22, #158 keychain read failed)"). The biggest: a "no" to the prompt is now its own state and is not asked again unasked; an answer that crossed the first question about a vault was lost; a vault that never synced got a red badge where there is no keychain
 - [x] Test copy "doc-md (keychain test)" prepared: scratch vault, settings folder with a sync-state file, a made-up keychain entry; start command run from the worktree, the last time on the final code at 4:42 pm (it failed the very first time: Vite refuses a second dev server for one project, and my browser preview on 5425 was still up)
-- [ ] 7. Sid's check in the real app with the real keychain (`tasks/user.md`, top); push only after it passed
+- [x] 7. Sid's check in the real app with the real keychain (`tasks/user.md`, top): passed 2026-12-22, 7:12 pm. Her note: the prompt came twice after Try again. `securityd`'s log: one read by the app, two prompts from macOS (access list, then partition list); Always Allow asks once. Steps and README corrected, #166 filed. State file unchanged; branch pushed, pull request opened
+- [ ] 7b. Merge on her word, once CI has passed
 - [ ] 8. On her word: remove the test entry, scratch vault and settings folder; after the merge, close #158
 
 ## 2026-12-22: M5, photos from the camera and photo library (#75). IN PROGRESS on `issue-75-photos`
