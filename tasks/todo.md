@@ -4,7 +4,7 @@
 
 Plan approved by Sid 2026-12-22 (about 16:00). Branch cut from `main` at `bc827e3`; baseline `npm test`: 929 tests in 62 files. Worktree `.claude/worktrees/suspicious-shtern-800185`.
 
-`main` merged in at `5e69cb8` (pull request #167, the #158 keychain fix) on 2026-12-22, 7:50 pm: conflicts only in the docs and one comment in `Cargo.toml`, both sides kept. `npm test` on the merged tree: 1111 in 66 files; `tsc`: only #104. The Rust checks on the merged tree are still to run (another session's iPhone build had the Mac).
+`main` merged in at `5e69cb8` (pull request #167, the #158 keychain fix) on 2026-12-22, 7:50 pm: conflicts only in the docs and one comment in `Cargo.toml`, both sides kept. On the merged tree: `npm test` 1111 in 66 files; `npm run build`; `tsc` only #104; `cargo test --no-default-features` 142 passed, 2 ignored; `cargo check --target aarch64-apple-ios` clean. The simulator app from 16:45 is older than all of this: rebuild it before step 5.
 
 - [x] 0. Branch, comment on #76, hand-over note, Rust cache seeded from the main checkout (read only)
 - [x] 1. TypeScript core: fixtures, parse, note text, drain (`src/lib/services/shareInbox.ts`). 70 tests, written with the code, not before it; each promise then checked by breaking the code (8 breakages, all caught). `makePictureSafe` split out of `savePastedPicture`
