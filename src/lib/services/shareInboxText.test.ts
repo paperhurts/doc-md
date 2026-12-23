@@ -4,6 +4,7 @@ import type { ShareProblem } from "./shareInbox";
 import {
   discardQuestion,
   setAsideRowText,
+  shareIncomingText,
   shareNoticeText,
   shareProblemText,
   waitingRowText,
@@ -17,6 +18,18 @@ describe("the notice", () => {
   it("counts one and several", () => {
     expect(shareNoticeText(1)).toBe("1 shared item could not be turned into a note. It is kept on this phone.");
     expect(shareNoticeText(3)).toBe("3 shared items could not be turned into notes. They are kept on this phone.");
+  });
+});
+
+describe("the line while shares are being taken in (#170)", () => {
+  it("says nothing when nothing is on its way", () => {
+    expect(shareIncomingText(0)).toBe("");
+    expect(shareIncomingText(-1)).toBe("");
+  });
+
+  it("counts one and several", () => {
+    expect(shareIncomingText(1)).toBe("Adding 1 shared item…");
+    expect(shareIncomingText(3)).toBe("Adding 3 shared items…");
   });
 });
 

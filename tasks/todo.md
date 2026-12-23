@@ -1,6 +1,27 @@
 # Session scratchpad
 
-## 2026-12-22: #168, the wait on "Opening your notes…". BUILT on `issue-168-first-read`; Sid's check passed; pushed, pull request open, merges on her word
+## 2026-12-22 (late): #170, a shared note on its way; #164, plan only. DONE: Sid's iPhone test passed, merged on her word ("merge both", 2026-12-23) as pull request #175 (2026-12-23)
+
+Plan approved by Sid 2026-12-22 (about 11:20 pm), with the read of her phone's timings. Branch `issue-170-shared-note-on-its-way` from `main` at `a9dab95`; baseline `npm test`: 1114 in 67 files. Worktree `.claude/worktrees/exciting-rosalind-015603`.
+
+- [x] 0. Read `PROJECT_STATUS.md`, `tasks/lessons.md`, the open issues, the M6 hand-over note; branch; "being worked on" comment on #170
+- [x] #164, plan only: options, costs, risks and a recommendation as a comment on the issue. No code
+- [x] 1. Timings of that evening's shares from the phone's debug log (times only, the copy deleted): the share's own part of the wait is short; the first read of the notes is the larger part of a start (#168). Nothing reordered
+- [x] 2. Tests first: 18 tests, 17 failed on `main`
+- [x] 3. The fix: `look()` and `incoming` in the store, `ShareIncoming.svelte`, `comeToFront()` in `MobileApp.svelte`, the times in the debug log
+- [x] 3b. Twelve deliberate breakages: ten caught, two not; a test added for each (three new tests)
+- [x] 3c. Re-read of the finished change: a run waited only for the latest look. Two tests (failing first), the fix, two more breakages (caught)
+- [x] 5. The slow first card: nothing of ours to make lighter (read from the extension's code); one sentence in the README
+- [x] 3d. Independent review before the phone test: nothing about what the run writes; six findings about the line and the log, each fixed with a failing test first (commit 3). Twenty breakages, all caught
+- [x] 6. `npm test` 1142 in 67 files, `npm run build`, `tsc` only #104; a real browser in mock mode at 390×844 (`.verify/issue-170-browser-*.jpg`)
+- [x] Docs: README, `docs/MOBILE.md`, `docs/TECHNICAL_CONTEXT.md`, `RELEASING.md`, `CHANGELOG.md`, `PLAN.md` (40a, 40b), `PROJECT_STATUS.md`, `tasks/user.md`
+- [x] 7. On Sid's word "phone" (2026-12-23, 4:45 pm): one build holding this and #168, from the local-only branch `local-only/phone-test-170-with-168` (never pushed); signed, app and share extension, for the App Group; installed in place at 4:48 pm. Her five steps: "All tests passed"
+- [x] Sid's OK for what the docs say about the times from her phone, in words and without numbers: "It's okay for public docs to say that"
+- [x] 8a. Pushed, pull request opened ("Closes #170")
+- [x] 8b. #168 merged in, `holdTheNotes()` in `src/MobileApp.share.test.ts` holds `mockBackend.readFiles`, checks again; merged on her word ("merge both, auto merge post ci")
+- [ ] After the next TestFlight build: one share from the TestFlight build, and the two times from its debug log (a debug build is slower)
+
+## 2026-12-22: #168, the wait on "Opening your notes…". DONE: Sid's check passed, merged on her word ("merge both", 2026-12-23) as pull request #176 (2026-12-23)
 
 Plan approved by Sid 2026-12-22 (about 11:05 pm). Branch cut from `main` at `a9dab95`; baseline `npm test`: 1114 tests in 67 files; `cargo test --no-default-features`: 142 passed, 2 ignored.
 
@@ -20,7 +41,7 @@ Plan approved by Sid 2026-12-22 (about 11:05 pm). Branch cut from `main` at `a9d
 - [x] Sid's check on the phone (2026-12-23, 4:51 to 4:57 pm): "All tests passed I believe". One build held #168 and #170 (local-only branch `local-only/phone-test-170-with-168`, made by the #170 session; #168's code in it is the same as here). Times: 458 ms (reading 453) and 430 ms (reading 423); before, seven starts between 665 and 1166 ms
 - [x] Corrected on #168: the round trips were about half of the wait, not "almost all" of it
 - [x] Pushed; pull request opened ("Closes #168")
-- [ ] Merge on her word. The #170 session then merges `main` into its branch and changes its `holdTheNotes()` test helper to hold `readFiles`
+- [x] Merged on her word as pull request #176; #170 followed
 - [ ] After the next TestFlight build: read the time of a release build from the debug log
 - Not done, on purpose: keeping the cards' data between starts (option 3 in #168). Only if the time after (a little under half a second) still bothers Sid
 

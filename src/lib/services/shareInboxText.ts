@@ -1,11 +1,19 @@
 /**
- * What the app says about shared items (#76): the notice on the home screen
- * and the rows in Settings → Shared items. Fixed phrases only; nothing that
+ * What the app says about shared items (#76): the line and the notice on the
+ * home screen, and the rows in Settings → Shared items. Fixed phrases only; nothing that
  * was shared is ever quoted.
  */
 import type { ShareProblem } from "./shareInbox";
 
 const items = (count: number) => (count === 1 ? "1 shared item" : `${count} shared items`);
+
+/**
+ * The line on the home screen while shared items are being turned into
+ * notes (#170); "" when none are on their way.
+ */
+export function shareIncomingText(count: number): string {
+  return count > 0 ? `Adding ${items(count)}…` : "";
+}
 
 /**
  * The notice after a run that had to set items aside; "" when there is

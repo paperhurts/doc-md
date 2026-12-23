@@ -1,4 +1,69 @@
-# #168: the wait on "Opening your notes…". DONE: about half as long on your phone. Your check passed (2026-12-23); the pull request merges on your word
+# #170, a shared note says it is on its way: DONE. Your test passed, and it merged on your word as pull request #175 (2026-12-23). Nothing left for you
+
+Branch `issue-170-shared-note-on-its-way` (2026-12-22, late evening), in the worktree `.claude/worktrees/exciting-rosalind-015603`. Only the app's pages changed; the share sheet and the Rust side are as they were.
+
+**What is different**
+- When something you shared is waiting, doc-md says so: a small line above the bottom bar, **"Adding 1 shared item…"**, from the moment the app sees the share until its note is on the grid. It is also there while the screen says "Opening your notes…".
+- If the note is there within a quarter of a second, no line is shown. With doc-md already open in the background and a shared link, that is the usual case.
+- Coming back to doc-md no longer skips shared items and sync if re-reading the notes folder fails.
+- Settings → Debug log now holds the times, in one line that starts with `[share]`.
+
+**What your phone's log said** (you approved the read; times only, the copy is deleted): the share's own part of the wait was short for every share of the evening. The numbers are in the chat, not in this file. At a start, most of the wait is reading the notes, which is #168. So I changed nothing about the order in which the app works, only what it says meanwhile. What the log cannot tell me is which share looked late to you, or why the first card did not appear.
+
+**The slow first share card:** nothing in doc-md's share sheet runs before the card shows that could take time, so there is nothing of ours to make lighter. The README now says that the first share after an install or update can take a moment, and to choose doc-md again if nothing appears. I have not measured how long that first card takes on a phone; step 1 below looks at it once more.
+
+## The test (about five minutes)
+
+**What is on your phone:** a test build that holds this fix **and #168** (the shorter wait on "Opening your notes…"), installed over the cable in place on your word "phone" (2026-12-23, 4:48 pm). Your notes stayed. You can pass or fail each of the two on its own. I have not run these steps: they need your phone.
+
+What you share goes into your real notes and syncs to your notes repository, as last time. Share pages and pictures you do not mind keeping there.
+
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Do not open doc-md yet. Safari, any page → Share → **doc-md** | The card (Cancel, "doc-md", Save). Is it there at once, or does it take a moment? If nothing comes, choose doc-md again. Then **Save** |
+| 2 | Open doc-md. It is a fresh start, because the install closed it | "Opening your notes…", then the grid with the new note. Above the bottom bar "Adding 1 shared item…" may show for a moment; if everything is quick you may not see it |
+| 3 | Go back to Safari without swiping doc-md away. Share a second page → doc-md → Save. Return to doc-md | The note is on the grid at once or nearly so, most likely without the line |
+| 4 | Swipe doc-md away in the app switcher. Photos: Select, three photos → Share → doc-md → Save. Open doc-md | "Adding 1 shared item…" above the bottom bar for as long as the pictures take. Then one note with the three pictures, and the line is gone. This is the step where the line should be easy to see |
+| 5 | Tap ☰ → Settings → Debug log | The menu opens at the first tap. In the log, the newest line that starts with `[vault] indexed:` ends like `in 240 ms (reading 150 ms)`: that is #168. The lines that start with `[share]` end with times: that is #170. Read them to me, or leave the phone on the cable and say so, and I read the times only |
+
+**Your answers (about 5 pm):** "All tests passed", and the docs may say, without numbers, that a share's own part of the wait was short. The end of the `[share]` line is a length of time on purpose ("on the grid … ms after the app came to the front"): it is how long you waited. "End with times" in step 5 was my unclear wording.
+
+**The rest of that day:** no duplicate notes, and the ☰ menu opened at the first tap (your answers at 5:29 pm). "merge both, auto merge post ci" (5:32 pm): #168 went in first, then this.
+
+After the test the phone carries this test build until the next TestFlight build replaces it. A test build is slower than a TestFlight build, so the numbers that count come after the merge: one share from the TestFlight build, and the same line in the debug log. I will give you the build number to wait for.
+
+## What I checked myself
+
+- 28 new tests; `npm test`: 1142 passed in 67 files. 18 were written before the fix, and 17 of them failed without it. Then I broke the fix on purpose, one promise at a time, and added a test wherever none noticed: twenty breakages in the end, each caught.
+- A second reader, who had not written it, was given the change and my claims to break. It found nothing wrong with what gets written to your notes or when. It found six things about the line and the log, all fixed with a failing test first. The two you could have met: the line went away for a moment if you shared something else while a slow share (pictures) was still being added, and it would have stayed up for good if the notes folder could not be opened at all.
+- `npm run build` passes; the type check reports only the old #104 error.
+- In a real browser, at the size of a phone, with made-up shares: with the stand-in for the share inbox slowed down, the line shows over the grid and goes when the note is there; a second share during that time changes it to "Adding 2 shared items…" and it stays until both notes are there; at normal speed the note was on the grid in under a tenth of a second and the line never became visible; the "could not be turned into a note" notice still takes a tap. Pictures: `.verify/issue-170-browser-*.jpg`.
+
+**To see the line without the phone** (I ran exactly this, from this session's folder):
+
+```bash
+npx vite --port 5428 --strictPort
+```
+
+Open http://localhost:5428/?mobile=1 in a browser window about as narrow as a phone, open the browser's console, and paste:
+
+```js
+const m = window.__docmdMockShare, id = "20261222T154501123Z-0a1b2c3d";
+m.put(id, JSON.stringify({ version: 1, id, created: Date.UTC(2026, 11, 22, 15, 45, 1, 123), text: "Example Domain", sourceText: "Example Domain", texts: [], urls: ["https://example.com/"], pictures: [] }));
+const read = m.read.bind(m);
+m.read = async (i) => { await new Promise((r) => setTimeout(r, 12000)); return read(i); };
+document.dispatchEvent(new Event("visibilitychange"));
+```
+
+"Adding 1 shared item…" shows above the bottom bar for twelve seconds, then a card "Example Domain" is on the grid. Everything there is invented and lives in the page's memory. Stop the server with Ctrl+C. If the command says the port is in use, another session's server has it: use 5429 in both places.
+
+## #164 (a share reaches your other devices only once doc-md has been opened): yours to decide
+
+Options, what each costs and risks, and my recommendation are a comment on the issue: https://github.com/paperhurts/doc-md/issues/164#issuecomment-7979029355. No code is written. The two questions for you are at its end: whether "usually within seconds, but not after doc-md was swiped away" would be good enough, and whether a day of trying on the phone is worth it.
+
+---
+
+# #168: the wait on "Opening your notes…". DONE: about half as long on your phone. Your check passed, and it merged on your word as pull request #176 (2026-12-23)
 
 Branch `issue-168-first-read` in your doc-md folder (the main checkout). You approved the plan on 2026-12-22 (about 11:05 pm) and reported "All tests passed" on 2026-12-23. I pushed the branch after that and opened its pull request. **One step left for you: say the word to merge it.**
 
@@ -26,7 +91,7 @@ The app used to ask its backend for each note separately and wait for each answe
 3. The grid should look as always. Open ☰ → Settings → Debug log and read me the newest line that starts with `[vault] indexed:`. It now ends with two numbers, like `in 240 ms (reading 150 ms)`.
 4. Tell me **"168 passed"** with the numbers, or what you saw.
 
-After that (done): the numbers are on #168 (times only), the branch is pushed and its pull request is open; it merges on your word.
+After that (done): the numbers are on #168 (times only), the branch is pushed, and it merged on your word as pull request #176.
 
 ---
 
@@ -38,8 +103,8 @@ Branch `issue-76-share-extension`, from the worktree `.claude/worktrees/suspicio
 
 **Optional, whenever you like:**
 - **The test notes** are in your real notes, dated at the minutes you shared tonight. Deleting them is yours; I do not read or change your notes. Deleting a note leaves its pictures in the attachment folder (#140); the ones from this test are the files whose names start with `shared-`.
-- **Your notes app on the Mac** ("doc-md (import test)") was open from 9:21 pm, started on your word, and closed at about 10:27 pm. It is not running now.
-- **Left on the Mac by this work,** removed only on your word: a branch that exists only here (`m6-phone-test-with-165`, the build for your phone was made from it), and the test notes inside the iOS simulator.
+- **Your notes app on the Mac** ("doc-md (import test)"), started at 9:21 pm on your word, was closed again at about 10:27 pm (not by a session).
+- **Left on the Mac by this work:** nothing. On your word (10:30 pm) the M6 session removed the branch that existed only here (`m6-phone-test-with-165`) and, by its own note, its test notes inside the iOS simulator.
 
 **A correction I owe you, kept here:** while you were testing I told you that nothing had been written to the phone's shared folder and that the Brave share must have stopped before saving. That was wrong. The Mac tool I looked with shows that folder empty even after shares that arrived, so it says nothing about it.
 
