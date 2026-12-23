@@ -42,6 +42,18 @@ pub(crate) fn canonicalize_or_parent(path: &str) -> Result<PathBuf, String> {
     }
 }
 
+/// The vault boundary, in one place: `path`, resolved, must lie inside
+/// `vault_root`, which has to be canonical already (`VaultState::vault_root`).
+/// Every command that touches a file goes through this, one path at a time
+/// (`VaultState::validate_path`) or many (`read_files`).
+pub(crate) fn resolve_within(vault_root: &Path, path: &str) -> Result<PathBuf, String> {
+    let requested = canonicalize_or_parent(path)?;
+    if !requested.starts_with(vault_root) {
+        return Err(format!("Path is outside the vault: {}", path));
+    }
+    Ok(requested)
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct VaultConfig {
     pub path: String,
@@ -129,18 +141,20 @@ impl VaultState {
         }
     }
 
+    /// The open vault's folder as the disk spells it (canonical), or an error
+    /// when no vault is open. Resolving it costs a few system calls, so a
+    /// caller that checks many paths asks once and uses `resolve_within`.
+    pub async fn vault_root(&self) -> Result<PathBuf, String> {
+        let current = self.current.lock().await;
+        let vault = current.as_ref().ok_or("No vault is open")?;
+        fs::canonicalize(&vault.path).map_err(|e| format!("Vault root resolve error: {}", e))
+    }
+
     /// Validate that a path is within the currently open vault.
     /// Returns the canonicalized path on success.
     pub async fn validate_path(&self, path: &str) -> Result<PathBuf, String> {
-        let current = self.current.lock().await;
-        let vault = current.as_ref().ok_or("No vault is open")?;
-        let vault_root = fs::canonicalize(&vault.path)
-            .map_err(|e| format!("Vault root resolve error: {}", e))?;
-        let requested = canonicalize_or_parent(path)?;
-        if !requested.starts_with(&vault_root) {
-            return Err(format!("Path is outside the vault: {}", path));
-        }
-        Ok(requested)
+        let vault_root = self.vault_root().await?;
+        resolve_within(&vault_root, path)
     }
 
     pub async fn set_vault(&self, config: VaultConfig) -> Result<(), String> {

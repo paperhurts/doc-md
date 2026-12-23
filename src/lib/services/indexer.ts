@@ -3,10 +3,18 @@
  * Ported from Python sidecar/src/doc_md/indexer.py.
  */
 
-import type { Backlink, ForwardLink, NoteName, GraphData, VaultEntry } from "../types";
+import type { Backlink, FileRead, ForwardLink, NoteName, GraphData, VaultEntry } from "../types";
 import { parseNote, extractLinkContext } from "./parser";
-import { readFile } from "./tauri";
+import { readFiles } from "./tauri";
 import { collectNotes } from "./vaultTree";
+
+/**
+ * How many notes one backend call reads. Reading a vault used to take one
+ * call per note, and on the phone each call is a round trip between the page
+ * and the backend: about a second for a large vault (#168). A batch keeps the
+ * number of round trips small and the size of one answer bounded.
+ */
+export const READ_BATCH = 200;
 
 export class LinkIndex {
   forwardLinks = new Map<string, string[]>();   // path -> [target names]
@@ -42,10 +50,54 @@ export class LinkIndex {
     return this.contentCache.entries();
   }
 
-  /** Build the full index for a vault. Reads all files via Rust IPC. */
+  /**
+   * Read notes through the backend, `READ_BATCH` per call, and hand each text
+   * to `apply` as soon as its batch is back. A note that cannot be read is
+   * logged and left out, and so is a whole batch whose call fails; the notes
+   * of the other batches are still handed over. Returns the time spent
+   * waiting for the backend, in ms.
+   */
+  private async readInBatches(
+    paths: string[],
+    apply: (path: string, content: string) => void | Promise<void>,
+  ): Promise<number> {
+    let waited = 0;
+    for (let start = 0; start < paths.length; start += READ_BATCH) {
+      const batch = paths.slice(start, start + READ_BATCH);
+      const asked = performance.now();
+      let reads: FileRead[];
+      try {
+        reads = await readFiles(batch);
+      } catch (e) {
+        console.error(`[indexer] Failed to read ${batch.length} notes:`, e);
+        continue;
+      } finally {
+        waited += performance.now() - asked;
+      }
+      for (let i = 0; i < batch.length; i++) {
+        const path = batch[i]!;
+        const read = reads[i];
+        if (read?.content == null) {
+          console.error(`[indexer] Failed to read ${path}:`, read?.error ?? "no answer");
+          continue;
+        }
+        try {
+          await apply(path, read.content);
+        } catch (e) {
+          console.error(`[indexer] Failed to index ${path}:`, e);
+        }
+      }
+    }
+    return waited;
+  }
+
+  /**
+   * Build the full index for a vault. Reads every note through the backend,
+   * in batches. `readMs` is the part of the time spent waiting for those reads.
+   */
   async indexVault(
     tree: VaultEntry[],
-  ): Promise<{ notesIndexed: number; totalLinks: number; totalTags: number }> {
+  ): Promise<{ notesIndexed: number; totalLinks: number; totalTags: number; readMs: number }> {
     this.clear();
 
     const notes = collectNotes(tree);
@@ -61,37 +113,37 @@ export class LinkIndex {
     }
 
     // Second pass: read and parse each file
-    for (const filePath of mdPaths) {
-      try {
-        const content = await readFile(filePath);
-        this.contentCache.set(filePath, content);
-        this.readAt.set(filePath, modifiedOf.get(filePath) ?? 0);
-        const parsed = parseNote(content, filePath);
+    const readMs = await this.readInBatches(mdPaths, (filePath, content) => {
+      // The index was empty when this pass began, so an entry that is here
+      // now was put in while a batch was being read (a note saved meanwhile),
+      // and is newer than what the batch holds
+      if (this.contentCache.has(filePath)) return;
+      this.contentCache.set(filePath, content);
+      this.readAt.set(filePath, modifiedOf.get(filePath) ?? 0);
+      const parsed = parseNote(content, filePath);
 
-        this.forwardLinks.set(filePath, parsed.links);
-        this.noteTags.set(filePath, parsed.tags);
+      this.forwardLinks.set(filePath, parsed.links);
+      this.noteTags.set(filePath, parsed.tags);
 
-        for (const tag of parsed.tags) {
-          const existing = this.allTags.get(tag) ?? [];
-          existing.push(filePath);
-          this.allTags.set(tag, existing);
-        }
-
-        for (const target of parsed.links) {
-          const key = target.toLowerCase();
-          const existing = this.backlinks.get(key) ?? [];
-          existing.push(filePath);
-          this.backlinks.set(key, existing);
-        }
-      } catch (e) {
-        console.error(`[indexer] Failed to index ${filePath}:`, e);
+      for (const tag of parsed.tags) {
+        const existing = this.allTags.get(tag) ?? [];
+        existing.push(filePath);
+        this.allTags.set(tag, existing);
       }
-    }
+
+      for (const target of parsed.links) {
+        const key = target.toLowerCase();
+        const existing = this.backlinks.get(key) ?? [];
+        existing.push(filePath);
+        this.backlinks.set(key, existing);
+      }
+    });
 
     return {
       notesIndexed: mdPaths.length,
       totalLinks: [...this.forwardLinks.values()].reduce((s, v) => s + v.length, 0),
       totalTags: this.allTags.size,
+      readMs: Math.round(readMs),
     };
   }
 
@@ -179,22 +231,33 @@ export class LinkIndex {
     const removed = [...this.contentCache.keys()].filter((p) => !present.has(p));
     for (const path of removed) this.removeFile(path);
 
+    // A missing modified time (0) can't prove the file is unchanged: read it
+    const stale = notes.filter(
+      (note) =>
+        !(
+          this.contentCache.has(note.path) &&
+          note.modified &&
+          this.readAt.get(note.path) === note.modified
+        ),
+    );
+    const modifiedOf = new Map(stale.map((note) => [note.path, note.modified]));
+    // What the index held for each of them before the read (undefined: not indexed yet)
+    const before = new Map(stale.map((note) => [note.path, this.contentCache.get(note.path)]));
+
     const changed: string[] = [];
-    for (const note of notes) {
-      const known = this.contentCache.has(note.path);
-      // A missing modified time (0) can't prove the file is unchanged: read it
-      if (known && note.modified && this.readAt.get(note.path) === note.modified) continue;
-      try {
-        const content = await readFile(note.path);
-        if (!known || this.contentCache.get(note.path) !== content) {
-          await this.indexFile(note.path, content);
-          changed.push(note.path);
+    await this.readInBatches(
+      stale.map((note) => note.path),
+      async (path, content) => {
+        // Indexed by someone else while the batch was being read (a note
+        // saved meanwhile): theirs is newer. The next pass reads it again
+        if (this.contentCache.get(path) !== before.get(path)) return;
+        if (before.get(path) !== content) {
+          await this.indexFile(path, content);
+          changed.push(path);
         }
-        this.readAt.set(note.path, note.modified);
-      } catch (e) {
-        console.error(`[indexer] Failed to read ${note.path}:`, e);
-      }
-    }
+        this.readAt.set(path, modifiedOf.get(path) ?? 0);
+      },
+    );
     return { changed, removed };
   }
 

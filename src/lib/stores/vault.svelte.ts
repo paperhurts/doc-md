@@ -884,10 +884,12 @@ class VaultStore {
     try {
       // Build link index from the file tree (reads all files via Rust IPC)
       const started = performance.now();
-      const result = await linkIndex.indexVault(this.tree);
+      const { readMs, ...counts } = await linkIndex.indexVault(this.tree);
       // The time shows up in the phone's debug log: it is how long the home
-      // grid waits on "Opening your notes…" (#165)
-      console.log("[vault] indexed:", result, `in ${Math.round(performance.now() - started)} ms`);
+      // grid waits on "Opening your notes…" (#165). "reading" is the part
+      // spent waiting for the backend; the rest is parsing (#168)
+      const took = Math.round(performance.now() - started);
+      console.log("[vault] indexed:", counts, `in ${took} ms (reading ${readMs} ms)`);
 
       this.noteNames = linkIndex.getAllNoteNames();
 

@@ -141,6 +141,58 @@ describe("indexVault", () => {
   });
 });
 
+describe("a note saved while the index is reading", () => {
+  // The store indexes a saved note's new text at once. A batch that was
+  // already on its way back still holds the older text, and must not win.
+  it("keeps the newer text when the whole vault is being read", async () => {
+    await seedNotes(3);
+    const tree = await listFiles(V);
+    const index = new LinkIndex();
+    const real = mockBackend.readFiles.bind(mockBackend);
+    vi.spyOn(mockBackend, "readFiles").mockImplementationOnce(async (paths: string[]) => {
+      const reads = await real(paths);
+      await mockBackend.writeFile(notePath(1), "# Note 1, saved meanwhile\n");
+      await index.indexFile(notePath(1), "# Note 1, saved meanwhile\n");
+      return reads;
+    });
+
+    await index.indexVault(tree);
+
+    expect(index.getContent(notePath(1))).toBe("# Note 1, saved meanwhile\n");
+    expect(index.forwardLinks.get(notePath(1))).toEqual([]);
+    expect(index.getContent(notePath(0))).toContain("# Note 0");
+  });
+
+  it("keeps the newer text when changed notes are being read, and reads the note again next time", async () => {
+    await seedNotes(3);
+    const index = new LinkIndex();
+    await index.indexVault(await listFiles(V));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await mockBackend.writeFile(notePath(0), "# Note 0, first save\n");
+    const tree = await listFiles(V);
+    const real = mockBackend.readFiles.bind(mockBackend);
+    const reads = vi
+      .spyOn(mockBackend, "readFiles")
+      .mockImplementationOnce(async (paths: string[]) => {
+        const held = await real(paths); // holds the first save
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await mockBackend.writeFile(notePath(0), "# Note 0, second save\n");
+        await index.indexFile(notePath(0), "# Note 0, second save\n");
+        return held;
+      });
+
+    const first = await index.syncWithTree(tree);
+    expect(first.changed).toEqual([]);
+    expect(index.getContent(notePath(0))).toBe("# Note 0, second save\n");
+
+    const second = await index.syncWithTree(await listFiles(V));
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect(reads.mock.calls[1]![0]).toEqual([notePath(0)]);
+    expect(second.changed).toEqual([]);
+    expect(index.getContent(notePath(0))).toBe("# Note 0, second save\n");
+  });
+});
+
 describe("syncWithTree", () => {
   it("reads only the notes that are new or changed, in one call", async () => {
     await seedNotes(5);

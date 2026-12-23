@@ -126,12 +126,15 @@ describe("reopening notes after a reload (#84)", () => {
 describe("refreshFromDisk (app back in the foreground)", () => {
   it("picks up a note changed outside the app, reading only that note", async () => {
     mockBackend.setExternal(IDEAS, "# Ideas\n\nRewritten in the Files app #fresh");
-    const read = vi.spyOn(mockBackend, "readFile");
+    const readOne = vi.spyOn(mockBackend, "readFile");
+    const readMany = vi.spyOn(mockBackend, "readFiles");
     const version = vaultStore.indexVersion;
 
     await vaultStore.refreshFromDisk();
 
-    expect(read.mock.calls.map((c) => c[0])).toEqual([IDEAS]);
+    // One backend call, for that note alone (#168: the index reads in batches)
+    expect(readMany.mock.calls.map((c) => c[0])).toEqual([[IDEAS]]);
+    expect(readOne).not.toHaveBeenCalled();
     expect(linkIndex.getContent(IDEAS)).toContain("Rewritten");
     expect(linkIndex.allTags.get("fresh")).toEqual([IDEAS]);
     expect(linkIndex.allTags.has("ideas")).toBe(false);

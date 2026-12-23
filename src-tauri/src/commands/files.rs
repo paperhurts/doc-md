@@ -1,4 +1,4 @@
-use super::vault::VaultState;
+use super::vault::{resolve_within, VaultState};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
@@ -95,6 +95,48 @@ pub async fn read_file(
 ) -> Result<String, String> {
     let validated = vault_state.validate_path(&file_path).await?;
     fs::read_to_string(&validated).map_err(|e| format!("Read error: {}", e))
+}
+
+/// One file's answer in a `read_files` call: its text, or why there is none.
+/// Exactly one of the two is set.
+#[derive(Debug, Serialize, Clone, PartialEq)]
+pub struct FileRead {
+    pub content: Option<String>,
+    pub error: Option<String>,
+}
+
+/// Read many files of a vault, answers in the order asked. `vault_root` is
+/// the vault's canonical folder; every path is held to it by the same rule
+/// as `read_file`. A file that cannot be read (gone, not UTF-8, outside the
+/// vault) gets an error entry and the others are still read, so one bad file
+/// does not cost the index the rest of the vault.
+pub(crate) fn read_many(vault_root: &Path, paths: &[String]) -> Vec<FileRead> {
+    paths
+        .iter()
+        .map(|path| {
+            let text = resolve_within(vault_root, path).and_then(|validated| {
+                fs::read_to_string(&validated).map_err(|e| format!("Read error: {}", e))
+            });
+            match text {
+                Ok(content) => FileRead { content: Some(content), error: None },
+                Err(error) => FileRead { content: None, error: Some(error) },
+            }
+        })
+        .collect()
+}
+
+/// The text of many notes in one call. Building the index used to take one
+/// `read_file` call per note; on the phone each call is a round trip between
+/// the page and this side, and the vault root was resolved again for each
+/// one, which added up to about a second on a large vault (#168). The page
+/// asks in batches, so one answer stays a bounded size.
+#[tauri::command]
+pub async fn read_files(
+    file_paths: Vec<String>,
+    vault_state: tauri::State<'_, VaultState>,
+) -> Result<Vec<FileRead>, String> {
+    let vault_root = vault_state.vault_root().await?;
+    Ok(read_many(&vault_root, &file_paths))
 }
 
 #[tauri::command]
