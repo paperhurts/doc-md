@@ -125,10 +125,10 @@ Apple's API cannot. developer.apple.com → Account → Certificates,
 Identifiers & Profiles → **Identifiers**:
 
 1. **Register the group.** **+** → *App Groups* → Continue. Description
-   `doc-md shared inbox`, identifier `group.com.paperhurts.docmd` → Continue →
+   `docmd shared inbox`, Identifier `group.com.paperhurts.docmd` → Continue →
    Register.
 2. **Register the extension's ID.** **+** → *App IDs* → Continue → *App* →
-   Continue. Description `doc-md Share Extension`, Bundle ID **Explicit**:
+   Continue. Description `docmd Share Extension`, Bundle ID **Explicit**:
    `com.paperhurts.docmd.share`. Tick **App Groups** in the capability list →
    Continue → Register. Open it again → *App Groups* → **Configure** → tick
    `group.com.paperhurts.docmd` → Continue → Save.
@@ -136,6 +136,12 @@ Identifiers & Profiles → **Identifiers**:
    **App Groups** → **Configure** → tick the group → Continue → Save →
    confirm. Apple warns that existing profiles become invalid; the next build
    makes new ones, and an installed app keeps working.
+
+The identifiers are what the build reads, so they have to be exact: `docmd`
+without a hyphen. The portal also accepts `group.com.paperhurts.doc-md`, which
+is a different group that the build cannot use. The descriptions are labels
+only; with `doc-md shared inbox` the portal answered "invalid identifier"
+(2026-12-22, box not established), so they are written without a hyphen too.
 
 The extension needs no App Store Connect record of its own.
 

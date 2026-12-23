@@ -10,9 +10,11 @@ Branch `issue-76-share-extension`, in the worktree `.claude/worktrees/suspicious
 
 developer.apple.com → Account → **Certificates, Identifiers & Profiles → Identifiers**
 
-1. **Register the group.** **+** → *App Groups* → Continue. Description `doc-md shared inbox`, identifier `group.com.paperhurts.docmd` → Continue → Register.
-2. **Register the extension's ID.** **+** → *App IDs* → Continue → *App* → Continue. Description `doc-md Share Extension`, Bundle ID **Explicit**: `com.paperhurts.docmd.share`. Tick **App Groups** in the capability list → Continue → Register. Then open it again → *App Groups* → **Configure** → tick `group.com.paperhurts.docmd` → Continue → Save.
+1. **Register the group.** **+** → *App Groups* → Continue. Description `docmd shared inbox` (no hyphen), Identifier `group.com.paperhurts.docmd` → Continue → Register.
+2. **Register the extension's ID.** **+** → *App IDs* → Continue → *App* → Continue. Description `docmd Share Extension` (no hyphen), Bundle ID **Explicit**: `com.paperhurts.docmd.share`. Tick **App Groups** in the capability list → Continue → Register. Then open it again → *App Groups* → **Configure** → tick `group.com.paperhurts.docmd` → Continue → Save.
 3. **Add the group to the app's ID.** Open `com.paperhurts.docmd` → tick **App Groups** → **Configure** → tick the group → Continue → Save → confirm. Apple warns that existing profiles become invalid. That is expected: the app on your phone keeps working, and the next build makes new profiles.
+
+**The identifiers have to be exactly as written: `docmd` without a hyphen**, like the app's own ID `com.paperhurts.docmd`. The portal also accepts `group.com.paperhurts.doc-md`, but that is a different group, and the build could not use it (you chose the one without the hyphen on 2026-12-22, 8:02 pm). The descriptions are only labels for you; nothing reads them. With `doc-md shared inbox` the portal answered "invalid identifier" at 7:57 pm; I do not know which box that was about, so the descriptions here have no hyphen either.
 
 The labels are Apple's as I know them. I cannot see your account, so a button may be named a little differently; tell me if a step does not match what you see. Afterwards I check the result from the Mac: the build for your phone must list the group in the signature of both the app and the extension.
 
