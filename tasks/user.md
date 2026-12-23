@@ -1,4 +1,4 @@
-# M6, share into doc-md from other iPhone apps (#76): your iPhone test PASSED (2026-12-22, 9:25 pm). Pushed, pull request open. Two words left: "testflight" and "merge"
+# M6, share into doc-md from other iPhone apps (#76): your iPhone test PASSED (2026-12-22, 9:25 pm). Pull request #172. The TestFlight run is under way; then one share from that build, and "merge"
 
 Branch `issue-76-share-extension`, in the worktree `.claude/worktrees/suspicious-shtern-800185` (not your main doc-md folder), pushed after your "test passed". `main` is merged into it, with the #158 and #165 fixes.
 
@@ -11,7 +11,7 @@ Branch `issue-76-share-extension`, in the worktree `.claude/worktrees/suspicious
 
 ## What I need from you
 
-**1. "testflight"**, when you want it: I start the iOS (TestFlight) workflow on this branch. It is the only place where the store signing of both programs can be shown; the build for your phone tonight used development signing. It takes about half an hour on GitHub and loads nothing on the Mac. If its signing step fails, nothing is uploaded, and I tell you what it says. If it passes, the build appears in TestFlight; one share from that build is the last check.
+**1. One share from the TestFlight build.** You said "testflight" at 9:33 pm and I started the iOS (TestFlight) workflow on this branch at 9:34 pm (run 51229290691 on GitHub). The phone does not need to be on the cable: when the run has passed and Apple has processed the build, it shows up in the TestFlight app on your phone; install it there and share one thing into doc-md. Why this run: It is the only place where the store signing of both programs can be shown; the build for your phone tonight used development signing. It takes about half an hour on GitHub and loads nothing on the Mac. If its signing step fails, nothing is uploaded, and I tell you what it says. If it passes, the build appears in TestFlight; one share from that build is the last check.
 
 **2. "merge"**, after that (or before, if you would rather not wait for TestFlight): the pull request merges once its checks have passed, and #76 closes.
 
