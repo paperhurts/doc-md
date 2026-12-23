@@ -514,3 +514,357 @@ describe("a device without a share inbox", () => {
     expect(cardLabels()).toContain("Groceries");
   });
 });
+
+// #170: nothing on the home screen said that a shared note was on its way.
+// At a start the app reads every note before it turns shares into notes, so
+// for that long (and for as long as pictures take) a share looked lost.
+describe("while shares are being taken in (#170)", () => {
+  const line = () => q(".share-incoming")?.textContent?.trim();
+  const opening = () =>
+    [...target.querySelectorAll(".empty")].some((p) => p.textContent?.includes("Opening your notes"));
+  const logged = () => vi.mocked(console.log).mock.calls.map((args) => args.join(" "));
+
+  /** Lets the held note reads go on. */
+  let finishReading: (() => void) | null = null;
+  /** Lets the held run go on. */
+  let finishItem: (() => void) | null = null;
+
+  /** The phone reads every note at a start, one after the other: here those reads wait. */
+  function holdTheNotes() {
+    const reading = new Promise<void>((resolve) => (finishReading = resolve));
+    const read = mockBackend.readFile.bind(mockBackend);
+    vi.spyOn(mockBackend, "readFile").mockImplementation(async (path: string) => {
+      await reading;
+      return read(path);
+    });
+  }
+
+  /** A run that has listed the inbox waits at its first item: pictures take this long, a slow phone too. */
+  function holdTheRun() {
+    const waiting = new Promise<void>((resolve) => (finishItem = resolve));
+    const read = mockShare.read.bind(mockShare);
+    vi.spyOn(mockShare, "read").mockImplementation(async (id: string) => {
+      await waiting;
+      return read(id);
+    });
+  }
+
+  afterEach(() => {
+    finishReading?.();
+    finishItem?.();
+    finishReading = finishItem = null;
+  });
+
+  it("says so from the start, while the notes are still being read, and stops when the note is on the grid", async () => {
+    share("link-with-title");
+    holdTheNotes();
+
+    await openApp();
+
+    // Nothing can be taken in yet, but the app has seen that something is there
+    expect(opening()).toBe(true);
+    expect(line()).toBe("Adding 1 shared item…");
+    expect(q(".share-incoming")?.getAttribute("role")).toBe("status");
+    expect(noteText("inbox", "2026-12-22 1545.md")).toBeUndefined();
+
+    finishReading?.();
+    await settle();
+
+    expect(q(".share-incoming")).toBeNull();
+    expect(cardLabels()).toContain("Example Domain");
+  });
+
+  it("says so when the app comes back to the front, until the run has ended", async () => {
+    await openApp();
+    expect(q(".share-incoming")).toBeNull();
+    share("link-with-title");
+    holdTheRun();
+
+    await comeToFront();
+
+    expect(line()).toBe("Adding 1 shared item…");
+    expect(cardLabels()).not.toContain("Example Domain");
+
+    finishItem?.();
+    await settle();
+
+    expect(q(".share-incoming")).toBeNull();
+    expect(cardLabels()).toContain("Example Domain");
+  });
+
+  // The folder is re-read before the run begins, and the app has already
+  // looked at the inbox by then
+  it("says so while the folder is still being re-read", async () => {
+    await openApp();
+    share("link-with-title");
+    let finishReread: () => void = () => {};
+    const rereading = new Promise<void>((resolve) => (finishReread = resolve));
+    const refresh = vaultStore.refreshFromDisk.bind(vaultStore);
+    vi.spyOn(vaultStore, "refreshFromDisk").mockImplementationOnce(async () => {
+      await rereading;
+      return refresh();
+    });
+
+    await comeToFront();
+
+    expect(line()).toBe("Adding 1 shared item…");
+    expect(noteText("inbox", "2026-12-22 1545.md")).toBeUndefined();
+
+    finishReread();
+    await settle();
+
+    expect(q(".share-incoming")).toBeNull();
+    expect(cardLabels()).toContain("Example Domain");
+  });
+
+  it("counts what is on its way", async () => {
+    share("link-with-title");
+    share("text");
+    holdTheNotes();
+    await openApp();
+    expect(line()).toBe("Adding 2 shared items…");
+  });
+
+  it("says nothing when nothing was shared", async () => {
+    holdTheNotes();
+    await openApp();
+    expect(opening()).toBe(true);
+    expect(q(".share-incoming")).toBeNull();
+
+    finishReading?.();
+    await settle();
+    await comeToFront();
+    expect(q(".share-incoming")).toBeNull();
+    expect(shareInboxStore.incoming).toBe(0);
+  });
+
+  it("says nothing on a device without a share inbox", async () => {
+    share("link-with-title");
+    mockShare.setAvailable(false);
+    holdTheNotes();
+    await openApp();
+    expect(q(".share-incoming")).toBeNull();
+  });
+
+  it("an inbox that cannot be looked at says nothing, and the share still arrives", async () => {
+    share("link-with-title");
+    // The look at the start fails; the run that follows lists the inbox itself
+    mockShare.failOnce("list");
+    holdTheNotes();
+
+    await openApp();
+    expect(q(".share-incoming")).toBeNull();
+
+    finishReading?.();
+    await settle();
+    expect(noteText("inbox", "2026-12-22 1545.md")).toBeDefined();
+    expect(q(".share-incoming")).toBeNull();
+  });
+
+  it("is not behind an open note or Settings", async () => {
+    await openApp();
+    click(q('.card[aria-label="Groceries"]'));
+    await settle();
+    share("link-with-title");
+    holdTheRun();
+
+    await comeToFront();
+
+    // The run is under way, but the home grid, where the note will appear, is covered
+    expect(shareInboxStore.incoming).toBe(1);
+    expect(q(".share-incoming")).toBeNull();
+  });
+
+  describe("goes away whatever the run comes to", () => {
+    it("a note that could not be written: the item waits, the line does not", async () => {
+      share("link-with-title");
+      mockShare.failOnce("writeNote");
+      holdTheNotes();
+      await openApp();
+      expect(line()).toBe("Adding 1 shared item…");
+
+      finishReading?.();
+      await settle();
+
+      expect(q(".share-incoming")).toBeNull();
+      expect(shareInboxStore.waiting).toBe(1);
+    });
+
+    it("an item that was set aside: the notice takes over", async () => {
+      share("malformed-version");
+      holdTheNotes();
+      await openApp();
+      expect(line()).toBe("Adding 1 shared item…");
+
+      finishReading?.();
+      await settle();
+
+      expect(q(".share-incoming")).toBeNull();
+      expect(q(".share-notice")?.textContent).toContain("1 shared item could not be turned into a note");
+    });
+
+    it("an inbox that cannot be listed when the run begins", async () => {
+      await openApp();
+      share("link-with-title");
+      const list = mockShare.list.bind(mockShare);
+      let fail: () => void = () => {};
+      const held = new Promise<void>((resolve) => (fail = resolve));
+      let calls = 0;
+      vi.spyOn(mockShare, "list").mockImplementation(async () => {
+        // The look sees the item; the run's own listing then fails
+        if (++calls === 1) return list();
+        await held;
+        throw new Error("list failed");
+      });
+
+      await comeToFront();
+      expect(line()).toBe("Adding 1 shared item…");
+
+      fail();
+      await settle();
+
+      expect(q(".share-incoming")).toBeNull();
+      expect(shareInboxStore.incoming).toBe(0);
+    });
+  });
+
+  it("a run says so itself when the look before it could not see the inbox", async () => {
+    await openApp();
+    share("link-with-title");
+    // The look on coming to the front fails; the run lists the inbox itself
+    mockShare.failOnce("list");
+    holdTheRun();
+
+    await comeToFront();
+
+    expect(line()).toBe("Adding 1 shared item…");
+    finishItem?.();
+    await settle();
+    expect(q(".share-incoming")).toBeNull();
+    expect(cardLabels()).toContain("Example Domain");
+  });
+
+  it("a look that finds the inbox already emptied leaves the line to the run", async () => {
+    await openApp();
+    share("link-with-title");
+    // The item is out of the inbox and its note is written; the grid has not caught up yet
+    let catchUp: () => void = () => {};
+    const waiting = new Promise<void>((resolve) => (catchUp = resolve));
+    const added = vaultStore.filesAdded.bind(vaultStore);
+    vi.spyOn(vaultStore, "filesAdded").mockImplementationOnce(async () => {
+      await waiting;
+      return added();
+    });
+    await comeToFront();
+    expect((await mockShare.list()).waiting).toEqual([]);
+    expect(line()).toBe("Adding 1 shared item…");
+    // The times in the log are taken once the grid has the note, not before
+    expect(logged().some((l) => l.startsWith("[share] 1 added"))).toBe(false);
+
+    // The app is shown once more in that moment
+    await shareInboxStore.look();
+    await settle();
+    expect(line()).toBe("Adding 1 shared item…");
+
+    catchUp();
+    await settle();
+    expect(q(".share-incoming")).toBeNull();
+    expect(cardLabels()).toContain("Example Domain");
+    expect(logged().some((l) => l.startsWith("[share] 1 added"))).toBe(true);
+  });
+
+  // The look and the run both list the inbox. A look answered after the run
+  // has ended would say again what the run has already turned into a note
+  it("a look that is answered late does not bring the line back", async () => {
+    share("link-with-title");
+    const list = mockShare.list.bind(mockShare);
+    let answerTheLook: () => void = () => {};
+    const held = new Promise<void>((resolve) => (answerTheLook = resolve));
+    let first = true;
+    vi.spyOn(mockShare, "list").mockImplementation(async () => {
+      const listing = await list();
+      if (first) {
+        // The look at the start: it has seen the item, and its answer is on its way
+        first = false;
+        await held;
+      }
+      return listing;
+    });
+
+    await openApp();
+    // The notes are read and the run could begin: it waits for the look instead
+    expect(noteText("inbox", "2026-12-22 1545.md")).toBeUndefined();
+
+    answerTheLook();
+    await settle();
+
+    expect(noteText("inbox", "2026-12-22 1545.md")).toBeDefined();
+    expect(q(".share-incoming")).toBeNull();
+    expect(shareInboxStore.incoming).toBe(0);
+  });
+
+  it("coming to the front while the app is still starting leaves the line up", async () => {
+    share("link-with-title");
+    holdTheNotes();
+    await openApp();
+    expect(line()).toBe("Adding 1 shared item…");
+
+    // iOS can show the app again before the notes are read: that run can do nothing yet
+    await comeToFront();
+    expect(line()).toBe("Adding 1 shared item…");
+
+    finishReading?.();
+    await settle();
+    expect(q(".share-incoming")).toBeNull();
+    expect(noteText("inbox", "2026-12-22 1545.md")).toBeDefined();
+    // The wait began at the start, not at the second look
+    expect(logged()).toContainEqual(expect.stringMatching(/on the grid \d+ ms after the app started$/));
+  });
+
+  // Found while reading for #170: the three steps were one chain, and a
+  // failure in the first ended it
+  it("a re-read of the folder that fails does not keep the shares or the sync back", async () => {
+    await openApp();
+    const request = vi.spyOn(syncStore, "request");
+    vi.spyOn(vaultStore, "refreshFromDisk").mockRejectedValueOnce(new Error("the folder could not be listed"));
+    share("link-with-title");
+
+    await comeToFront();
+
+    expect(noteText("inbox", "2026-12-22 1545.md")).toBe("[Example Domain](https://example.com/)\n");
+    expect(request).toHaveBeenCalled();
+  });
+
+  describe("the debug log has the times to measure the wait by", () => {
+    it("after a start: how long the run took, and how long after the start the note was on the grid", async () => {
+      share("link-with-title");
+      await openApp();
+      expect(logged()).toContainEqual(
+        expect.stringMatching(/^\[share\] 1 added, 0 set aside, 0 left in \d+ ms; on the grid \d+ ms after the app started$/),
+      );
+    });
+
+    it("after coming to the front: the moment it came to the front, and the same two times", async () => {
+      await openApp();
+      share("link-with-title");
+      await comeToFront();
+      const lines = logged();
+      expect(lines).toContain("[app] came to the front");
+      expect(lines).toContainEqual(
+        expect.stringMatching(
+          /^\[share\] 1 added, 0 set aside, 0 left in \d+ ms; on the grid \d+ ms after the app came to the front$/,
+        ),
+      );
+      // In that order: the wait is read as the time between the two lines
+      expect(lines.indexOf("[app] came to the front")).toBeLessThan(
+        lines.findIndex((l) => l.includes("after the app came to the front")),
+      );
+    });
+
+    it("a run that added nothing says how long it took, and nothing about the grid", async () => {
+      share("malformed-version");
+      await openApp();
+      expect(logged()).toContainEqual(expect.stringMatching(/^\[share\] 0 added, 1 set aside, 0 left in \d+ ms$/));
+    });
+  });
+});
