@@ -25,7 +25,7 @@ Plan approved by Sid 2026-12-22 (about 16:00). Branch cut from `main` at `bc827e
 - [x] Docs after the simulator: what the sheet looks like, what Safari and Photos hand over, the table in `docs/MOBILE.md`
 - [ ] Docs again after the phone test
 
-## 2026-12-22: #165, bare cards on the phone's home grid on opening. FIXED on `issue-165-home-grid-loading`; Sid's look passed; pushed, pull request open, merges on her word
+## 2026-12-22: #165, bare cards on the phone's home grid on opening. DONE: Sid's look passed, merged on her word as pull request #169 (9:07 pm), #165 closed
 
 Reported by Sid from the TestFlight build of `main` (after #159). Cause: the grid drew cards from the file tree before the index had read the notes.
 
@@ -40,7 +40,8 @@ Reported by Sid from the TestFlight build of `main` (after #159). Cause: the gri
 - [x] Follow-up filed: #168 (measure the first read on the phone; make it faster if it is long). #165's text reworded so that it says nothing about the size of Sid's notes folder
 - [x] Docs: `README.md` (On the phone → Home), `PLAN.md` (36c), `PROJECT_STATUS.md`, `CHANGELOG.md`, `docs/MOBILE.md`, `tasks/user.md`
 - [x] Pushed as two commits on top of `main` (the test, then the fix and docs; the local commits were rebuilt before the push so that no wording about the size of Sid's notes folder is in the history); pull request opened ("Closes #165")
-- [ ] Merge on her word; then a TestFlight run on `main` if she wants it on the phone without the Mac
+- [x] Merged on her word ("i mean go ahead and merge so we can do the phone thing", 9:05 pm, given in the M6 session) as pull request #169 at 9:07 pm
+- [ ] A TestFlight run on `main` if she wants it on the phone without the Mac
 - Not done, on purpose: making the first read faster (the index reads one note per call, one after the other). That is #168; measure first: the debug log now has the number
 
 ## 2026-12-22: #158, a keychain read that fails once shows the empty Connect form. DONE, merged as pull request #167 (branch `issue-158-keychain-read-failed`)

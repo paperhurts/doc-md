@@ -76,9 +76,9 @@ developer.apple.com → Account → **Certificates, Identifiers & Profiles → I
 
 ---
 
-# #165: the phone's home grid showed bare cards on opening. FIXED; your look on the phone passed (2026-12-22, 7:48 pm). Pushed; the pull request merges on your word
+# #165: the phone's home grid showed bare cards on opening. DONE: your look on the phone passed, and it merged on your word as pull request #169 (2026-12-22, 9:07 pm). Nothing left for you
 
-Branch `issue-165-home-grid-loading` in your doc-md folder (the main checkout). **You looked at it on your phone on 2026-12-22 and reported "165 passed" (7:48 pm).** I pushed the branch after that and opened its pull request, which closes #165 when it merges. **One step left for you: say the word to merge it.** After the merge, a TestFlight run puts it on the phone without the Mac. Since 2026-12-22, 7:45 pm the branch also holds `main` as of pull request #167 (the #158 keychain fix), so the build on your phone has both changes, the same as `main` will after this merges.
+Branch `issue-165-home-grid-loading` in your doc-md folder (the main checkout). **You looked at it on your phone on 2026-12-22 and reported "165 passed" (7:48 pm).** I pushed the branch after that and opened its pull request. **You gave the word to merge at 9:05 pm; it merged as pull request #169 at 9:07 pm, and #165 is closed.** The build that is on your phone now (the M6 test build, above) carries this fix; a TestFlight run of `main` puts it on the phone without the Mac. Since 2026-12-22, 7:45 pm the branch also holds `main` as of pull request #167 (the #158 keychain fix), so the build on your phone has both changes, the same as `main` will after this merges.
 
 ## What was wrong
 You reported it on 2026-12-22 from the new TestFlight build: on opening, the home grid first showed every note as a box with only a title or "Empty note", without Pinned, labels or pictures, and a moment later changed into the real grid. The app knows the list of files before it has read the notes, and the grid drew its cards from the list alone. With a few notes nobody sees that moment; with a large notes folder it lasts long enough to look broken. It is not caused by the photo work.
@@ -100,7 +100,7 @@ You reported it on 2026-12-22 from the new TestFlight build: on opening, the hom
 3. You should see "Opening your notes…" for a moment, then the usual grid. No boxes with only a title, no "Empty note" where a note has text.
 4. Tell me **"165 passed"**, or what you saw. If the wait feels long, tell me the number from the debug log; making the first read faster is the follow-up in #165.
 
-After "165 passed" (given 7:48 pm): the branch is pushed and its pull request is open; it merges on your word; the next TestFlight run carries it. The wait itself (how long "Opening your notes…" stays) is now its own item, #168: measure it from the debug log first, then decide whether to speed up the reading.
+After "165 passed" (given 7:48 pm): the branch was pushed, and its pull request #169 merged on your word at 9:07 pm; the next TestFlight run carries it. The wait itself (how long "Opening your notes…" stays) is now its own item, #168: measure it from the debug log first, then decide whether to speed up the reading.
 
 ---
 
