@@ -1,6 +1,6 @@
-# #158: sync looked disconnected after the Mac had slept. FIXED; your check in the real app passed (2026-12-22, 7:12 pm); pull request open, merges on your word
+# #158: sync looked disconnected after the Mac had slept. DONE: your check in the real app passed, and it merged on your word as pull request #167 (2026-12-22). Nothing left for you
 
-Branch `issue-158-keychain-read-failed`, in the worktree `.claude/worktrees/great-satoshi-58b479`. You ran the check below in the real app on 2026-12-22 (7:08 to 7:12 pm) and reported that it passed. After that I pushed the branch and opened the pull request ("Closes #158"). **It merges on your word**, once CI has passed.
+Branch `issue-158-keychain-read-failed`, in the worktree `.claude/worktrees/great-satoshi-58b479`. You ran the check below in the real app on 2026-12-22 (7:08 to 7:12 pm) and reported that it passed. After that I pushed the branch and opened pull request #167 ("Closes #158"). On your word ("yes", 7:23 pm) it merged once CI had passed, and I removed the test setup from your Mac.
 
 ## Your check: passed, and the one thing it showed
 In step 6 macOS showed its prompt **twice in a row** after one click on Try again. You typed the password twice and clicked Allow twice, and then the step passed. The steps had promised one prompt, so I looked at what happened:
@@ -39,15 +39,15 @@ Typing it again does work, but it makes the app start over as on the very first 
 - **The iPhone.** Its keychain needs no prompt, so the case is rare there (a phone that has not been unlocked since it was switched on). The phone screen is tested in the browser only.
 - **Windows and Linux** (#162).
 
-## What I put on your Mac for the check
+## What I had put on your Mac for the check (removed on your word, 2026-12-22, 7:25 pm)
 - A scratch vault with two notes: `.verify/keychain-test-vault` in the worktree. Your notes are not involved.
 - A settings folder for the test copy of the app: `~/Library/Application Support/com.docmd.app.keychaintest/`. It points the copy at that vault and holds a small sync-state file for it, so that the copy counts the vault as one that has synced before, like your real one.
 - **One entry in your login keychain**, named "doc-md sync (made-up test entry for issue 158, safe to delete)", account `b3a4da1c41ae9e18`. It holds a made-up repository name (`doc-md-test/keychain-check`) and a made-up token. I made it with the `security` command, so macOS does not trust doc-md with it and has to ask you: that is what the check needs. The entry of your real notes is a different one, and I did not touch or read it.
 
-All three get removed when you say "clean up the keychain test" (I ask because deleting is yours to decide).
+All three are removed. Of the keychain only that one made-up entry went; the entry of your real notes is still there, and I never read it. Four screenshots stay in `.verify/` in the worktree.
 
-## Start the test window
-Say **"start the keychain test app"** here, or run this yourself. It works from the terminal beside this conversation and from your doc-md folder:
+## Start the test window (a record: the test setup is removed, so this no longer shows what the table describes)
+You said "start the keychain test app" at 7:07 pm, and I ran this. It works from the terminal beside this conversation and from your doc-md folder:
 
 ```bash
 [ "$(git branch --show-current 2>/dev/null)" = issue-158-keychain-read-failed ] || cd .claude/worktrees/great-satoshi-58b479 && CARGO_BUILD_JOBS=2 npx tauri dev --config '{"identifier":"com.docmd.app.keychaintest","build":{"devUrl":"http://localhost:5426","beforeDevCommand":"npx vite --port 5426 --strictPort"},"app":{"windows":[{"title":"doc-md (keychain test)","width":1200,"height":800,"resizable":true,"fullscreen":false,"disableInputAccessoryView":true}]}}' -- --no-default-features
@@ -55,7 +55,7 @@ Say **"start the keychain test app"** here, or run this yourself. It works from 
 
 After about half a minute a window titled **doc-md (keychain test)** opens, and in front of it a prompt from macOS. If nothing opens and the terminal says "Found another Vite dev process", tell me: a preview of mine is still running and I stop it. It needs port 5426; "doc-md (import test)" on port 5427 is not touched.
 
-## The check
+## The check, as you ran it
 
 | # | Do this | You should see |
 |---|---|---|
@@ -77,9 +77,9 @@ Two things to tell me either way, because they are what I could not see:
 To close the test window: ⌘Q in it, or Ctrl+C in the terminal that started it.
 
 ## After the check
-- Done after your check: I compared the sync-state file of the test copy with the one I had put there. It is the same, byte for byte (the point of the fix is that a failed read costs no state). Then I pushed the branch and opened the pull request ("Closes #158"). **It merges on your word**, once CI has passed.
-- "clean up the keychain test": I remove the keychain entry, the scratch vault and the settings folder listed above.
-- The copy of the app that is open on your notes ("doc-md (import test)") still has the old behaviour until this is merged and that copy is restarted from `main`. Until then, if it ever shows the Connect form although you had connected it: do not type anything, quit it and start it again.
+- Done after your check: I compared the sync-state file of the test copy with the one I had put there. It is the same, byte for byte (the point of the fix is that a failed read costs no state). Then I pushed the branch and opened pull request #167 ("Closes #158"), which merged on your word once CI had passed.
+- Cleaned up on your word: the keychain entry, the scratch vault and the settings folder listed above are removed.
+- The copy of the app that is open on your notes ("doc-md (import test)") still has the old behaviour until that copy is restarted from `main`, which has the fix now. Until then, if it ever shows the Connect form although you had connected it: do not type anything, quit it and start it again.
 
 ---
 
