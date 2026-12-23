@@ -1,4 +1,4 @@
-# #170, a shared note says it is on its way: YOUR TEST PASSED (2026-12-23). The pull request is open; it merges on your word, after #168
+# #170, a shared note says it is on its way: DONE. Your test passed, and it merged on your word as pull request #175 (2026-12-23). Nothing left for you
 
 Branch `issue-170-shared-note-on-its-way` (2026-12-22, late evening), in the worktree `.claude/worktrees/exciting-rosalind-015603`. Only the app's pages changed; the share sheet and the Rust side are as they were.
 
@@ -28,11 +28,9 @@ What you share goes into your real notes and syncs to your notes repository, as 
 
 **Your answers (about 5 pm):** "All tests passed", and the docs may say, without numbers, that a share's own part of the wait was short. The end of the `[share]` line is a length of time on purpose ("on the grid … ms after the app came to the front"): it is how long you waited. "End with times" in step 5 was my unclear wording.
 
-**What is left for you:** your word "merge", once #168 is in and this branch has been brought up to date with it.
+**The rest of that day:** no duplicate notes, and the ☰ menu opened at the first tap (your answers at 5:29 pm). "merge both, auto merge post ci" (5:32 pm): #168 went in first, then this.
 
 After the test the phone carries this test build until the next TestFlight build replaces it. A test build is slower than a TestFlight build, so the numbers that count come after the merge: one share from the TestFlight build, and the same line in the debug log. I will give you the build number to wait for.
-
-#168 goes first, then this one; each merges only on your word.
 
 ## What I checked myself
 
@@ -62,6 +60,38 @@ document.dispatchEvent(new Event("visibilitychange"));
 ## #164 (a share reaches your other devices only once doc-md has been opened): yours to decide
 
 Options, what each costs and risks, and my recommendation are a comment on the issue: https://github.com/paperhurts/doc-md/issues/164#issuecomment-7979029355. No code is written. The two questions for you are at its end: whether "usually within seconds, but not after doc-md was swiped away" would be good enough, and whether a day of trying on the phone is worth it.
+
+---
+
+# #168: the wait on "Opening your notes…". DONE: about half as long on your phone. Your check passed, and it merged on your word as pull request #176 (2026-12-23)
+
+Branch `issue-168-first-read` in your doc-md folder (the main checkout). You approved the plan on 2026-12-22 (about 11:05 pm) and reported "All tests passed" on 2026-12-23. I pushed the branch after that and opened its pull request. **One step left for you: say the word to merge it.**
+
+**The result, from your phone's debug log:** 458 and 430 ms, against 665 to 1166 ms on the seven starts before. That is about half, and less of a gain than I had hoped for: almost all of what is left is still the reading itself.
+
+## What it is about
+Your debug log showed that reading the notes takes about 0.8 to 1.2 seconds on every cold start of the phone app (six starts: 1003, 838, 814, 768, 1166, 788 ms). That is how long the home screen says "Opening your notes…".
+
+## What changed
+The app used to ask its backend for each note separately and wait for each answer before asking for the next. It now asks for up to 200 notes at a time. Nothing about what you see changes, except that the wait should be shorter. The same change makes opening a vault quicker on the computer.
+
+## What I checked
+- New tests, written first: the index makes a few backend calls instead of one per note; the notes, links and labels in the index are the same as before; a note that cannot be read is skipped and the others are still read; a path outside your notes folder is refused by the new call exactly as by the old one.
+- All automated tests pass: 1123 on the page side, 149 on the backend side; the backend also compiles for the iPhone.
+- In a browser at phone size the grid shows Pinned, Others and the label chips as before, and search finds a note. At computer size the file tree and backlinks work.
+- In the iOS simulator, with made-up notes, the notes show with their text and pictures.
+
+## What was open before your check
+- **The ☰ menu on a real phone.** In the simulator two taps on it opened nothing while the Mac was heavily loaded; in the browser it opens. This change does not touch the menu. You reached the debug log through it and reported no trouble.
+- **The time on your phone.** Measured now, see the top. Still open: the time in a TestFlight build, which your debug log will show after the next one.
+
+## Your look (two minutes, phone on the cable): done, passed
+1. Nothing to start for this one: the build the #170 session installs on your phone (your word "phone", 2026-12-23) holds #168 as well, so one install serves both checks. It replaces the TestFlight copy; your notes stay.
+2. Close doc-md in the app switcher if it is open, then open it.
+3. The grid should look as always. Open ☰ → Settings → Debug log and read me the newest line that starts with `[vault] indexed:`. It now ends with two numbers, like `in 240 ms (reading 150 ms)`.
+4. Tell me **"168 passed"** with the numbers, or what you saw.
+
+After that (done): the numbers are on #168 (times only), the branch is pushed, and it merged on your word as pull request #176.
 
 ---
 

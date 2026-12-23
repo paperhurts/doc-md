@@ -7,6 +7,15 @@ export interface VaultEntry {
   children?: VaultEntry[];
 }
 
+/**
+ * One file's answer in a `readFiles` call: its text, or why there is none.
+ * Exactly one of the two is set.
+ */
+export interface FileRead {
+  content: string | null;
+  error: string | null;
+}
+
 export interface GraphNode {
   id: string;
   label: string;

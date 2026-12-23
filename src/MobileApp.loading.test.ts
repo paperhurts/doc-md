@@ -50,15 +50,15 @@ beforeEach(async () => {
   vaultStore.activeFilePath = null;
   window.history.replaceState(null, "", "/?mobile=1");
 
-  // The phone reads every note through the Rust side, one after the other.
-  // Here those reads wait until the test lets them go.
+  // The phone reads the notes through the Rust side, many per call (#168).
+  // Here those calls wait until the test lets them go.
   readingFails = false;
   const reading = new Promise<void>((resolve) => (finishReading = resolve));
-  const read = mockBackend.readFile.bind(mockBackend);
-  vi.spyOn(mockBackend, "readFile").mockImplementation(async (path: string) => {
+  const read = mockBackend.readFiles.bind(mockBackend);
+  vi.spyOn(mockBackend, "readFiles").mockImplementation(async (paths: string[]) => {
     await reading;
     if (readingFails) throw new Error("could not read");
-    return read(path);
+    return read(paths);
   });
 
   target = document.createElement("div");

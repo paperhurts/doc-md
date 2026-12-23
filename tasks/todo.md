@@ -1,6 +1,6 @@
 # Session scratchpad
 
-## 2026-12-22 (late): #170, a shared note on its way; #164, plan only. Sid's iPhone test passed (2026-12-23); pull request open, merges after #168
+## 2026-12-22 (late): #170, a shared note on its way; #164, plan only. DONE: Sid's iPhone test passed, merged on her word ("merge both", 2026-12-23) as pull request #175 (2026-12-23)
 
 Plan approved by Sid 2026-12-22 (about 11:20 pm), with the read of her phone's timings. Branch `issue-170-shared-note-on-its-way` from `main` at `a9dab95`; baseline `npm test`: 1114 in 67 files. Worktree `.claude/worktrees/exciting-rosalind-015603`.
 
@@ -18,8 +18,32 @@ Plan approved by Sid 2026-12-22 (about 11:20 pm), with the read of her phone's t
 - [x] 7. On Sid's word "phone" (2026-12-23, 4:45 pm): one build holding this and #168, from the local-only branch `local-only/phone-test-170-with-168` (never pushed); signed, app and share extension, for the App Group; installed in place at 4:48 pm. Her five steps: "All tests passed"
 - [x] Sid's OK for what the docs say about the times from her phone, in words and without numbers: "It's okay for public docs to say that"
 - [x] 8a. Pushed, pull request opened ("Closes #170")
-- [ ] 8b. After #168 has merged: merge `main` in, `holdTheNotes()` in `src/MobileApp.share.test.ts` holds `mockBackend.readFiles` instead of `readFile` (six tests fail without it), checks again. Merge only on her word
-- [ ] After the merge: one share from the TestFlight build, and the two times from its debug log (a debug build is slower)
+- [x] 8b. #168 merged in, `holdTheNotes()` in `src/MobileApp.share.test.ts` holds `mockBackend.readFiles`, checks again; merged on her word ("merge both, auto merge post ci")
+- [ ] After the next TestFlight build: one share from the TestFlight build, and the two times from its debug log (a debug build is slower)
+
+## 2026-12-22: #168, the wait on "Opening your notes…". DONE: Sid's check passed, merged on her word ("merge both", 2026-12-23) as pull request #176 (2026-12-23)
+
+Plan approved by Sid 2026-12-22 (about 11:05 pm). Branch cut from `main` at `a9dab95`; baseline `npm test`: 1114 tests in 67 files; `cargo test --no-default-features`: 142 passed, 2 ignored.
+
+- [x] Measured before, from Sid's phone's debug log: 1003, 838, 814, 768, 1166, 788 ms for the first index build (recorded on #168, times only)
+- [x] Tests first (commit `52238af`): 7 page tests fail on `main`; the backend tests do not compile there
+- [x] Backend: `read_files` + `read_many` (`commands/files.rs`), `resolve_within` and `VaultState::vault_root` (`commands/vault.rs`), registered in `lib.rs`
+- [x] Page: `readFiles` (`tauri.ts`, `mock.ts`), `FileRead` (`types/index.ts`); `LinkIndex` reads in batches of 200 (`READ_BATCH`) for `indexVault` and `syncWithTree`
+- [x] Found while writing it, test first: with batches, a note saved while a batch is on its way could get its older text put back into the index; both paths now keep the newer text (two tests, checked to fail without the guard)
+- [x] The log line: `[vault] indexed: … in N ms (reading R ms)`
+- [x] `npm test`: 1123 in 68 files (one existing test, `vault.session.test.ts`, followed the new way of reading); `tsc` only the old #104 error; `cargo test --no-default-features`: 149 passed, 2 ignored; `cargo check --target aarch64-apple-ios` clean
+- [x] Browser, mock mode: phone size (Pinned, Others, chips, search narrows the grid), desktop size (tree, backlinks); no console errors
+- [x] iOS simulator with its made-up notes (2026-12-22, 11:43 pm): the three notes show with their text and pictures, so the new call works through the real backend. The first load took about two minutes on a white screen while the Mac was heavily loaded
+- [x] Seen there and not explained: two taps on the menu button opened no drawer. In a browser at phone size on the same code the menu, Settings and the debug log open, and this branch does not touch the menu; it may have been the load. On Sid's phone she reached the debug log through the menu and reported no trouble, so nothing further is planned
+- [x] Browser (2026-12-23): Settings → Debug log shows the new line with both numbers
+- [x] Docs: `CHANGELOG.md`, `docs/MOBILE.md`, `docs/TECHNICAL_CONTEXT.md`, `PLAN.md` (36d, 45), `PROJECT_STATUS.md`, `tasks/user.md`
+- [x] Filed on Sid's word while this ran: #174 (select several notes at once to delete, archive, pin or label them)
+- [x] Sid's check on the phone (2026-12-23, 4:51 to 4:57 pm): "All tests passed I believe". One build held #168 and #170 (local-only branch `local-only/phone-test-170-with-168`, made by the #170 session; #168's code in it is the same as here). Times: 458 ms (reading 453) and 430 ms (reading 423); before, seven starts between 665 and 1166 ms
+- [x] Corrected on #168: the round trips were about half of the wait, not "almost all" of it
+- [x] Pushed; pull request opened ("Closes #168")
+- [x] Merged on her word as pull request #176; #170 followed
+- [ ] After the next TestFlight build: read the time of a release build from the debug log
+- Not done, on purpose: keeping the cards' data between starts (option 3 in #168). Only if the time after (a little under half a second) still bothers Sid
 
 ## 2026-12-22: M6, share into doc-md from other iPhone apps (#76). DONE: merged on Sid's word as pull request #172 (10:22 pm)
 

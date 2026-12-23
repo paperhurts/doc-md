@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { VaultEntry } from "../types";
+import type { FileRead, VaultEntry } from "../types";
 import { isTauri } from "./env";
 import { mockBackend } from "./mock";
 import { plainPaths } from "./vaultTree";
@@ -33,6 +33,18 @@ export async function listFiles(vaultPath: string): Promise<VaultEntry[]> {
 export async function readFile(filePath: string): Promise<string> {
   if (!isTauri()) return mockBackend.readFile(filePath);
   return await invoke("read_file", { filePath });
+}
+
+/**
+ * The text of many files in one backend call, answers in the order asked.
+ * A file that cannot be read gets an error entry and the others are still
+ * read; the call itself fails only when no vault is open. Use it wherever
+ * more than a few files are read in a row: on the phone every call is a
+ * round trip between the page and the backend (#168).
+ */
+export async function readFiles(filePaths: string[]): Promise<FileRead[]> {
+  if (!isTauri()) return mockBackend.readFiles(filePaths);
+  return await invoke("read_files", { filePaths });
 }
 
 export async function writeFile(filePath: string, content: string): Promise<void> {

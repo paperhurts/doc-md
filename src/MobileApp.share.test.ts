@@ -529,13 +529,13 @@ describe("while shares are being taken in (#170)", () => {
   /** Lets the held run go on. */
   let finishItem: (() => void) | null = null;
 
-  /** The phone reads every note at a start, one after the other: here those reads wait. */
+  /** The phone reads every note at a start, many per call (#168): here those calls wait. */
   function holdTheNotes() {
     const reading = new Promise<void>((resolve) => (finishReading = resolve));
-    const read = mockBackend.readFile.bind(mockBackend);
-    vi.spyOn(mockBackend, "readFile").mockImplementation(async (path: string) => {
+    const read = mockBackend.readFiles.bind(mockBackend);
+    vi.spyOn(mockBackend, "readFiles").mockImplementation(async (paths: string[]) => {
       await reading;
-      return read(path);
+      return read(paths);
     });
   }
 
