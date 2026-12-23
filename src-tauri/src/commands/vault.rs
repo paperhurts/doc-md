@@ -198,8 +198,12 @@ pub async fn set_current_vault(
 
 #[cfg(test)]
 mod tests {
-    use super::{canonicalize_or_parent, ensure_vault_dir, MOBILE_VAULT_NAME};
+    use super::{
+        canonicalize_or_parent, ensure_vault_dir, resolve_within, VaultConfig, VaultState,
+        MOBILE_VAULT_NAME,
+    };
     use std::fs;
+    use tokio::sync::Mutex;
 
     fn unique_temp_dir(tag: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("docmd-vault-test-{tag}-{}", std::process::id()));
@@ -256,6 +260,57 @@ mod tests {
         assert_eq!(again.name, "doc-md");
         assert_eq!(fs::read_to_string(dir.join("note.md")).unwrap(), "keep me");
         let _ = fs::remove_dir_all(&container);
+    }
+
+    /// A vault state as the app holds it, without an app to build it from.
+    fn state_with(vault: Option<&std::path::Path>) -> VaultState {
+        VaultState {
+            current: Mutex::new(vault.map(|dir| VaultConfig {
+                path: dir.to_string_lossy().into_owned(),
+                name: "test".into(),
+            })),
+            config_path: std::path::PathBuf::from("unused-in-tests.json"),
+        }
+    }
+
+    fn wait<T>(future: impl std::future::Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(future)
+    }
+
+    #[test]
+    fn vault_root_needs_an_open_vault() {
+        let err = wait(state_with(None).vault_root()).unwrap_err();
+        assert!(err.contains("No vault is open"), "{err}");
+    }
+
+    #[test]
+    fn vault_root_is_the_folder_as_the_disk_spells_it() {
+        // Temp dirs on macOS live under the /var -> /private/var symlink
+        let root = unique_temp_dir("vaultroot");
+        let got = wait(state_with(Some(&root)).vault_root()).unwrap();
+        assert_eq!(got, fs::canonicalize(&root).unwrap());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn validate_path_and_resolve_within_agree() {
+        // One rule, two ways in: a single path through the state, many paths
+        // through the root (`read_files`)
+        let base = unique_temp_dir("oneboundary");
+        let vault = base.join("vault");
+        fs::create_dir_all(&vault).unwrap();
+        fs::write(vault.join("in.md"), "x").unwrap();
+        fs::write(base.join("out.md"), "x").unwrap();
+        let state = state_with(Some(&vault));
+        let root = wait(state.vault_root()).unwrap();
+
+        let inside = vault.join("in.md").to_string_lossy().into_owned();
+        let outside = base.join("out.md").to_string_lossy().into_owned();
+        assert_eq!(wait(state.validate_path(&inside)), resolve_within(&root, &inside));
+        assert!(resolve_within(&root, &inside).is_ok());
+        assert_eq!(wait(state.validate_path(&outside)), resolve_within(&root, &outside));
+        assert!(resolve_within(&root, &outside).unwrap_err().contains("outside the vault"));
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

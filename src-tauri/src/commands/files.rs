@@ -226,7 +226,7 @@ pub async fn create_directory(
 
 #[cfg(test)]
 mod tests {
-    use super::{build_tree, decode_base64, rename_no_clobber};
+    use super::{build_tree, decode_base64, read_many, rename_no_clobber, FileRead};
     use std::fs;
 
     fn unique_temp_dir(tag: &str) -> std::path::PathBuf {
@@ -298,6 +298,95 @@ mod tests {
         let quick = &inbox.children.as_ref().unwrap()[0];
         assert!(quick.modified.is_some());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// A fresh folder for a `read_many` test, as the canonical path a vault root is.
+    fn vault_dir(tag: &str) -> std::path::PathBuf {
+        fs::canonicalize(unique_temp_dir(tag)).unwrap()
+    }
+
+    fn asked(path: &std::path::Path) -> String {
+        path.to_string_lossy().into_owned()
+    }
+
+    fn text(content: &str) -> FileRead {
+        FileRead { content: Some(content.to_string()), error: None }
+    }
+
+    fn refusal(read: &FileRead) -> &str {
+        assert!(read.content.is_none(), "expected no text, got {read:?}");
+        read.error.as_deref().expect("an entry without text says why")
+    }
+
+    #[test]
+    fn read_many_answers_in_the_order_asked() {
+        let root = vault_dir("readmany-order");
+        fs::create_dir_all(root.join("inbox")).unwrap();
+        fs::write(root.join("a.md"), "note a").unwrap();
+        fs::write(root.join("inbox").join("b.md"), "note b").unwrap();
+
+        let paths = vec![asked(&root.join("inbox").join("b.md")), asked(&root.join("a.md"))];
+        assert_eq!(read_many(&root, &paths), vec![text("note b"), text("note a")]);
+        assert!(read_many(&root, &[]).is_empty());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn read_many_goes_on_past_a_file_it_cannot_read() {
+        // One bad file must not cost the index every note after it
+        let root = vault_dir("readmany-bad");
+        fs::write(root.join("a.md"), "note a").unwrap();
+        fs::write(root.join("bytes.md"), [0xff, 0xfe, 0x00]).unwrap(); // not UTF-8
+        fs::write(root.join("c.md"), "note c").unwrap();
+
+        let paths = vec![
+            asked(&root.join("a.md")),
+            asked(&root.join("gone.md")),
+            asked(&root.join("bytes.md")),
+            asked(&root.join("c.md")),
+        ];
+        let got = read_many(&root, &paths);
+        assert_eq!(got.len(), 4);
+        assert_eq!(got[0], text("note a"));
+        assert!(refusal(&got[1]).starts_with("Read error"), "{:?}", got[1]);
+        assert!(refusal(&got[2]).starts_with("Read error"), "{:?}", got[2]);
+        assert_eq!(got[3], text("note c"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn read_many_refuses_what_lies_outside_the_vault() {
+        // The same boundary as `read_file`, for every path in the list
+        let base = vault_dir("readmany-outside");
+        let vault = base.join("vault");
+        fs::create_dir_all(&vault).unwrap();
+        fs::write(vault.join("in.md"), "inside").unwrap();
+        fs::write(base.join("secret.md"), "outside").unwrap();
+
+        let paths = vec![
+            asked(&base.join("secret.md")),             // plainly outside
+            asked(&vault.join("..").join("secret.md")), // climbing out
+            asked(&vault.join("in.md")),
+        ];
+        let got = read_many(&vault, &paths);
+        assert!(refusal(&got[0]).contains("outside the vault"), "{:?}", got[0]);
+        assert!(refusal(&got[1]).contains("outside the vault"), "{:?}", got[1]);
+        assert_eq!(got[2], text("inside"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_many_refuses_a_link_that_leads_out_of_the_vault() {
+        let base = vault_dir("readmany-link");
+        let vault = base.join("vault");
+        fs::create_dir_all(&vault).unwrap();
+        fs::write(base.join("secret.md"), "outside").unwrap();
+        std::os::unix::fs::symlink(base.join("secret.md"), vault.join("link.md")).unwrap();
+
+        let got = read_many(&vault, &[asked(&vault.join("link.md"))]);
+        assert!(refusal(&got[0]).contains("outside the vault"), "{:?}", got[0]);
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
