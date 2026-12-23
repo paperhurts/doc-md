@@ -1,6 +1,6 @@
 # Session scratchpad
 
-## 2026-12-22 (late): #170, a shared note on its way; #164, plan only. Waiting for Sid's iPhone test; nothing pushed
+## 2026-12-22 (late): #170, a shared note on its way; #164, plan only. Sid's iPhone test passed (2026-12-23); pull request open, merges after #168
 
 Plan approved by Sid 2026-12-22 (about 11:20 pm), with the read of her phone's timings. Branch `issue-170-shared-note-on-its-way` from `main` at `a9dab95`; baseline `npm test`: 1114 in 67 files. Worktree `.claude/worktrees/exciting-rosalind-015603`.
 
@@ -15,9 +15,10 @@ Plan approved by Sid 2026-12-22 (about 11:20 pm), with the read of her phone's t
 - [x] 3d. Independent review before the phone test: nothing about what the run writes; six findings about the line and the log, each fixed with a failing test first (commit 3). Twenty breakages, all caught
 - [x] 6. `npm test` 1142 in 67 files, `npm run build`, `tsc` only #104; a real browser in mock mode at 390×844 (`.verify/issue-170-browser-*.jpg`)
 - [x] Docs: README, `docs/MOBILE.md`, `docs/TECHNICAL_CONTEXT.md`, `RELEASING.md`, `CHANGELOG.md`, `PLAN.md` (40a, 40b), `PROJECT_STATUS.md`, `tasks/user.md`
-- [ ] 7. On Sid's word "phone": tell the coordinator, check that nothing else is building, seed the Rust cache, `npx tauri ios build --debug --export-method debugging --ci`, install over the cable; her five steps (`tasks/user.md`, top); read the two times from the debug log
-- [ ] Sid's OK for what the docs say about the times from her phone, before anything is pushed
-- [ ] 8. On "test passed": fetch, merge `main` if it moved, checks again, push, pull request ("Closes #170"), bind it, read CI. Merge only on her word
+- [x] 7. On Sid's word "phone" (2026-12-23, 4:45 pm): one build holding this and #168, from the local-only branch `local-only/phone-test-170-with-168` (never pushed); signed, app and share extension, for the App Group; installed in place at 4:48 pm. Her five steps: "All tests passed"
+- [x] Sid's OK for what the docs say about the times from her phone, in words and without numbers: "It's okay for public docs to say that"
+- [x] 8a. Pushed, pull request opened ("Closes #170")
+- [ ] 8b. After #168 has merged: merge `main` in, `holdTheNotes()` in `src/MobileApp.share.test.ts` holds `mockBackend.readFiles` instead of `readFile` (six tests fail without it), checks again. Merge only on her word
 - [ ] After the merge: one share from the TestFlight build, and the two times from its debug log (a debug build is slower)
 
 ## 2026-12-22: M6, share into doc-md from other iPhone apps (#76). DONE: merged on Sid's word as pull request #172 (10:22 pm)
