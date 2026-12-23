@@ -38,7 +38,8 @@
       // notes (#76). It looks at the share inbox at once, so the home screen
       // can say that something is on its way while the notes are read (#170)
       shareInboxStore.start();
-      void vaultStore.init();
+      // With no vault to open, no run follows that look: the store takes back what it said
+      void vaultStore.init().then(() => shareInboxStore.startUpEnded());
     });
   });
 
@@ -75,8 +76,10 @@
 
   $effect(() => {
     const onVisibility = () => {
-      if (document.hidden) void syncStore.beforeSuspend();
-      else void comeToFront();
+      if (document.hidden) {
+        shareInboxStore.putAway();
+        void syncStore.beforeSuspend();
+      } else void comeToFront();
     };
     const onPageHide = () => void vaultStore.flushAll();
     document.addEventListener("visibilitychange", onVisibility);

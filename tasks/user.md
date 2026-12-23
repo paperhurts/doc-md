@@ -34,9 +34,10 @@ On **"test passed"** I push the branch and open the pull request. It merges only
 
 ## What I checked myself
 
-- 23 new tests; `npm test`: 1137 passed in 67 files. 18 were written before the fix, and 17 of them failed without it. Then I broke the fix on purpose in twelve ways: ten were caught by a test at once, two were not, and each of those got a test. Reading my own change once more, I found one more gap (the app could look at the inbox twice in quick succession and wait for only one answer, which could have left the line up): two tests that failed, then the fix.
+- 28 new tests; `npm test`: 1142 passed in 67 files. 18 were written before the fix, and 17 of them failed without it. Then I broke the fix on purpose, one promise at a time, and added a test wherever none noticed: twenty breakages in the end, each caught.
+- A second reader, who had not written it, was given the change and my claims to break. It found nothing wrong with what gets written to your notes or when. It found six things about the line and the log, all fixed with a failing test first. The two you could have met: the line went away for a moment if you shared something else while a slow share (pictures) was still being added, and it would have stayed up for good if the notes folder could not be opened at all.
 - `npm run build` passes; the type check reports only the old #104 error.
-- In a real browser, at the size of a phone, with made-up shares: with the stand-in for the share inbox slowed down, the line shows over the grid and goes when the note is there; at normal speed the note was on the grid in under a tenth of a second and the line never became visible; the "could not be turned into a note" notice still takes a tap. Pictures: `.verify/issue-170-browser-*.jpg`.
+- In a real browser, at the size of a phone, with made-up shares: with the stand-in for the share inbox slowed down, the line shows over the grid and goes when the note is there; a second share during that time changes it to "Adding 2 shared items…" and it stays until both notes are there; at normal speed the note was on the grid in under a tenth of a second and the line never became visible; the "could not be turned into a note" notice still takes a tap. Pictures: `.verify/issue-170-browser-*.jpg`.
 
 **To see the line without the phone** (I ran exactly this, from this session's folder):
 

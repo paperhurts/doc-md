@@ -84,10 +84,15 @@ class ShareInboxStore {
   private running: Promise<number> | null = null;
   /** Something asked for a run while one was under way: one more follows it. */
   private again = false;
-  /** Settles when every look at the inbox that is under way has been answered: a run waits for that. */
-  private looking: Promise<void> = Promise.resolve();
   /**
-   * When the wait for what is on its way began, and with what: for the debug
+   * Goes up each time a run ends (and when a start ends without a vault). A
+   * look that began before and is answered after has seen the inbox as it
+   * was: saying it then would put the line back, with no run left to take
+   * it down again.
+   */
+  private epoch = 0;
+  /**
+   * When the wait that the next run ends began, and with what: for the debug
    * log, which is how the wait is measured on a phone (#170).
    */
   private arrival: { at: number; how: Arrival } | null = null;
@@ -112,35 +117,51 @@ class ShareInboxStore {
   }
 
   /**
+   * The vault has finished opening, or has failed to. Without a vault that
+   * is ready, no run follows the look made at the start: what it said is
+   * taken back, or the line would stay on the home screen for good.
+   */
+  startUpEnded(): void {
+    if (this.vaultReady) return;
+    this.epoch++;
+    this.incoming = 0;
+    this.arrival = null;
+  }
+
+  /**
+   * The app was put away: nobody is waiting for a shared note any more. The
+   * next run's wait is counted from the next look (iOS can freeze the page
+   * between a look and its run, for as long as the app lies in the background).
+   */
+  putAway(): void {
+    this.arrival = null;
+  }
+
+  /**
    * See what is waiting in the inbox, without taking it in, so that the home
    * screen can say so before the run begins. One listing; never rejects.
    *
    * Whoever calls this also calls `drain` (at a start: when the vault is
-   * ready). The run is what takes `incoming` back, so a look that no run
-   * follows would leave the line on the home screen for good.
+   * ready, and `startUpEnded` covers a vault that never is). The end of the
+   * runs is what takes `incoming` back.
    */
   look(how: Arrival = "came to the front"): Promise<void> {
     // The wait begins now, whether or not this look is the one that sees the
-    // item; the first look counts. A start is counted from when the page
-    // began to load: what iOS does before that (starting the app, making
-    // the web view) is not in it.
+    // item; the first look since the last run began counts. A start is
+    // counted from when the page began to load: what iOS does before that
+    // (starting the app, making the web view) is not in it.
     this.arrival ??= { at: how === "started" ? 0 : performance.now(), how };
-    const look = (async () => {
+    const epoch = this.epoch;
+    return (async () => {
       try {
         const { waiting } = await shareInboxList();
-        // Nothing there: what a run under way has said stands
-        if (waiting.length > 0) this.incoming = waiting.length;
+        // Nothing there: what a run under way has said stands. A run ended
+        // since this look began: it has dealt with what the look saw
+        if (waiting.length > 0 && epoch === this.epoch) this.incoming = waiting.length;
       } catch (e) {
         console.error("[share] the inbox could not be looked at:", describe(e));
       }
     })();
-    // Together with any look that is still out, not in its place
-    const earlier = this.looking;
-    this.looking = (async () => {
-      await earlier;
-      await look;
-    })();
-    return look;
   }
 
   /**
@@ -156,17 +177,25 @@ class ShareInboxStore {
       return this.running;
     }
     this.running = (async () => {
+      // Nothing can be taken in before the notes are read. The run at
+      // start-up follows, so what `look` saw stays said
+      if (!vaultStore.vault || !this.vaultReady) return 0;
       let added = 0;
-      do {
-        this.again = false;
-        // A look that is under way has listed the inbox already. Answered
-        // after this run, it would say again what the run has taken in
-        await this.looking;
-        added += await this.run().catch((e) => {
-          console.error("[share] the inbox could not be emptied:", describe(e));
-          return 0;
-        });
-      } while (this.again);
+      try {
+        do {
+          this.again = false;
+          added += await this.run().catch((e) => {
+            console.error("[share] the inbox could not be emptied:", describe(e));
+            return 0;
+          });
+        } while (this.again);
+      } finally {
+        // The last run has ended, however it ended: nothing is on its way
+        // any more. What could not be taken in is waiting or set aside, and
+        // Settings says so. Not after each run: one that is followed by
+        // another (something came in meanwhile) leaves the line where it is
+        this.incoming = 0;
+      }
       return added;
     })().finally(() => {
       this.running = null;
@@ -176,10 +205,11 @@ class ShareInboxStore {
 
   private async run(): Promise<number> {
     const vault = vaultStore.vault;
-    // Nothing can be taken in before the notes are read. The run at start-up
-    // follows, so what `look` saw stays said
-    if (!vault || !this.vaultReady) return 0;
+    if (!vault) return 0;
     const began = performance.now();
+    // The wait this run ends. A look from here on is for the run after it
+    const arrival = this.arrival;
+    this.arrival = null;
     try {
       const listing = await shareInboxList();
       this.setAside = listing.setAside;
@@ -200,29 +230,30 @@ class ShareInboxStore {
         console.warn(`[share] ${id} was set aside: it ${shareProblemText(problem)}`);
       }
 
-      if (report.imported > 0) {
-        // The tree, the index and the home grid catch up; the notes keep the time of their share
-        await vaultStore.filesAdded().catch((e) => console.error("[share] refresh failed:", describe(e)));
-      }
+      // The tree, the index and the home grid catch up; the notes keep the time of their share
+      const onGrid =
+        report.imported > 0 &&
+        (await vaultStore.filesAdded().then(
+          () => true,
+          (e) => {
+            console.error("[share] refresh failed:", describe(e));
+            return false;
+          },
+        ));
 
       // After the grid has caught up, so the times are what a person waited
       // (Settings → Debug log on the phone)
       const now = performance.now();
-      const arrival = this.arrival;
       console.log(
         `[share] ${report.imported} added, ${report.setAside.length} set aside, ${report.left} left` +
           ` in ${Math.round(now - began)} ms` +
-          (report.imported > 0 && arrival
-            ? `; on the grid ${Math.round(now - arrival.at)} ms after the app ${arrival.how}`
-            : "") +
+          (onGrid && arrival ? `; on the grid ${Math.round(now - arrival.at)} ms after the app ${arrival.how}` : "") +
           (report.stopped ? " (stopped: a write into the notes folder failed)" : ""),
       );
       return report.imported;
     } finally {
-      // However the run ended, nothing is on its way any more: what could
-      // not be taken in is waiting or set aside, and Settings says so
-      this.incoming = 0;
-      this.arrival = null;
+      // A look that began before now saw the inbox as it was before this run
+      this.epoch++;
     }
   }
 
@@ -312,7 +343,7 @@ class ShareInboxStore {
     this.busy = false;
     this.incoming = 0;
     this.arrival = null;
-    this.looking = Promise.resolve();
+    this.epoch++;
     this.vaultReady = false;
   }
 }
