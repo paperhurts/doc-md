@@ -1,4 +1,4 @@
-# M6, share into doc-md from other iPhone apps (#76): your iPhone test PASSED (2026-12-22, 9:25 pm). Pull request #172. The TestFlight run passed (build 0.3.0.9). Left: one share from that build, and "merge"
+# M6, share into doc-md from other iPhone apps (#76): your iPhone test PASSED (2026-12-22, 9:25 pm). Pull request #172. The TestFlight build 0.3.0.9 is on your phone and sharing works from it. One word left: "merge"
 
 Branch `issue-76-share-extension`, in the worktree `.claude/worktrees/suspicious-shtern-800185` (not your main doc-md folder), pushed after your "test passed". `main` is merged into it, with the #158 and #165 fixes.
 
@@ -11,9 +11,13 @@ Branch `issue-76-share-extension`, in the worktree `.claude/worktrees/suspicious
 
 ## What I need from you
 
-**1. One share from the TestFlight build.** You said "testflight" at 9:33 pm; the iOS (TestFlight) workflow ran on this branch from 9:34 to 9:44 pm and **passed**: Apple's records hold both programs and the shared folder, both programs are signed for the store with it, and the upload was accepted as **build 0.3.0.9**. The phone does not need to be on the cable. When Apple has processed the build (usually some minutes, sometimes longer), it shows up in the TestFlight app on your phone: install it there, then share one thing into doc-md and open doc-md. It should become a note as before. Installing it replaces tonight's test build; your notes stay.
+**"merge"**, when you want it. Pull request #172 has both of its checks green and nothing else in its way; on your word it merges, and #76 closes.
 
-**2. "merge"**, after that (or before, if you would rather not wait for TestFlight): the pull request merges once its checks have passed, and #76 closes.
+**What happened with TestFlight (for the record).** You said "testflight" at 9:33 pm; the workflow ran on this branch from 9:34 to 9:44 pm and passed: Apple's records hold both programs and the shared folder, both programs are signed for the store with it, and the upload was accepted as build 0.3.0.9. TestFlight first offered you the older build 0.3.0.8 (this afternoon's `main`, without the #165 fix and without sharing), because Apple had not finished processing 0.3.0.9; you installed that and noticed #165 was missing. I should have given you the build number to wait for before you opened TestFlight. By 10:16 pm the phone had 0.3.0.9 (I read the installed build over the cable), and you shared from it: a recipe from a site's print view, with its text, "working great".
+
+**Two things from your sharing tonight, both written down:**
+- A shared page arrives as a link, because a browser hands over only the address and the title. To get the text, select it and use **Share…** in the selection's own menu; the browser's Share button sends the link. Sharing a page with its text and pictures is an idea, #173, with your print-to-PDF route added to it (doc-md is not offered there, because it takes text, links and pictures, not files).
+- Nothing on the phone says a shared note is on its way, so the first one looked lost for a moment: #170.
 
 **The test notes** are in your real notes, dated at the minutes you shared tonight. Deleting them is yours; I do not read or change your notes. Deleting a note leaves its pictures in the attachment folder (#140); the ones from this test are the files whose names start with `shared-`.
 
@@ -66,7 +70,6 @@ Where doc-md sits in the share sheet on your phone I have not seen. In the simul
 - **An independent review** of the code, before any device: a second reader, given my claims to break. It found no way to replace a note, to reach outside the shared folder, or to get a photo's location through. It did find nine other problems, all fixed with a failing test first; the worst were an oversized share that would have sat in the inbox for good, and a page title that could have put a second link into the note. The automated review of that fix found a tenth (one odd item could have stopped every later run), also fixed. The list is in `PROJECT_STATUS.md`.
 
 ## What nobody has checked yet
-- **A share from the TestFlight build on your phone.** The build itself is checked: the workflow built both programs, signed them for the store with the shared folder, and Apple accepted the upload.
 - In the simulator I did not try: the notice for something that cannot become a note (tests and a browser only), a video or a file (doc-md should not be offered for those), and Photos' own switch that leaves the location out.
 
 ## The three portal steps, as you did them (for the record; `RELEASING.md` → Share extension has them too)

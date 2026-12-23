@@ -399,7 +399,7 @@ Not in M5: several pictures at once (#156), a full-screen view on tap (#157), th
 
 ### As built (2026-12-22, branch `issue-76-share-extension`)
 
-**Checked so far:** unit and component tests (TypeScript, Rust, Swift), a real browser in mock mode with generated pictures, and the iOS 27.2 simulator with Safari's and Photos' real share sheets (table below: "Checked in the iOS simulator"). Signing for a phone is checked too (2026-12-22): a debug build made on the Mac is signed, app and extension, for the App Group. **Sid's test on her iPhone 16 Pro Max passed** that evening (9:25 pm) on that build: shares from Safari and from Brave became notes. **The TestFlight workflow, run on the branch that evening, built, store-signed and uploaded both programs** (build 0.3.0.9; its check of both signatures passed). **Not checked yet:** a share from that TestFlight build on the phone.
+**Checked so far:** unit and component tests (TypeScript, Rust, Swift), a real browser in mock mode with generated pictures, and the iOS 27.2 simulator with Safari's and Photos' real share sheets (table below: "Checked in the iOS simulator"). Signing for a phone is checked too (2026-12-22): a debug build made on the Mac is signed, app and extension, for the App Group. **Sid's test on her iPhone 16 Pro Max passed** that evening (9:25 pm) on that build: shares from Safari and from Brave became notes. **The TestFlight workflow, run on the branch that evening, built, store-signed and uploaded both programs** (build 0.3.0.9; its check of both signatures passed). Sid installed that build from TestFlight and shared from it the same evening.
 
 ```
 other app ─ share sheet ─► Share Extension (Swift, com.paperhurts.docmd.share)
