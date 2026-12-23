@@ -3,7 +3,7 @@
  * Vitest). Implements the same command surface as the Rust backend so the UI
  * and tests can exercise real flows without IPC.
  */
-import type { VaultEntry } from "../types";
+import type { FileRead, VaultEntry } from "../types";
 
 export const MOCK_VAULT_PATH = "C:\\demo-vault";
 export const MOCK_VAULT_NAME = "demo-vault";
@@ -249,6 +249,16 @@ export const mockBackend = {
     const content = textFiles.get(filePath);
     if (content === undefined) throw new Error(`File not found: ${filePath}`);
     return content;
+  },
+
+  /** As the backend's `read_files`: answers in the order asked, an error entry for a file that is not there. */
+  async readFiles(filePaths: string[]): Promise<FileRead[]> {
+    return filePaths.map((path) => {
+      const content = textFiles.get(path);
+      return content === undefined
+        ? { content: null, error: `File not found: ${path}` }
+        : { content, error: null };
+    });
   },
 
   async writeFile(filePath: string, content: string): Promise<void> {

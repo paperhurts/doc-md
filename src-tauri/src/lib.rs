@@ -8,8 +8,8 @@ mod transcription;
 mod watcher;
 
 use commands::{
-    create_directory, delete_file, get_current_vault, list_files, read_file, rename_file,
-    set_current_vault, write_binary_file, write_file,
+    create_directory, delete_file, get_current_vault, list_files, read_file, read_files,
+    rename_file, set_current_vault, write_binary_file, write_file,
 };
 use commands::vault::VaultState;
 use keep_import::{
@@ -140,6 +140,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             list_files,
             read_file,
+            read_files,
             write_file,
             write_binary_file,
             delete_file,
