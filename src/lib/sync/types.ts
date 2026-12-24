@@ -107,8 +107,12 @@ export interface SyncHost {
    * file is no longer there.
    */
   uploadBlob(path: RelPath): Promise<{ sha: Sha } | { error: ApiResponse } | { missing: true }>;
-  /** Make one change in the vault, guarded as described on `LocalChange`. */
-  applyLocal(change: LocalChange): Promise<ApplyResult>;
+  /**
+   * Make one change in the vault, guarded as described on `LocalChange`.
+   * It may have to wait its turn; `wanted` is asked when the turn comes, and
+   * a change that is not wanted any more is `skipped`.
+   */
+  applyLocal(change: LocalChange, wanted?: () => boolean): Promise<ApplyResult>;
 
   loadState(): Promise<SyncState | null>;
   saveState(state: SyncState): Promise<void>;

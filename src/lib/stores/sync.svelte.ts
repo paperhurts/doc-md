@@ -146,9 +146,9 @@ function createHost(onWriteProblem: (reason: string) => void): SyncHost {
       if (result.kind === "uploaded") return { sha: result.sha };
       return result.kind === "missing" ? { missing: true } : { error: result.response };
     },
-    applyLocal: async (change) => {
+    applyLocal: async (change, wanted) => {
       try {
-        return await vaultStore.applySynced(change);
+        return await vaultStore.applySynced(change, wanted);
       } catch (e) {
         const error = asSyncError(e);
         if (error instanceof GitHubError || error instanceof NetworkError) throw error;
@@ -177,9 +177,10 @@ function createHost(onWriteProblem: (reason: string) => void): SyncHost {
 
 /**
  * `host`, for as long as `wanted` says so. After that, every call that talks
- * to GitHub, changes the vault or saves the sync state is refused, which ends
- * a pass at its next step. (A request already on its way cannot be called
- * back.) Reading the vault stays allowed: it goes nowhere.
+ * to GitHub or saves the sync state is refused, which ends a pass at its next
+ * step, and a change to the vault is skipped, also one that was already
+ * waiting for its turn. (A request already on its way cannot be called back.)
+ * Reading the vault stays allowed: it goes nowhere.
  */
 function whileWanted(host: SyncHost, wanted: () => boolean): SyncHost {
   const guard =
@@ -192,7 +193,7 @@ function whileWanted(host: SyncHost, wanted: () => boolean): SyncHost {
     ...host,
     api: guard(host.api),
     uploadBlob: guard(host.uploadBlob),
-    applyLocal: guard(host.applyLocal),
+    applyLocal: (change) => host.applyLocal(change, wanted),
     saveState: guard(host.saveState),
   };
 }

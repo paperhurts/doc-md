@@ -2,9 +2,11 @@
 
 I had told you that Cancel and Disconnect stop syncing the moment you click. That was true for the next sync, not for one already running: it went on until the token was removed, and to its end if the token could not be removed. The automatic security check found it right after #181 had merged.
 
-**What is different:** a running sync stops at its next step. One request that is already on its way to GitHub still arrives; nothing follows it.
+**What is different:** a running sync stops at its next step. One request that is already on its way to GitHub still arrives; nothing follows it, and nothing more is written into your vault.
 
-**Checked:** five new tests that press Disconnect in the middle of a sync; three failed before the fix, with four uploads each. All 1178 frontend tests and the build pass. **Not checked:** the real app with a real token.
+**Checked:** fifteen new tests that press Disconnect in the middle of a sync or while the token is being removed; four failed before their fix. All 1188 frontend tests, the 138 Rust tests and the build pass. **Not checked:** the real app with a real token.
+
+**An independent review before the merge** found two gaps in this fix (closed in it) and four other problems, now #185 to #188. The one to know about: **do not put a different folder at the path of a synced vault** (rename the old one and make a new one with its name, for example). doc-md would take the missing notes for deleted ones and delete them from GitHub and your other devices (#188). They could be got back from the repository's history.
 
 **Nothing left for you.** It reaches your PC, phone and Mac with their next build.
 
