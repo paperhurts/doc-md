@@ -1,6 +1,6 @@
-# #164: the share card now says when a share syncs. BUILT on a branch; needs your look
+# #164: the share card now says when a share syncs. In TestFlight as 0.3.0.10; needs your look
 
-Branch `issue-164-share-card-says-when` in your doc-md folder (the main checkout). **Nothing is pushed.** You chose this on 2026-12-23 ("A.").
+Branch `issue-164-share-card-says-when`, on GitHub since 2026-12-23, 8:21 pm; no pull request yet. You chose this on 2026-12-23 ("A.").
 
 ## What you get
 Under the title of the card that comes up when you share something to doc-md, there is a small grey line: **"Syncs when you open doc-md"**. When a share syncs has not changed.
@@ -8,11 +8,14 @@ Under the title of the card that comes up when you share something to doc-md, th
 ## What I checked
 In the iPhone simulator, sharing a page from Safari: the line shows with the keyboard up, without it, and in dark mode, and Save still works. Not checked: a small iPhone, and VoiceOver. No automated test covers the line, because iOS draws the card.
 
-## Your look, either way
-- **From TestFlight (no cable):** tell me **"TestFlight for 164"**. I push the branch and run the TestFlight workflow on it. The build also has the faster opening (#168) and "Adding 1 shared item…" (#170). When it has arrived on your phone, share any page from Safari to doc-md.
-- **Over the cable:** plug the phone in, unlock it, and tell me **"164 on the phone"**.
+## Your look (about two minutes, no cable)
+**Wait until TestFlight shows 0.3.0 (0.3.0.10), then update.** The build was uploaded on 2026-12-23 at 8:32 pm; until Apple has processed it, TestFlight offers an older one. It also has the faster opening (#168) and "Adding 1 shared item…" (#170).
 
-You should see the line under "doc-md", between Cancel and Save. Then tell me **"164 passed"**, or what you saw. The pull request merges on your word.
+1. Safari, any page → Share → **doc-md**. You should see "Syncs when you open doc-md" under the title, between Cancel and Save. What you save goes into your real notes, so share a page you do not mind keeping.
+2. **Save**, then open doc-md. The page is there as a note.
+3. ☰ → Settings → Debug log: read me the end of the newest line that starts with `[vault] indexed:`, like `in 240 ms (reading 150 ms)`. It says how fast the regular version opens (#168); so far only test builds were timed.
+
+Then tell me **"164 passed"**, or what you saw. The pull request merges on your word.
 
 ---
 

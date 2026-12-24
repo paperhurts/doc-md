@@ -772,7 +772,7 @@ Branch `issue-170-shared-note-on-its-way` in the worktree `.claude/worktrees/exc
 - #161 — Phone: the menu shows nothing about sync while the keychain could not be read
 - #162 — Sync: say in plain words why the keychain could not be read on Windows and Linux, and check the screen there
 - #163 — Phone: a pasted or shared GIF is kept as it comes, with any comment or XMP block in it
-- #164 — Phone: a share reaches the other devices only once doc-md has been opened. **Decided 2026-12-23: the share card says so. Built on `issue-164-share-card-says-when`, not pushed; waits for Sid's look on her phone**
+- #164 — Phone: a share reaches the other devices only once doc-md has been opened. **Decided 2026-12-23: the share card says so. Built on `issue-164-share-card-says-when`, in TestFlight as 0.3.0.10 (2026-12-23); waits for Sid's look on her phone**
 - #166 — macOS: a development build is asked for keychain permission again after every rebuild, and twice when the answer is Allow
 - #125 — Keep import: carry over rich formatting (bold, italics, headings)
 - #128 — Keep import: warn when the chosen export folder is inside the open vault

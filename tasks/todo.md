@@ -1,6 +1,6 @@
 # Session scratchpad
 
-## 2026-12-23: #164, the share card says when a share syncs. BUILT on `issue-164-share-card-says-when`, not pushed; waits for Sid's word
+## 2026-12-23: #164, the share card says when a share syncs. in TestFlight as 0.3.0.10 from `issue-164-share-card-says-when`; waits for Sid's look
 
 Sid chose option A of the options on #164 ("A.", 2026-12-23, 5:59 pm): the card says "Syncs when you open doc-md", nothing else changes. Branch from `main` at `01563f6`.
 
@@ -12,7 +12,8 @@ Sid chose option A of the options on #164 ("A.", 2026-12-23, 5:59 pm): the card 
 - [x] No automated test: the card is drawn by iOS and this repository has no way to test it. `swift test` 12, `npm test` 1151 in 68 files (neither covers the line)
 - [ ] Not checked: a narrow phone (the line is set to shrink to 70 % before it is cut off), and VoiceOver
 - [x] Docs: `README.md`, `CHANGELOG.md`, `docs/MOBILE.md`, `PLAN.md` (40a), `PROJECT_STATUS.md`, `tasks/user.md`
-- [ ] Sid's look, then push, pull request ("Closes #164"), merge on her word
+- [x] Branch pushed and TestFlight build 0.3.0.10 uploaded on her word (2026-12-23, 8:32 pm)
+- [ ] Sid's look, then pull request ("Closes #164"), merge on her word
 
 ## 2026-12-22 (late): #170, a shared note on its way; #164, plan only. DONE: Sid's iPhone test passed, merged on her word ("merge both", 2026-12-23) as pull request #175 (2026-12-23)
 
