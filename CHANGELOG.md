@@ -40,6 +40,7 @@
 - **Open notes come back after a restart** (#84) — the desktop app reopens the tabs you had open, with the same one active; the phone reopens the note you were in when iOS reloads the app.
 
 ### Fixes
+- **Connecting to sync waits for your go-ahead, without a gap** (#180). While doc-md was still working out what connecting would do, it already counted as connected: the connected screen showed for a moment, and a sync could start before you had seen the preview. Now nothing is uploaded or downloaded until you choose Combine and sync. Cancel and Disconnect stop syncing at once in the same way; if the token cannot be removed from the keychain, doc-md says so and tries again at its next start, instead of carrying on syncing.
 - **Phone: a shared note no longer looks lost while it is on its way** (#170) — after sharing into doc-md and opening it, nothing said that the note was being added, and it could appear a moment after the rest. A small line above the bottom bar now says "Adding 1 shared item…" from the moment doc-md sees the share until the note is on the grid, also while it still says "Opening your notes…". When the note is there within a quarter of a second, nothing is shown.
   - Coming back to doc-md no longer skips shared items and sync when re-reading the notes folder fails.
   - The debug log (Settings → Debug log) now holds the times: how long taking the shares in took, and how long after the app started or came to the front the note was on the grid.

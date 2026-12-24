@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Settings → Sync on the phone (#21), against the mock backend: the connect
 // form, the first-connect preview, the connected screen, and disconnect.
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount, unmount, flushSync, tick } from "svelte";
 import MobileSync from "./MobileSync.svelte";
 import { syncStore } from "../stores/sync.svelte";
@@ -99,6 +99,26 @@ describe("not connected", () => {
     await submit();
     expect(q('[role="alert"]')?.textContent).toContain("GitHub did not accept that token.");
     expect(q("#sync-repo")).not.toBeNull();
+  });
+
+  it("keeps the form up while the preview is worked out; the connected screen does not flash by (#180)", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const scan = mockSync.scan.bind(mockSync);
+    const spy = vi.spyOn(mockSync, "scan").mockImplementationOnce(() => held.then(scan));
+    type("#sync-repo", "sid/notes");
+    type("#sync-token", TOKEN);
+    await submit();
+    expect(spy).toHaveBeenCalled();
+
+    expect(button("Sync now")).toBeUndefined();
+    expect(q("#sync-repo")).not.toBeNull();
+    expect(button("Checking…")?.disabled).toBe(true);
+
+    release();
+    await settle();
+    expect(button("Combine and sync")).toBeDefined();
+    spy.mockRestore();
   });
 
   it("Back closes the screen", () => {

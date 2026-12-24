@@ -199,17 +199,27 @@ class SyncStore {
   private tick = $state(0);
 
   /**
-   * True once the user has agreed to the first-connect preview: until then a
-   * token is stored but nothing syncs, and the app says "Not connected".
+   * The user's yes to syncing this vault. Set in two places only: when the
+   * first-connect preview is agreed to, and when a saved connection that was
+   * agreed to is loaded. Taken back before anything else on Cancel and
+   * Disconnect, so a token that is slow to go, or does not go, syncs nothing.
    */
-  active: boolean = $derived(this.status.connected && this.pending === null);
+  private agreed = $state(false);
+
+  /**
+   * Connected, and the user has agreed to it. Until then a token is stored
+   * but nothing syncs, and the app says "Not connected". Whatever may start a
+   * pass or shows the connected screen asks this and not `status.connected`,
+   * which only says that a token is stored (#180).
+   */
+  active: boolean = $derived(this.status.connected && this.agreed);
 
   /** The status row's words. */
   summary: SyncSummary = $derived.by(() => {
     void this.tick;
     return describeSync({
       connected: this.active,
-      repo: this.pending ? null : this.status.repo,
+      repo: this.active ? this.status.repo : null,
       problem: this.status.problem,
       keychain: this.status.keychain,
       syncing: this.syncing,
@@ -227,8 +237,7 @@ class SyncStore {
    * no keychain at all, every vault's keychain is "unread".)
    */
   inTopBar: boolean = $derived(
-    this.pending === null &&
-      (this.status.repo !== null || (this.status.keychain !== "ok" && this.status.hasState)),
+    this.active || (this.status.keychain !== "ok" && this.status.hasState),
   );
 
   /** Conflict copies still in the vault, newest name first. */
@@ -338,6 +347,7 @@ class SyncStore {
     while (this.loading) await this.loading.catch(() => {});
     // Nothing is known about this vault yet (and the old one's status is not its own)
     this.status = { ...UNKNOWN };
+    this.agreed = false;
     this.writeProblems = [];
     this.lastResult = null;
     this.notice = [];
@@ -370,14 +380,17 @@ class SyncStore {
 
   /** The backend has answered about the connection: carry on from there. */
   private async followStatus() {
-    if (this.status.connected && this.prefs().unconfirmed) {
-      // The app closed on the first-connect preview: nothing was agreed to
+    // Only a connection that was read leads to a pass. For an unread one,
+    // `request()` would ask the keychain again, from inside its own answer.
+    if (!this.status.connected) return;
+    if (this.prefs().unconfirmed) {
+      // Nothing was agreed to: the app closed on the first-connect preview,
+      // or a token could not be removed when the user asked for it
       await this.disconnect();
       return;
     }
-    // Only a connection that was read leads to a pass. For an unread one,
-    // `request()` would ask the keychain again, from inside its own answer.
-    if (this.status.connected) await this.request();
+    this.agreed = true;
+    await this.request();
   }
 
   private async refreshStatus() {
@@ -510,8 +523,7 @@ class SyncStore {
     return (key && this.allPrefs()[key]) || {};
   }
 
-  private savePrefs(change: Prefs | null) {
-    const key = this.prefsKey();
+  private savePrefs(change: Prefs | null, key = this.prefsKey()) {
     if (!key) return;
     const all = this.allPrefs();
     if (change === null) delete all[key];
@@ -540,6 +552,7 @@ class SyncStore {
       return false;
     }
     this.connecting = true;
+    this.agreed = false;
     this.connectError = null;
     let stored = false;
     try {
@@ -573,6 +586,7 @@ class SyncStore {
     if (!this.pending) return;
     this.pending = null;
     this.savePrefs({ unconfirmed: false });
+    this.agreed = true;
     await this.request();
   }
 
@@ -581,8 +595,13 @@ class SyncStore {
     await this.disconnect();
   }
 
-  /** Stop syncing this vault and remove its token from this device. Notes stay. */
+  /**
+   * Stop syncing this vault and remove its token from this device. Notes stay.
+   * Syncing stops at once, whatever becomes of the token: if the keychain does
+   * not let go of it, the app says so and tries again at the next start.
+   */
   async disconnect() {
+    this.agreed = false;
     clearTimeout(this.editTimer);
     clearTimeout(this.retryTimer);
     this.writeProblems = [];
@@ -590,11 +609,17 @@ class SyncStore {
     this.notice = [];
     this.lastResult = null;
     this.lastOkAt = null;
-    this.savePrefs(null);
+    // Another vault may be open by the time the keychain has answered
+    const key = this.prefsKey();
+    this.savePrefs({ unconfirmed: true, lastOkAt: undefined }, key);
     try {
       await syncDisconnect();
+      this.savePrefs(null, key);
     } catch (e) {
       console.warn("[sync] disconnect failed:", messageOf(e));
+      const left = `Nothing syncs any more, but the token is still on this device. doc-md tries to remove it again the next time it starts. (${messageOf(e)})`;
+      // After a failed connect there is already something to say
+      this.connectError = this.connectError ? `${this.connectError} ${left}` : left;
     }
     await this.refreshStatus();
   }
@@ -611,7 +636,7 @@ class SyncStore {
   // ------------------------------------------------------------------ passes
 
   private scheduleAfterEdit() {
-    if (!this.status.connected || this.pending) return;
+    if (!this.active) return;
     this.changedAt = Date.now();
     clearTimeout(this.editTimer);
     this.editTimer = setTimeout(() => void this.request(), EDIT_DELAY_MS);
@@ -674,7 +699,7 @@ class SyncStore {
     // ask it again first (window focus, the clock, the phone app being
     // shown all come through here). A pass follows by itself if it answers.
     if (this.mayAskAgain()) return this.askAgain(FOCUS_GAP_MS);
-    if (!this.status.connected || this.pending || this.blocked) return Promise.resolve();
+    if (!this.active || this.blocked) return Promise.resolve();
     if (Date.now() < this.notBefore) return Promise.resolve();
     if (this.running) {
       this.again = true;
@@ -693,7 +718,7 @@ class SyncStore {
       do {
         this.again = false;
         await this.runOnePass();
-      } while (this.again && this.status.connected && !this.blocked && Date.now() >= this.notBefore);
+      } while (this.again && this.active && !this.blocked && Date.now() >= this.notBefore);
     } finally {
       this.syncing = false;
     }
@@ -710,6 +735,8 @@ class SyncStore {
 
     // Everything typed goes to disk first, so the pass compares real files
     await vaultStore.flushAll();
+    // Disconnected while that was being written: this pass is no longer wanted
+    if (!this.active) return;
     const vaultPath = vaultStore.vault?.path ?? "";
     const putBack = putBackPaths(vaultPath);
     const result = await syncPass(this.host, { ...config, putBack });
@@ -761,6 +788,7 @@ class SyncStore {
     clearTimeout(this.retryTimer);
     this.writeProblems = [];
     this.status = { ...UNKNOWN };
+    this.agreed = false;
     this.syncing = false;
     this.lastResult = null;
     this.lastOkAt = null;
