@@ -272,34 +272,40 @@ pub fn inside(root: &Path, rel: &str) -> Result<PathBuf, String> {
 /// that is spelled in other capitals gets the wanted ones: where these do not
 /// tell names apart, a folder that was renamed on another device after its
 /// last note had gone from here would keep every new one out (#184). One that
-/// holds anything, or that doc-md hides, stays as it is, and in the way.
+/// holds anything stays as it is, and in the way.
 pub fn way_in(root: &Path, rel: &str) -> Result<PathBuf, String> {
+    let file = resolve(root, rel)?;
     let mut step = root.to_path_buf();
-    if let Some(folder) = resolve(root, rel)?.parent().and_then(|dir| dir.strip_prefix(root).ok()) {
-        for part in folder {
-            let wanted = step.join(part);
-            if let Some(on_disk) = other_capitals(&wanted) {
-                if holds_nothing(&on_disk) {
-                    // If this fails, `inside` says what is in the way
-                    let _ = fs::rename(&on_disk, &wanted);
-                }
-            }
-            step = wanted;
+    for part in file.parent().and_then(|dir| dir.strip_prefix(root).ok()).into_iter().flatten() {
+        let wanted = step.join(part);
+        // Nothing further on is touched unless the way there is a plain one,
+        // down from the vault: not through a link, nor into a hidden folder
+        if !is_plain_folder(&wanted) && !take_spelling(&wanted) {
+            break;
         }
+        step = wanted;
     }
+    // Says what is in the way, if anything is
     inside(root, rel)
 }
 
-/// The folder that is found at `wanted` although its name differs in capitals,
-/// unless doc-md hides it. A short name (`VSCODE~1`) differs in more.
-fn other_capitals(wanted: &Path) -> Option<PathBuf> {
-    if !fs::symlink_metadata(wanted).ok()?.is_dir() {
-        return None;
-    }
-    let on_disk = fs::canonicalize(wanted).ok()?;
-    let (is, asked) = (on_disk.file_name()?.to_str()?, wanted.file_name()?.to_str()?);
-    let same = is != asked && is.to_lowercase() == asked.to_lowercase();
-    (same && !is_skipped_name(is)).then(|| wanted.with_file_name(is))
+/// A folder of this very name is here, no link to one, and doc-md shows it.
+fn is_plain_folder(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| !is_skipped_name(&name.to_string_lossy()))
+        && fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
+        && fs::canonicalize(path).is_ok_and(|real| real == path)
+}
+
+/// Give the empty folder that is found at `wanted`, although it is spelled in
+/// other capitals, this name. A short name (`VSCODE~1`) differs in more.
+fn take_spelling(wanted: &Path) -> bool {
+    let Ok(on_disk) = fs::canonicalize(wanted) else { return false };
+    let lower = |path: &Path| path.file_name().map(|name| name.to_string_lossy().to_lowercase());
+    on_disk.parent() == wanted.parent()
+        && lower(&on_disk) == lower(wanted)
+        && is_plain_folder(&on_disk)
+        && holds_nothing(&on_disk)
+        && fs::rename(&on_disk, wanted).is_ok()
 }
 
 /// No file in here, in no folder below, but for hidden ones like `.DS_Store`.
@@ -1069,6 +1075,26 @@ mod tests {
         let expected: &[&str] = if one_spelling(&root) { &["trips"] } else { &["Trips", "trips"] };
         assert_eq!(names_in(&root), expected);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn nothing_is_renamed_behind_a_link_or_in_a_hidden_folder() {
+        let above = fs::canonicalize(temp_vault("way-in-link")).unwrap();
+        let root = above.join("vault");
+        for folder in ["elsewhere/Trips", "vault/node_modules/Lib", "vault/.vscode-settings/Lib"] {
+            fs::create_dir_all(above.join(folder)).unwrap();
+        }
+        link_folder(&above.join("elsewhere"), &root.join("link"));
+        for path in ["link/trips/a.md", "Link/trips/a.md", "node_modules/lib/a.md", "Node_Modules/lib/a.md", "VSCODE~1/lib/a.md"] {
+            let _ = way_in(&root, path);
+        }
+        assert!(way_in(&root, "link/trips/a.md").is_err());
+        assert_eq!(names_in(&above.join("elsewhere")), ["Trips"]);
+        assert_eq!(names_in(&root.join("node_modules")), ["Lib"]);
+        assert_eq!(names_in(&root.join(".vscode-settings")), ["Lib"]);
+        // Not through it: what it leads to is to stay
+        fs::remove_dir(root.join("link")).or_else(|_| fs::remove_file(root.join("link"))).unwrap();
+        let _ = fs::remove_dir_all(&above);
     }
 
     #[test]
