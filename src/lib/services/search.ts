@@ -124,22 +124,41 @@ export class SearchIndex {
       }
     }
 
-    if (bestLine === -1) return content.slice(0, maxLength);
+    // No line holds the words as typed (e.g. a fuzzy match): show the start
+    // of the note, escaped like every other snippet.
+    if (bestLine === -1) return escapeHtml(content.slice(0, maxLength));
 
     // Build snippet from surrounding lines
     const start = Math.max(0, bestLine - 1);
     const end = Math.min(lines.length, bestLine + 3);
-    let snippet = lines.slice(start, end).join(" ").slice(0, maxLength);
+    const snippet = lines.slice(start, end).join(" ").slice(0, maxLength);
 
-    // Escape HTML first, then highlight terms
-    snippet = escapeHtml(snippet);
-    for (const term of terms) {
-      const re = new RegExp(`(${escapeRegex(term)})`, "gi");
-      snippet = snippet.replace(re, "<mark>$1</mark>");
-    }
-
-    return snippet;
+    return highlightTerms(snippet, terms);
   }
+}
+
+/**
+ * Escape `text` and wrap each occurrence of a term in <mark>, case-insensitively.
+ *
+ * Matching runs once over the raw text, and each piece is escaped as it is
+ * emitted. Escaping first and marking afterwards would let a term match inside
+ * an entity such as `&amp;` or inside an earlier `<mark>` tag.
+ */
+function highlightTerms(text: string, terms: string[]): string {
+  // Longest first, so that in an alternation the longer of two overlapping
+  // terms wins and marks never nest.
+  const sorted = [...new Set(terms)].sort((a, b) => b.length - a.length);
+  const re = new RegExp(sorted.map(escapeRegex).join("|"), "gi");
+
+  let out = "";
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    const at = m.index ?? 0;
+    out += escapeHtml(text.slice(last, at));
+    out += `<mark>${escapeHtml(m[0])}</mark>`;
+    last = at + m[0].length;
+  }
+  return out + escapeHtml(text.slice(last));
 }
 
 function escapeHtml(str: string): string {
