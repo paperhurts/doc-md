@@ -47,6 +47,7 @@
 - **One note, one tab** (#219, #222, #224, #242, #243, #256). Two open notes could end up with the same path, and one wrote over the other, or the window was no longer redrawn. In a vault on a network share no note could be opened, and in one that is a whole drive notes opened twice.
 - **A key pressed and taken back while another program writes** no longer leaves the older text on the screen (#223).
 - **Search shows a note's HTML as text** (#229). In one case it was put into the page as HTML.
+- **Ctrl+Shift+Z redoes on Windows, too** (#258). Only Ctrl+Y did.
 - **Pasted pictures and screenshots use the attachment folder as the disk spells it** (#154), so that a phone finds them.
 - **doc-md runs only once at a time on a computer** (#185). Closing the window only hides it, so it was easy to start a second copy; both then synced the same notes, and Disconnect in one did not stop the other. Starting doc-md again now brings the running window back.
 - **The main window can always be brought back** (#190). With "Close to tray" off and a sticky note open, closing the main window left doc-md running with no way to its window. It is now only hidden then, comes back from the tray or with a second start, and doc-md ends when the last sticky note is closed. On a Mac, choosing doc-md in the Dock brings back a window that was closed to the menu bar.
