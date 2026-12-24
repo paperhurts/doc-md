@@ -1,6 +1,6 @@
-# #185 to #257: the fixes for the computer app, sync and the phone since #182 (2026-12-24). Ready, not pushed: they wait for your word
+# #185 to #259: the fixes for the computer app, sync and the phone since #182 (2026-12-24). Pull request #260: the merge waits for your word
 
-After #182 you said: file everything you find and fix it. Seventy-one faults were found and filed; all are fixed but one (#196, Cmd+Q on a Mac). Nothing has been pushed, and your installed doc-md is unchanged.
+After #182 you said: file everything you find and fix it. Seventy-two faults were found and filed; all are fixed but one (#196, Cmd+Q on a Mac). You had it pushed before the storm; it is not merged, and your installed doc-md is unchanged.
 
 **What is different for you**
 
@@ -24,10 +24,11 @@ After #182 you said: file everything you find and fix it. Seventy-one faults wer
 - **The last words before Stop, or before Quit, get into the note** (#227, #237).
 
 *The app itself*
+- **Ctrl+Shift+Z redoes on Windows** (#258); until now only Ctrl+Y did. The README lists the keys for a Mac next to those for Windows (#259).
 - **doc-md runs once** (#185). Starting it again brings the running window back. And the window always comes back, also with "Close to tray" off and a sticky note open (#190).
 - **Opening a vault** (#189, #192, #193): two vaults no longer mix, and one unreadable folder no longer empties the list.
 
-**Checked:** 1,609 frontend tests and 195 Rust tests pass (Windows), the macOS code passes the type check. Also tried in the real app on this PC, in a separate test copy. (That copy is where the messages "Could not save Probe.md" came from on 2026-12-24. `Probe.md` was a made-up note; it had nothing to do with yours.)
+**Checked:** 1,612 frontend tests and 195 Rust tests pass (Windows), the macOS code passes the type check. Also tried in the real app on this PC, in a separate test copy. (That copy is where the messages "Could not save Probe.md" came from on 2026-12-24. `Probe.md` was a made-up note; it had nothing to do with yours.)
 
 **If you want to try it yourself** (about ten minutes, on the PC). It needs a build first; say the word and I make an installer like the last one. Then, with that build:
 1. Start doc-md twice. **Expected:** one window, in front.
@@ -40,7 +41,7 @@ After #182 you said: file everything you find and fix it. Seventy-one faults wer
 8. Ctrl+K → "New kanban board". Double-click a card, type a word, and without pressing Enter press Ctrl+D. Open the board again. **Expected:** the word is on the card, and the daily note is an ordinary note.
 9. Open a transcription note, **● Listen**, say a sentence, and press **■ Stop** in the middle of the next one. **Expected:** both are in the note a moment later.
 
-**Not checked:** the Mac, the phone, sync with your real token, and the newest fixes (#244 to #257) in the real app: these have only been through the tests, and the phone's part of them through a browser with demo notes.
+**Not checked:** the Mac, the phone, sync with your real token, and the newest fixes (#244 to #259) in the real app: these have only been through the tests, and the phone's part of them through a browser with demo notes.
 
 **Please keep in mind until #188 is decided:** do not put a different folder at the path of a synced vault. doc-md would delete the missing notes from GitHub and your other devices.
 
