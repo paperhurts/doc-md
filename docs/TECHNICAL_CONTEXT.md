@@ -71,11 +71,12 @@ User action → Svelte component → VaultStore → Tauri IPC (file I/O only) �
 - **parser.ts** — Extract wikilinks, tags, frontmatter from markdown content
 - **indexer.ts** — `LinkIndex` class: backlinks, forward links, tags, graph data, content cache
 - **search.ts** — `SearchIndex` class: MiniSearch wrapper with snippet highlighting; `searchPaths` for filtering a list
-- **frontmatter.ts** — strict, lossless frontmatter split; set/remove keys; `pinned` / `archived` / `tags`
+- **frontmatter.ts** — strict, lossless frontmatter split; set/remove keys; `pinned` / `archived` / `tags`. For one label use `addTag` / `removeTag`, which leave the others as written; `setTags` rewrites the whole list and is for new notes (the Keep import)
 - **noteCards.ts** — plain-text card previews for the phone's home grid, masonry column split
 - **noteNames.ts** — title → legal file name, timestamp names for untitled notes, collision-free names
 - **paths.ts**, **vaultTree.ts** — path helpers that keep the vault's separator; walks over the file tree. **One spelling per path (#144):** on Windows the backend lists a vault as `\\?\C:\…` (it canonicalizes the root), while open notes, saves and watcher events say `C:\…`. `listFiles` in `tauri.ts` takes the prefix off (`plainPaths`) where the tree comes in, so everything after it can compare paths with `===`. A new backend command that hands paths to the page needs the same. The mock vault adds no prefix by itself; `src/lib/stores/vault.windows-paths.test.ts` makes it answer the way Windows does.
 - **session.ts** — open notes remembered in localStorage (vault-relative), restored at start-up
+- **putBack.ts** — notes put back from Recently deleted that no sync pass has settled yet (#174). Whatever puts a file back at a path it had before has to call `rememberPutBack`, or the next pass may delete it again
 - **deleted.ts** — the words of Recently deleted (#174): the question, the notice, the rows of the list. The notes are kept by `src-tauri/src/deleted.rs` (`deleted_put`, `_list`, `_restore`, `_remove`, `_expire`); design in `docs/MOBILE.md` → "Selecting notes, and Recently deleted"
 - **syncBackend.ts**, **mockSync.ts** — the sync commands of the Rust backend, and the same surface in memory (a fake GitHub seeded as "the Mac") for the browser and for tests
 - **screenshot.ts** — Screenshot capture wrappers, save + routing (insert at cursor vs daily note)

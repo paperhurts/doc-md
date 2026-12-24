@@ -17,9 +17,9 @@ You said "Build it". Your installed doc-md is 0.3.0 from August: no sync, no Kee
 
 ---
 
-# #164: the share card now says when a share syncs. DONE: your look passed, and it merges on your word as pull request #177 (2026-12-23). Nothing left for you
+# #164: the share card now says when a share syncs. DONE: your look passed, and it merged on your word as pull request #177 (2026-12-23). Nothing left for you
 
-You chose this on 2026-12-23 ("A."), and it passed on your iPhone that evening from TestFlight build 0.3.0.10. Pull request #177, from branch `issue-164-share-card-says-when`, merges by itself once CI has passed, as you asked.
+You chose this on 2026-12-23 ("A."), and it passed on your iPhone that evening from TestFlight build 0.3.0.10. Pull request #177, from branch `issue-164-share-card-says-when`, merged once CI had passed, as you asked.
 
 **What you get:** under the title of the card that comes up when you share something to doc-md, there is a small grey line: **"Syncs when you open doc-md"**. When a share syncs has not changed.
 

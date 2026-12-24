@@ -76,6 +76,7 @@ The core talks to the outside only through the `SyncHost` interface (`src/lib/sy
 | both changed differently, a note | | line-level three-way merge; if it merges, write and push the result; if not, keep both |
 | both changed differently, any other file, or no base | | keep both |
 | deleted on one side, changed on the other | | the edit wins: the file comes back |
+| put back from Recently deleted, otherwise the same | deleted | push: the note stays (#174, see "Putting back, and sync") |
 
 7. Apply what comes from the repository (pulls, merges, conflict copies) through `vaultStore.applySynced`, then refresh the tree, index and open notes.
 8. Push everything else as **one commit**: notes travel as text inside `POST git/trees` (`content`), other files are uploaded as blobs by Rust; the tree is built on the head's tree (`base_tree`), so whatever else the repository holds stays untouched. The new tree is listed once to check GitHub stored every note byte for byte (a note that was altered is re-sent as a blob). Then `POST git/commits` on the head and `PATCH git/refs/heads/<branch>` without force.
@@ -275,7 +276,7 @@ The shell follows the spec above, with these differences and additions. Code: `s
 
 **Debugging a TestFlight build.** Settings → Debug log shows the last 300 console lines and uncaught errors (`services/debugLog.ts`), kept across webview reloads, with a Copy button. It records viewport numbers each time the keyboard opens or closes.
 
-**Open after M2:** following wikilinks and backlinks on the phone (#92); atomic file writes for ordinary saves (#93; sync's own writes are atomic). Sorting after a sync is settled: edit times travel with each sync commit (see "Last edited survives a pull"); the Keep import (#74) sets file times and sync carries them.
+**Open after M2:** following wikilinks and backlinks on the phone (#92); atomic file writes for ordinary saves on the computer (#93; sync's own writes are atomic, and since #174 so are the phone's saves). Sorting after a sync is settled: edit times travel with each sync commit (see "Last edited survives a pull"); the Keep import (#74) sets file times and sync carries them.
 
 ## Selecting notes, and Recently deleted (#174)
 
@@ -300,9 +301,19 @@ Sid's choices (2026-12-24): press and hold selects, as in Keep; deleted notes ca
 - Outside the vault, so neither sync nor the Files app sees it. The vault id is the constant `mobile` on a phone, so the list survives app updates. It is per device: other devices follow a delete through sync and keep no copy.
 - A delete is a rename on the same volume. `info.json` is written first, so a note is never there without its origin. **A note that cannot be moved stays where it is; it is never deleted outright instead.**
 - Putting back never replaces a file (a taken name gets a number) and keeps the note's date. If its old place cannot be used, it goes to the top of the vault.
-- Kept for 30 days by the time in the entry, cleared each time the notes have been opened. `KEPT_DAYS` is in Rust and in `services/deleted.ts`; a test compares the two.
+- Kept for 30 days by the time in the entry, looked through each time the notes have been opened. `KEPT_DAYS` is in Rust and in `services/deleted.ts`; a test compares the two. An entry goes only when it is found too old **twice, at least a day apart** (the first time is noted in a file `too-old` in the entry, and forgotten if the entry is not too old at a later look): a phone whose clock is wrong for a moment must not empty the list.
+- The note in an entry is the file with the name in `info.json`. Another program's file beside it (`.DS_Store`) is never taken for it, and an entry that only looks empty is removed one folder at a time, so nothing in it can go along.
 - The page names an entry by its id only (digits and one `-`), and paths must lie in the open vault; links are not followed. Main window only.
 - Pictures of a deleted note stay in the attachment folder, as before (#140), so a note put back still has them.
+
+**Putting back, and sync** (`services/putBack.ts`). Sync remembers what both sides had at the last pass. If the pass that sent the delete was cut off before it could record that (the connection dropped, the app was closed), its records still say that both sides have the note. The note is then back in the vault and missing in the repository, which looks exactly like a note that another device deleted, and the next pass would remove it here for good, out of reach of Recently deleted. The same happens when another device deleted the note too. So the paths that were put back are remembered (localStorage, recorded in the same step as the move back): a pass sends such a note instead of deleting it, and a delete that a running pass had already decided on is refused. Each path is forgotten by itself, when a pass has seen both sides agree on it and has recorded that (`putBackSettled`); after that, a delete on another device counts again. A note the pass could not read, or left for later, stays remembered.
+- **What is left:** if the app is killed in the moment between the move back and the remembering, and the pass before that was cut off as well, the next pass can still remove the note here. Its text is then only in the repository's history. A pulled delete that goes to Recently deleted instead would cover this and every other wrong delete, but notes deleted on another device would then show up in the phone's list: Sid's decision, asked on #174.
+
+**Changing one label leaves the others as they are written** (`addTag`, `removeTag` in `frontmatter.ts`): quotes, a `#` in a name and the kind of list stay. The first build rewrote the whole list, and `"mom's recipes"` became `mom s recipes` when another label was added. A list the app cannot take apart for certain (a comment in or after it, a list in a list, a quote or a comma inside quotes) is left alone, and the note counts as one that could not be changed; the notes the app writes itself never look like that.
+
+**A save on the phone is one step** (`save_text` in `commands/files.rs`, the phone's part of #93): the text goes to a temporary file that then takes the note's place. Before, the note was emptied first and then written, and an app killed in between left it empty or cut short, which sync would have passed on. One tap can now change hundreds of notes, so that moment had become hundreds of times more likely. It costs about 5 ms per note on the Mac.
+
+**The independent review** (2026-12-24, by a reader who did not write it) found the moving out and back sound and one real loss, the one under "Putting back, and sync"; also the clock, the labels, a note put back while the app is still opening (on disk, but not on the grid), stray files in an entry, and slow numbering in very large deletes. Each was fixed with a failing test first. **A second look at those fixes** found that the put-back notes were forgotten all together instead of one by one: one unreadable moment could still lose a note, and one file that can never be synced made a note come back every time it was deleted elsewhere. It also found the label lists above, and an older bug with folders renamed only in their capitals (#184).
 
 **Not in it:** folders, and the computer's file list (`deleteNote` there still calls `delete_file`): without a list to look at, notes would be kept where nobody could see or remove them. That is part 2 of #174.
 

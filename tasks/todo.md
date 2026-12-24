@@ -14,7 +14,11 @@ Plan approved by Sid 2026-12-24. Her choices: press and hold selects; Recently d
 - [x] 30 deliberate breakages: 27 caught, 3 not; the three tests made stronger, then all 30 caught
 - [x] Browser at phone size, dark and light: nothing moves when selecting starts, each action, the list, 3,000 made-up notes. Found: small red "Delete" letters are hard to read in the light themes; fixed
 - [x] Found on the way: the live preview tests failed now and then on a busy machine (a 20 ms parse limit); the test helper is fixed
-- [ ] 6. Independent review
+- [x] 6. Independent review: moving out and back is sound; one real loss (a note put back after a sync that was cut short was deleted for good by the next one), and smaller findings. Fixed, failing tests first
+- [x] 15 more deliberate breakages, of the fixes: 13 caught, 2 not; a test added for each, then all caught
+- [x] 6b. The same reviewer's second look, at the fixes: the losses are closed, two gaps left in how put-back notes are settled with sync; odd label lists; saves on the phone in one step (#93, the phone's part). Fixed, failing tests first; 9 more breakages (7 caught, 2 not, tests added, then all caught)
+- [x] Older bug found on the way, own issue: #184 (a folder renamed only in its capitals never arrives on a Mac)
+- [ ] Sid's decision: should notes deleted on another device go to the phone's Recently deleted too?
 - [ ] iOS simulator with made-up notes
 - [ ] 7. Docs; the hand-over in `tasks/user.md`
 - [ ] Sid's test on her iPhone, on her word: three throwaway notes first
