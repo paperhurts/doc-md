@@ -175,6 +175,28 @@ function createHost(onWriteProblem: (reason: string) => void): SyncHost {
   };
 }
 
+/**
+ * `host`, for as long as `wanted` says so. After that, every call that talks
+ * to GitHub, changes the vault or saves the sync state is refused, which ends
+ * a pass at its next step. (A request already on its way cannot be called
+ * back.) Reading the vault stays allowed: it goes nowhere.
+ */
+function whileWanted(host: SyncHost, wanted: () => boolean): SyncHost {
+  const guard =
+    <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+    async (...args: A): Promise<R> => {
+      if (!wanted()) throw new Error("Sync was stopped.");
+      return call(...args);
+    };
+  return {
+    ...host,
+    api: guard(host.api),
+    uploadBlob: guard(host.uploadBlob),
+    applyLocal: guard(host.applyLocal),
+    saveState: guard(host.saveState),
+  };
+}
+
 class SyncStore {
   /** The open vault's connection. Never holds the token. */
   status = $state<SyncStatusInfo>({ ...UNKNOWN });
@@ -204,6 +226,12 @@ class SyncStore {
    * Disconnect, so a token that is slow to go, or does not go, syncs nothing.
    */
   private agreed = $state(false);
+  /**
+   * What a running pass goes by: it holds the permit it started with, and
+   * `disconnect` puts a new one in its place. `active` alone would not do: it
+   * is true again after a reconnect, and the old pass is not to go on then.
+   */
+  private permit = {};
 
   /**
    * Connected, and the user has agreed to it. Until then a token is stored
@@ -601,6 +629,7 @@ class SyncStore {
    */
   async disconnect() {
     this.agreed = false;
+    this.permit = {};
     clearTimeout(this.editTimer);
     clearTimeout(this.retryTimer);
     this.writeProblems = [];
@@ -726,6 +755,8 @@ class SyncStore {
   private async runOnePass() {
     const config = this.config();
     if (!config) return;
+    const permit = this.permit;
+    const wanted = () => this.active && this.permit === permit;
     const started = Date.now();
     this.lastPassAt = started;
     // Changes from here on are for the next pass
@@ -735,12 +766,18 @@ class SyncStore {
     // Everything typed goes to disk first, so the pass compares real files
     await vaultStore.flushAll();
     // Disconnected while that was being written: this pass is no longer wanted
-    if (!this.active) return;
-    const result = await syncPass(this.host, config);
+    if (!wanted()) return;
+    const result = await syncPass(whileWanted(this.host, wanted), config);
     try {
       await vaultStore.refreshAfterSync(result.written, result.removed);
     } catch (e) {
       console.error("[sync] refresh after sync failed:", messageOf(e));
+    }
+    if (!wanted()) {
+      // Disconnected on the way: the files it wrote are shown (above), but
+      // its outcome says nothing about a vault that is not connected
+      console.log("[sync] stopped: the vault was disconnected during the pass");
+      return;
     }
 
     this.lastResult = result;

@@ -503,6 +503,117 @@ describe("between the token and the preview (#180)", () => {
   });
 });
 
+// A pass is many calls. The user's no has to reach one that is under way, not
+// only keep the next one from starting.
+describe("Disconnect while a pass is running (#182)", () => {
+  const writes = () => remote().requests.filter((r) => r.method !== "GET");
+  const LOCKED = "Could not remove the token from the keychain: it is locked";
+  const savedPrefs = () => JSON.parse(localStorage.getItem("doc-md-sync") ?? "{}")[V];
+
+  /** Stop the first request that `matches` until `release` is called. */
+  function holdRequest(matches: (method: string) => boolean) {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const api = mockSync.api.bind(mockSync);
+    let holding = false;
+    vi.spyOn(mockSync, "api").mockImplementation(async (method, path, body, etag) => {
+      if (!holding && matches(method)) {
+        holding = true;
+        await held;
+      }
+      return api(method, path, body, etag);
+    });
+    return { release, reached: () => vi.waitFor(() => expect(holding).toBe(true)) };
+  }
+
+  /** The first pass, stopped at a request, for a vault with notes to send and one to fetch. */
+  async function firstPassHeldAt(matches: (method: string) => boolean) {
+    await syncStore.connect(REPO, TOKEN);
+    const request = holdRequest(matches);
+    const pass = syncStore.confirmConnect();
+    await request.reached();
+    return { ...request, pass };
+  }
+
+  it.each([
+    ["its first look at the repository", (method: string) => method === "GET", 0],
+    // The request that is on its way cannot be called back; nothing may follow it
+    ["its first upload", (method: string) => method !== "GET", 1],
+  ])("ends the pass at %s, also when the token stays", async (_name, matches, onItsWay) => {
+    const head = remote().head();
+    const { release, pass } = await firstPassHeldAt(matches);
+
+    vi.spyOn(mockSync, "disconnect").mockRejectedValueOnce(LOCKED);
+    await syncStore.disconnect();
+    const before = await onDisk(`${V}\\From the Mac.md`).catch(() => null);
+    release();
+    await pass;
+    await syncStore.idle();
+
+    expect(writes().length).toBeLessThanOrEqual(onItsWay);
+    expect(remote().head()).toBe(head);
+    // Nothing more is written here either
+    expect(await onDisk(`${V}\\From the Mac.md`).catch(() => null)).toBe(before);
+    // And the vault does not count as synced
+    expect(syncStore.lastResult).toBeNull();
+    expect(syncStore.lastOkAt).toBeNull();
+    expect(savedPrefs()).toEqual({ unconfirmed: true });
+  });
+
+  it("ends the pass while the keychain is still removing the token", async () => {
+    const head = remote().head();
+    const { release, pass } = await firstPassHeldAt((method) => method === "GET");
+    let removed!: () => void;
+    const removing = new Promise<void>((resolve) => (removed = resolve));
+    const remove = mockSync.disconnect.bind(mockSync);
+    vi.spyOn(mockSync, "disconnect").mockImplementationOnce(() => removing.then(remove));
+
+    const done = syncStore.disconnect();
+    release();
+    await pass;
+    expect(writes()).toEqual([]);
+    expect(remote().head()).toBe(head);
+
+    removed();
+    await done;
+    expect(syncStore.status.connected).toBe(false);
+    expect(savedPrefs()).toBeUndefined();
+  });
+
+  it("shows in the editor what the pass had already written", async () => {
+    await connected();
+    await vaultStore.openFile(IDEAS, "Ideas.md");
+    remote().commitFiles({ "Ideas.md": `${IDEAS_TEXT}from the Mac\n` }, "Sync from Mac");
+    // Something to send as well, so that the pass is not over after the pull
+    await mockBackend.writeFile(`${V}\\Welcome.md`, "# Welcome\n\nedited here\n");
+    const { release, reached } = holdRequest((method) => method !== "GET");
+    const pass = syncStore.request();
+    await reached();
+    await syncStore.disconnect();
+    release();
+    await pass;
+    await syncStore.idle();
+    const open = vaultStore.openFiles.find((f) => f.path === IDEAS);
+    expect(open?.content).toBe(await onDisk(IDEAS));
+  });
+
+  it("connecting again while the old pass winds down starts a fresh one", async () => {
+    const { release, pass } = await firstPassHeldAt((method) => method === "GET");
+    await syncStore.disconnect();
+    expect(await syncStore.connect(REPO, TOKEN)).toBe(true);
+    const old = remote().requests.length;
+    const again = syncStore.confirmConnect();
+    release();
+    await Promise.all([pass, again]);
+    await syncStore.idle();
+
+    expect(remote().requests.length).toBeGreaterThan(old);
+    expect(syncStore.lastResult?.status).toBe("ok");
+    expect(await exists(`${V}\\From the Mac.md`)).toBe(true);
+    expect(remote().text("Welcome.md")).toBe(await onDisk(`${V}\\Welcome.md`));
+  });
+});
+
 describe("when passes run", () => {
   const refReads = () => remote().count("GET", "git/ref/");
 

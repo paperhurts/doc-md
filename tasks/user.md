@@ -1,3 +1,15 @@
+# #182: Disconnect did not stop a sync that was already running. Fixed, not pushed yet
+
+I had told you that Cancel and Disconnect stop syncing the moment you click. That was true for the next sync, not for one already running: it went on until the token was removed, and to its end if the token could not be removed. The automatic security check found it right after #181 had merged.
+
+**What is different:** a running sync stops at its next step. One request that is already on its way to GitHub still arrives; nothing follows it.
+
+**Checked:** five new tests that press Disconnect in the middle of a sync; three failed before the fix, with four uploads each. All 1178 frontend tests and the build pass. **Not checked:** the real app with a real token.
+
+**What I need from you:** the word to push.
+
+---
+
 # #180: sync could start before you had agreed to the preview. Fixed, and merged on your word (2026-12-24)
 
 You saw the "Name of this computer" field flash by after Connect. Behind it: from the moment your token was stored until the preview ("Combine and sync") was ready, doc-md already counted as connected. In that gap Sync now, switching back to the window, the once-a-minute check, an edit, or putting the phone app away could start a sync that nobody had agreed to. The phone and the Mac have the same code.

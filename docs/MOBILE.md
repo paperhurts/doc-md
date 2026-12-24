@@ -145,7 +145,7 @@ Git keeps no per-file times, and a pull rewrites files, so every pulled note wou
 
 ### First connect
 
-The token is stored before the preview runs, so the backend says "connected" from then on. `syncStore.active` is the question to ask instead: it is true only once the preview has been agreed to, and everything that can start a pass or shows the connected screen goes by it. Cancel and Disconnect take that agreement back before they ask the keychain to remove the token, so a removal that is slow or fails syncs nothing; the vault stays marked `unconfirmed`, and the next start removes the token (#180).
+The token is stored before the preview runs, so the backend says "connected" from then on. `syncStore.active` is the question to ask instead: it is true only once the preview has been agreed to, and everything that can start a pass or shows the connected screen goes by it. Cancel and Disconnect take that agreement back before they ask the keychain to remove the token, so a removal that is slow or fails syncs nothing; the vault stays marked `unconfirmed`, and the next start removes the token (#180). A pass that is already running holds a permit that Disconnect replaces: from then on every call of that pass that talks to GitHub, changes the vault or saves the sync state is refused (`whileWanted` in `sync.svelte.ts`), so it ends at its next step. Only a request already on its way still arrives (#182).
 
 Connecting checks the token, then runs a **preview** (`previewSync`: reads both sides, writes nothing) and shows it:
 
