@@ -12,6 +12,8 @@ import { vaultStore } from "../stores/vault.svelte";
 import { dialogStore } from "../stores/dialogs.svelte";
 import { settingsStore } from "../stores/settings.svelte";
 import { mockBackend, resetMock, MOCK_VAULT_PATH } from "../services/mock";
+import { bindSyncVault, syncStatus } from "../services/syncBackend";
+import { gitBlobSha } from "../sync/gitBlob";
 
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
@@ -147,15 +149,75 @@ describe("the board changes while something is typed", () => {
   });
 });
 
-describe("another note is opened while something is typed", () => {
-  /** What a browser does with a field that has the cursor when it goes. */
-  const browserBlur = (field: HTMLElement) => {
-    const remove = Element.prototype.remove;
-    vi.spyOn(Element.prototype, "remove").mockImplementation(function (this: Element) {
-      if (this.contains(field) && document.activeElement === field) field.blur();
-      remove.call(this);
-    });
+/** What a browser does with a field that has the cursor when it goes. */
+function browserBlur(field: HTMLElement) {
+  const remove = Element.prototype.remove;
+  vi.spyOn(Element.prototype, "remove").mockImplementation(function (this: Element) {
+    if (this.contains(field) && document.activeElement === field) field.blur();
+    remove.call(this);
+  });
+}
+
+it("two titles typed one after the other, the first one like the second: each names its column (#236)", async () => {
+  const click = async (field: HTMLElement) => {
+    field.focus();
+    await settle();
   };
+  await click(columns()[0]);
+  await type(columns()[0], "Done");
+  await click(columns()[1]);
+  expect(document.activeElement).toBe(columns()[1]);
+  await type(document.activeElement as HTMLInputElement, "Finished");
+  await press(document.activeElement as HTMLInputElement, "Enter");
+  expect(board()).toBe(TEXT.replace("## Done", "## Finished").replace("## To Do", "## Done"));
+});
+
+describe("another device changes the note while a card is typed (#239)", () => {
+  beforeEach(async () => bindSyncVault((await syncStatus()).vaultId));
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([true, false])("it is no board any more: that text stays, and the card goes with it (blur reported: %s)", async (reported) => {
+    await edit("Design");
+    await type(box()!, "Design the icon");
+    if (reported) browserBlur(box()!);
+    const pulled = "# Plan\n\nThis is a report now.\n";
+    const change = { kind: "writeText", path: "Plan.md", text: pulled, expect: gitBlobSha(TEXT) } as const;
+    expect(await vaultStore.applySynced(change)).toBe("applied");
+    await settle();
+    await vaultStore.flushAll();
+    const disk = await mockBackend.readFile(BOARD);
+    expect(disk.startsWith(pulled)).toBe(true);
+    expect(disk.slice(pulled.length)).toBe("\n## To Do\n\n- [ ] Design the icon");
+  });
+
+  it("sync does not delete the note before the box is done, and then the note stays", async () => {
+    const wants = { kind: "delete", path: "Plan.md", expect: gitBlobSha(TEXT) } as const;
+    await edit("Design");
+    await type(box()!, "Design the icon");
+    expect(await vaultStore.applySynced(wants)).toBe("skipped");
+    await press(box()!, "Enter");
+    await vaultStore.flushAll();
+    expect(await mockBackend.readFile(BOARD)).toContain("- [ ] Design the icon");
+  });
+
+  it("a box that is only open does not keep the note", async () => {
+    await edit("Design");
+    expect(await vaultStore.applySynced({ kind: "delete", path: "Plan.md", expect: gitBlobSha(TEXT) })).toBe("applied");
+  });
+
+  it("another program deletes the note: it stays open, and is written again with the card", async () => {
+    await edit("Design");
+    await type(box()!, "Design the icon");
+    await mockBackend.deleteFile(BOARD);
+    await vaultStore.refreshAfterSync([], ["Plan.md"]);
+    await settle();
+    await press(box()!, "Enter");
+    await vaultStore.flushAll();
+    expect(await mockBackend.readFile(BOARD)).toBe(TEXT.replace("Design", "Design the icon"));
+  });
+});
+
+describe("another note is opened while something is typed", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it.each([true, false])("the card goes on the board, not into that note (blur reported: %s)", async (reported) => {

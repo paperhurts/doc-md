@@ -55,8 +55,9 @@
     onchange(note.path, serializeKanban(next));
   }
 
-  const columnAt = (id: string) => board.columns.findIndex((col) => col.id === id);
-  const columnOfCard = (id: string) => board.columns.findIndex((col) => cardsOf(col).some((card) => card.id === id));
+  const columnAt = (id: string, on = board) => on.columns.findIndex((col) => col.id === id);
+  const columnOfCard = (id: string, on = board) =>
+    on.columns.findIndex((col) => cardsOf(col).some((card) => card.id === id));
 
   function begin(next: Draft) {
     settle();
@@ -75,17 +76,20 @@
     const text = typed.trim();
     cancel();
     if (!done || text === done.was) return;
+    // Read here: once the board goes away, the one above no longer follows the
+    // note, and another device's text would be written over (#239)
+    const board = keepIds(parseKanban(note.content), last);
     if (done.kind === "new column") {
       if (text) commit(addColumn(board, text));
       return;
     }
-    const column = columnAt(done.column.id);
+    const column = columnAt(done.column.id, board);
     if (done.kind === "title") {
       if (text && column !== -1) commit(renameColumn(board, column, text));
       return;
     }
     if (done.kind === "card") {
-      const at = columnOfCard(done.card);
+      const at = columnOfCard(done.card, board);
       if (at !== -1) {
         commit(text ? updateCard(board, at, done.card, { text }) : deleteCard(board, at, done.card));
         return;
@@ -102,8 +106,18 @@
     if (!draft || draft.kind === "new column") return;
     if ((draft.kind === "card" ? columnOfCard(draft.card) : columnAt(draft.column.id)) === -1) untrack(settle);
   });
-  // The whole board goes away. Not every browser reports `blur` then
-  onDestroy(settle);
+  // Until it is on the board, nobody else knows of this text
+  $effect(() => {
+    note.typing = !!draft && typed.trim() !== draft.was;
+  });
+  // The whole board goes away. Not every browser reports `blur` then. A moment
+  // later: while it goes, `note` still shows what it was before
+  onDestroy(() =>
+    queueMicrotask(() => {
+      settle();
+      note.typing = false;
+    }),
+  );
 
   async function handleDeleteColumn(col: KanbanColumn) {
     const n = cardsOf(col).length;

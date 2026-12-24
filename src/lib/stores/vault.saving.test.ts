@@ -310,6 +310,50 @@ describe("a save that fails", () => {
     expect(dialogStore.current?.title).toContain("Welcome.md could not be saved: Write error: No space");
   });
 
+  it.each([
+    ["the window goes to the tray", () => vaultStore.saveAll()],
+    ["the phone puts the app away", () => vaultStore.flushAll()],
+    ["a sync pass is over", () => vaultStore.refreshAfterSync(["Ideas.md"], [])],
+  ])("when %s: it is tried again, and the user is told once (#238)", async (_, saveEverything) => {
+    settingsStore.update({ autoSaveDelay: 20 });
+    await vaultStore.openFile(WELCOME, "Welcome.md");
+    const write = full();
+    type(WELCOME, "typed last");
+    vaultStore.scheduleSave(WELCOME);
+    await saveEverything();
+    await vi.waitFor(() => expect(dialogStore.current?.title).toContain("Welcome.md could not be saved"));
+    dialogStore.cancel();
+    write.mockClear();
+    await saveEverything();
+    await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(dialogStore.current).toBeNull();
+  });
+
+  it("only for a moment, while everything is saved: nobody has to do anything (#238)", async () => {
+    settingsStore.update({ autoSaveDelay: 20 });
+    await vaultStore.openFile(WELCOME, "Welcome.md");
+    vi.spyOn(mockBackend, "writeFile").mockRejectedValueOnce(new Error("The file is in use"));
+    type(WELCOME, "typed last");
+    vaultStore.scheduleSave(WELCOME);
+    expect(await vaultStore.saveAll()).toEqual(["Welcome.md"]);
+    await vi.waitFor(async () => expect(await onDisk(WELCOME)).toBe("typed last"));
+    expect(dialogStore.current).toBeNull();
+  });
+
+  it("when doc-md ends or another vault is opened: these name the note themselves (#238)", async () => {
+    settingsStore.update({ autoSaveDelay: 20 });
+    await vaultStore.openFile(WELCOME, "Welcome.md");
+    const write = full();
+    type(WELCOME, "typed last");
+    expect(await vaultStore.finish()).toEqual(["Welcome.md"]);
+    write.mockClear();
+    await vi.waitFor(() => expect(write).toHaveBeenCalled());
+    await settle();
+    expect(dialogStore.current).toBeNull();
+    expect(await vaultStore.openVault("C:\\other-vault")).toContain("Could not save Welcome.md");
+  });
+
   it("asked for by the user: they are told every time (#215)", async () => {
     await vaultStore.openFile(WELCOME, "Welcome.md");
     full();

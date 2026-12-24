@@ -264,7 +264,7 @@
       extraExtensions={editorExtensions}
       resolveImage={(src) => resolveImageSrc(src, vaultStore.vault?.path ?? "")}
       onchange={handleChange}
-      onsave={() => vaultStore.flush(file.path)}
+      onsave={() => void vaultStore.saveNow(file.path)}
       onformatready={(handler) => (runCommand = handler)}
       oninsertready={(handler) => (insertAtCursor = handler)}
       onfocusready={(focus) => onfocusready?.(focus)}

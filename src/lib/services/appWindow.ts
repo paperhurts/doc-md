@@ -32,7 +32,8 @@ export async function initCloseToTray(saveAll: SaveAll): Promise<void> {
     event.preventDefault();
     finishTyping();
     if (settingsStore.settings.closeToTray) await win.hide();
-    else await invoke("close_main_window");
+    // Quit sees to the saving, and says what could not be saved (#238)
+    else if (await invoke<boolean>("close_main_window")) return;
     // Not left to the auto-save: timers may stand still in a hidden window
     await saveAll();
   });

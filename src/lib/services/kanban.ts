@@ -83,14 +83,22 @@ export function parseKanban(content: string): KanbanBoard {
   return board;
 }
 
-/** Match each new item with an old one of the same name, every old one once. */
+/**
+ * Match each new item with an old one of the same name, every old one once.
+ * A name may be there twice, for a moment at least. So first come the items
+ * before and after whatever changed: they are the ones they were (#236).
+ */
 function pairUp<T>(now: T[], before: T[], name: (item: T) => string, pairs: Map<T, T>) {
   const taken = new Set(pairs.values());
+  const next = now.filter((item) => !pairs.has(item));
   const left = before.filter((item) => !taken.has(item));
-  for (const item of now) {
-    if (pairs.has(item)) continue;
-    const at = left.findIndex((old) => name(old) === name(item));
-    if (at !== -1) pairs.set(item, left.splice(at, 1)[0]);
+  const pair = (item: T, at: number) => pairs.set(item, left.splice(at, 1)[0]);
+  const same = (item: T | undefined, old: T | undefined) => !!item && !!old && name(item) === name(old);
+  while (same(next[0], left[0])) pair(next.shift()!, 0);
+  while (same(next[next.length - 1], left[left.length - 1])) pair(next.pop()!, left.length - 1);
+  for (const item of next) {
+    const at = left.findIndex((old) => same(item, old));
+    if (at !== -1) pair(item, at);
   }
 }
 

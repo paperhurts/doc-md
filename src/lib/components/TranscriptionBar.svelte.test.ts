@@ -82,6 +82,8 @@ beforeEach(async () => {
 afterEach(async () => {
   while (dialogStore.current) dialogStore.cancel();
   vi.restoreAllMocks();
+  // The engine always gets to its end
+  for (const session of engine.sessions) await status(session, "stopped");
   await vaultStore.flushAll();
   await unmount(app);
   target.remove();
@@ -132,6 +134,72 @@ describe("the last words", () => {
     expect(await onDisk(MEETING)).toBe(line("and goodbye"));
     expect(await onDisk(OTHER)).toBe(line("Next one"));
     expect(button("Stop")).toBeTruthy();
+  });
+});
+
+describe("Quit, another vault and a reload wait for the last words (#237)", () => {
+  /** Resolves to whether `promise` is settled by now. */
+  const isDone = async (promise: Promise<unknown>) => {
+    await settle();
+    return Promise.race([promise.then(() => true), Promise.resolve(false)]);
+  };
+
+  it.each([
+    ["after Stop", () => press("Stop")],
+    ["while it still listens", async () => {}],
+    ["after the note was closed", async () => vaultStore.closeFile(MEETING)],
+  ])("Quit, %s", async (_, before) => {
+    await press("Listen");
+    const [session] = engine.sessions;
+    await before();
+    const quit = vaultStore.finish();
+    expect(await isDone(quit)).toBe(false);
+    expect(engine.running).toBeNull();
+    await says(session, "and goodbye");
+    expect(await isDone(quit)).toBe(false);
+    await status(session, "stopped");
+    expect(await quit).toEqual([]);
+    expect(await onDisk(MEETING)).toBe(line("and goodbye"));
+  });
+
+  it("what is typed is saved without waiting for them", async () => {
+    await press("Listen");
+    vaultStore.updateContent(MEETING, EMPTY + "typed");
+    const quit = vaultStore.finish();
+    await settle();
+    expect(await onDisk(MEETING)).toBe("typed");
+    await status(engine.sessions[0], "stopped");
+    await quit;
+  });
+
+  it("another vault: they are in before it opens, and it does not wait for ever", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await press("Listen");
+    await press("Stop");
+    vi.useFakeTimers();
+    try {
+      const opening = vaultStore.openVault("C:\\other-vault");
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await opening).toMatch(/last words/);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(vaultStore.vault!.path).toBe(MOCK_VAULT_PATH);
+    await says(engine.sessions[0], "and goodbye");
+    expect(await onDisk(MEETING)).toBe(line("and goodbye"));
+    await status(engine.sessions[0], "stopped");
+  });
+
+  it("a reload asks first while something may still come, and closing to the tray stops nothing", async () => {
+    expect(vaultStore.hasUnsaved()).toBe(false);
+    await press("Listen");
+    expect(vaultStore.hasUnsaved()).toBe(true);
+    expect(await vaultStore.saveAll()).toEqual([]);
+    expect(engine.running).toBe(engine.sessions[0]);
+    await press("Stop");
+    expect(vaultStore.hasUnsaved()).toBe(true);
+    await status(engine.sessions[0], "stopped");
+    expect(vaultStore.hasUnsaved()).toBe(false);
   });
 });
 

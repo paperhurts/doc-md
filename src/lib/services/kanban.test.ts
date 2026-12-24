@@ -228,6 +228,17 @@ describe("a board that is read again (#216)", () => {
     expect(again("## A\n- [ ] same\n- [ ] same", "## A\n- [ ] same\n- [ ] same\n- [ ] same")).toEqual([["A", "same", "same", undefined]]);
   });
 
+  it("a column that keeps its title and its place stays itself, also when its neighbour gets the same title (#236)", () => {
+    expect(again("## A\n- [ ] one\n## B\n- [ ] two\n## C", "## B\n- [ ] one\n## B\n- [ ] two\n## C")).toEqual([["A", "one"], ["B", "two"], ["C"]]);
+  });
+
+  it("the same for cards with the same text (#236)", () => {
+    const last = parseKanban("## A\n- [ ] one\n- [ ] two");
+    const [, two] = cardsOf(last.columns[0]).map((card) => card.id);
+    const next = keepIds(parseKanban("## A\n- [ ] two\n- [ ] two"), last);
+    expect(cardsOf(next.columns[0])[1].id).toBe(two);
+  });
+
   it("does not take a reworded card for the old one", () => {
     expect(again("## A\n- [ ] one", "## A\n- [ ] one more")).toEqual([["A", undefined]]);
   });

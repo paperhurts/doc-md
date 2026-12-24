@@ -41,8 +41,11 @@
   let elapsedS = $state(0);
   /** The recording that is going on, if any. */
   let running: string | null = null;
-  /** Every recording of this bar from which something may still come: after Stop, that is the last words. */
-  const mine = new Set<string>();
+  /**
+   * Every recording of this bar from which something may still come: after
+   * Stop, that is the last words. With what to call when that is over.
+   */
+  const mine = new Map<string, () => void>();
   /** The note is no longer on the screen. */
   let gone = false;
   let elapsedTimer: ReturnType<typeof setInterval> | undefined;
@@ -83,10 +86,9 @@
       if (!mine.has(s.session)) return;
       if (s.state === "error") errorMsg = s.message ?? "Transcription error";
       if (s.state === "stopped") {
-        mine.delete(s.session);
         // Not by Stop: no source works any more
         if (s.session === running) ended("error");
-        release();
+        over(s.session);
       }
     }).then(listening);
 
@@ -107,6 +109,12 @@
 
   function listening(unlisten: Unlisten) {
     unlistens.push(unlisten);
+    release();
+  }
+
+  function over(session: string) {
+    mine.get(session)?.();
+    mine.delete(session);
     release();
   }
 
@@ -137,13 +145,12 @@
     errorMsg = null;
     saveError = null;
     const session = String(Date.now());
-    mine.add(session);
+    const done = new Promise<void>((resolve) => mine.set(session, resolve));
     starting = true;
     try {
       await startTranscription(session, micOn, systemOn);
     } catch (e) {
-      mine.delete(session);
-      release();
+      over(session);
       status = "error";
       errorMsg = String(e);
       return;
@@ -161,6 +168,7 @@
       return;
     }
     running = session;
+    vaultStore.expectWords({ done, stop: () => void (running === session && stop()) });
     status = "listening";
     transcriptFollow.start();
     elapsedS = 0;

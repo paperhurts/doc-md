@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 // The phone shell end to end in mock mode (#73): home grid -> note -> back,
 // with the real stores, index and editor underneath.
-import { describe, it, expect, beforeAll, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import { mount, unmount, flushSync, tick } from "svelte";
+import { EditorView } from "@codemirror/view";
 import MobileApp from "./MobileApp.svelte";
 import { vaultStore } from "./lib/stores/vault.svelte";
 import { settingsStore } from "./lib/stores/settings.svelte";
@@ -70,6 +71,40 @@ afterEach(async () => {
   await unmount(app);
   target.remove();
   window.history.replaceState(null, "", "/");
+});
+
+describe("a note that cannot be saved (#238)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(document, "hidden");
+    while (dialogStore.current) dialogStore.cancel();
+  });
+
+  it.each([
+    [
+      "the app is put away right after typing",
+      () => {
+        Object.defineProperty(document, "hidden", { value: true, configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+      },
+    ],
+    [
+      "Ctrl+S on a keyboard",
+      () =>
+        q(".m-note .cm-content")!.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true, cancelable: true }),
+        ),
+    ],
+  ])("is said: %s", async (_, act) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    settingsStore.update({ autoSaveDelay: 50 });
+    await vaultStore.openFile(GROCERIES, "Groceries.md");
+    await settle();
+    vi.spyOn(mockBackend, "writeFile").mockRejectedValue(new Error("Write error: No space left on device"));
+    EditorView.findFromDOM(q(".m-note")!)!.dispatch({ changes: { from: 0, insert: "TYPED " } });
+    act();
+    await vi.waitFor(() => expect(dialogStore.current?.title).toContain("Groceries.md could not be saved"));
+  });
 });
 
 describe("home grid", () => {

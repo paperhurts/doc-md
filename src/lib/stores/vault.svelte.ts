@@ -63,7 +63,19 @@ export interface OpenFile {
   deleted?: boolean;
   /** It could not be saved, and the user has been told (#211). */
   saveFailed?: boolean;
+  /** Text for it is being typed that is not in `content` yet: a card on its board (#239). */
+  typing?: boolean;
 }
+
+/** Lines that are still to come into a note: a recording, which writes down what was said last after it ended (#237). */
+export interface ComingWords {
+  stop(): void;
+  /** Resolves when nothing more comes. */
+  done: Promise<void>;
+}
+
+/** How long another vault waits for them, in ms. */
+const WORDS_TIMEOUT = 10_000;
 
 /** What went wrong, in the backend's words. */
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -120,6 +132,8 @@ class VaultStore {
   private asked = 0;
   /** How many notes have been closed and are not saved yet. */
   private closing = new Set<OpenFile>();
+  /** What `finish` waits for. */
+  private coming = new Set<ComingWords>();
   /** Tail of the downloads sync makes. They take turns too, but not with the writes. */
   private downloads: Promise<unknown> = Promise.resolve();
   /** Tail of the `openVault` queue: the backend is told one vault at a time, so the last choice wins. */
@@ -197,7 +211,10 @@ class VaultStore {
    * nothing has happened (#191).
    */
   private async handOver(path: string): Promise<{ loading: Promise<void> }> {
-    const unsaved = await this.saveAll();
+    const unsaved = await this.finish(WORDS_TIMEOUT);
+    if (this.coming.size > 0) {
+      throw new Error("The last words of a recording are still being written down. Try again in a moment.");
+    }
     if (unsaved.length > 0) {
       throw new Error(
         `Could not save ${unsaved.join(", ")}, so the other vault was not opened. What you typed is still here.`,
@@ -429,7 +446,8 @@ class VaultStore {
    * Save every open note that has unsaved text, and wait for writes already
    * under way (a note closed a moment ago). When this resolves, everything
    * typed until then is on disk, except for the notes it resolves to: those
-   * could not be saved. Used when the app goes to the background.
+   * could not be saved. The auto-save tries them again, and tells the user if
+   * it fails, too (#238). Used when the app goes to the background.
    */
   async flushAll(): Promise<OpenFile[]> {
     const failed: OpenFile[] = [];
@@ -441,6 +459,7 @@ class VaultStore {
       } catch (e) {
         console.error("[vault] flush failed:", e);
         failed.push(file);
+        this.scheduleSave(file.path);
       }
     }
     await this.writeQueue;
@@ -450,16 +469,47 @@ class VaultStore {
   /**
    * The same, and again for what was typed, or closed, meanwhile: when this
    * resolves, nothing typed is left unsaved, except in the notes whose names
-   * it resolves to. For the moments after which nothing can be saved any more:
-   * another vault is opened, or doc-md ends (#191). It does not wait for the
-   * write queue to be empty: an import always has a next note to write.
+   * it resolves to. It does not wait for the write queue to be empty: an
+   * import always has a next note to write.
    */
   async saveAll(): Promise<string[]> {
+    return (await this.saveEverything()).map((file) => file.name);
+  }
+
+  private async saveEverything(): Promise<OpenFile[]> {
     for (;;) {
       const failed = await this.flushAll();
       const more = this.openFiles.some((file) => this.isUnsaved(file) && !failed.includes(file));
-      if (!more && this.closing.size === 0) return failed.map((file) => file.name);
+      if (!more && this.closing.size === 0) return failed;
     }
+  }
+
+  /** Have `finish` wait for these. */
+  expectWords(words: ComingWords) {
+    this.coming.add(words);
+    void words.done.then(() => this.coming.delete(words));
+  }
+
+  /**
+   * `saveAll` for the moments after which nothing can be saved any more:
+   * another vault is opened, or doc-md ends (#191). Recordings end, and their
+   * last words get in (#237), unless that takes longer than `patience` ms.
+   * Whoever calls this tells the user what could not be saved.
+   */
+  async finish(patience?: number): Promise<string[]> {
+    const save = async () => {
+      const failed = await this.saveEverything();
+      for (const file of failed) file.saveFailed = true;
+      return failed.map((file) => file.name);
+    };
+    // First, so that nobody who does not want to wait for the words loses more
+    await save();
+    const coming = [...this.coming];
+    for (const words of coming) words.stop();
+    const ended: Promise<unknown>[] = [Promise.all(coming.map((words) => words.done))];
+    if (coming.length > 0 && patience !== undefined) ended.push(new Promise((resolve) => setTimeout(resolve, patience)));
+    await Promise.race(ended);
+    return save();
   }
 
   private isUnsaved(file: OpenFile): boolean {
@@ -471,9 +521,9 @@ class VaultStore {
     return !!file.draft && !file.titled && isBlankNote(file.content);
   }
 
-  /** Something typed is not on disk yet. */
+  /** Something typed, or said, is not on disk yet. */
   hasUnsaved(): boolean {
-    return this.closing.size > 0 || this.openFiles.some((file) => this.isUnsaved(file));
+    return this.closing.size > 0 || this.coming.size > 0 || this.openFiles.some((file) => this.isUnsaved(file));
   }
 
   async saveFile(path: string) {
@@ -916,7 +966,7 @@ class VaultStore {
     if (!(await this.followCapitals(vault))) return;
     // Deleted outside the app. Text typed since then is kept (the next save
     // writes the note back); otherwise the note closes
-    for (const file of this.missing()) if (!file.dirty) this.dropOpenFile(file.path);
+    for (const file of this.missing()) if (!file.dirty && !file.typing) this.dropOpenFile(file.path);
     await this.showAsOnDisk(
       this.openFiles.filter((f) => (linkIndex.getContent(f.path) ?? f.lastSynced) !== f.lastSynced),
     );
@@ -954,7 +1004,8 @@ class VaultStore {
    * delete, a merge result), without ever costing the user text:
    *
    * - it runs on the write queue, so no save of ours can land in the middle;
-   * - a note with unsaved text is left alone (`skipped`);
+   * - a note with unsaved text is left alone (`skipped`), and one with a card
+   *   that is being typed is not deleted (#239);
    * - the file is only replaced or deleted if it is still the version the
    *   sync pass saw (checked by the backend, right before it writes);
    * - an open note without unsaved text is given the new text *before* the
@@ -1004,6 +1055,7 @@ class VaultStore {
       if (open && (open.dirty || this.saveTimers.has(open.path))) return "skipped";
 
       if (change.kind === "delete") {
+        if (open?.typing) return "skipped";
         return (await syncDelete(change.path, change.expect)) ? "applied" : "skipped";
       }
 

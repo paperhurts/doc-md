@@ -164,16 +164,18 @@ fn is_sticky(label: &str) -> bool {
 /// The main window's X, with "Close to tray" off. A sticky note stays on the
 /// desktop, and what it needs lives in the main window's page (sync, the tray's
 /// sticky toggle, the capture hotkey). So the window is only hidden then, and
-/// doc-md ends with the last sticky note (#190).
+/// doc-md ends with the last sticky note (#190). True if it ends now.
 #[tauri::command]
-pub fn close_main_window(app: AppHandle, state: tauri::State<'_, QuitState>) {
+pub fn close_main_window(app: AppHandle, state: tauri::State<'_, QuitState>) -> bool {
     if !app.webview_windows().keys().any(|label| is_sticky(label)) {
-        return quit(&app);
+        quit(&app);
+        return true;
     }
     state.leaving.store(true, Ordering::SeqCst);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.hide();
     }
+    false
 }
 
 /// The main window is wanted again, so doc-md does not end now.

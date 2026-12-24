@@ -6,6 +6,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 const app = vi.hoisted(() => ({
   label: "main",
   calls: [] as unknown[][],
+  /** What the backend says to `close_main_window`: doc-md ends now. */
+  ends: false,
   /** What the backend says to `is_quitting`. */
   quitting: async () => false,
   onClose: null as null | ((event: { preventDefault(): void }) => Promise<void>),
@@ -17,7 +19,11 @@ vi.mock("./events", () => ({
   listenEvent: async (name: string, cb: () => Promise<void>) => void app.heard.set(name, cb),
 }));
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: async (...call: unknown[]) => (call[0] === "is_quitting" ? app.quitting() : void app.calls.push(call)),
+  invoke: async (...call: unknown[]) => {
+    if (call[0] === "is_quitting") return app.quitting();
+    app.calls.push(call);
+    if (call[0] === "close_main_window") return app.ends;
+  },
 }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
@@ -42,6 +48,7 @@ async function pressX() {
 beforeEach(() => {
   app.label = "main";
   app.calls = [];
+  app.ends = false;
   app.quitting = async () => false;
   document.body.removeAttribute("inert");
   app.onClose = null;
@@ -60,6 +67,15 @@ describe("the main window's X", () => {
     expect(await pressX()).toBe(true);
     expect(app.calls).toEqual([call]);
     expect(saveAll).toHaveBeenCalledOnce();
+  });
+
+  it("leaves the saving to Quit if doc-md ends with it: a note that cannot be saved is said once (#238)", async () => {
+    settingsStore.update({ closeToTray: false });
+    app.ends = true;
+    await initCloseToTray(saveAll);
+    await pressX();
+    expect(app.calls).toEqual([["close_main_window"]]);
+    expect(saveAll).not.toHaveBeenCalled();
   });
 
   it("is only the main window's business", async () => {
