@@ -30,7 +30,8 @@
   const empty = $derived(!card.title && card.lines.length === 0 && !card.image);
 
   let pressTimer: ReturnType<typeof setTimeout> | undefined;
-  let pressStart = { x: 0, y: 0 };
+  /** Where and when the finger landed; `at` is the touch's own time, not when the page heard of it. */
+  let pressStart = { x: 0, y: 0, at: 0 };
   /** Set when a long-press fired, so the click that follows the lift is ignored. */
   let longPressed = false;
 
@@ -42,13 +43,26 @@
   function handlePointerDown(e: PointerEvent) {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     longPressed = false;
-    pressStart = { x: e.clientX, y: e.clientY };
+    pressStart = { x: e.clientX, y: e.clientY, at: e.timeStamp };
     cancelPress();
-    pressTimer = setTimeout(() => {
-      pressTimer = undefined;
-      longPressed = true;
-      onhold(card);
-    }, LONG_PRESS_MS);
+    pressTimer = setTimeout(heardHold, LONG_PRESS_MS);
+  }
+
+  function heardHold() {
+    cancelPress();
+    longPressed = true;
+    onhold(card);
+  }
+
+  /**
+   * A page that is busy (a search through thousands of notes) hears of the
+   * finger late, and of the lift right after it, before the timer is up. The
+   * times of the two touches say how long it really was; without this look, a
+   * hold would open the note.
+   */
+  function handlePointerUp(e: PointerEvent) {
+    if (pressTimer && e.timeStamp - pressStart.at >= LONG_PRESS_MS) heardHold();
+    else cancelPress();
   }
 
   function handlePointerMove(e: PointerEvent) {
@@ -93,7 +107,7 @@
   aria-pressed={selected}
   onpointerdown={handlePointerDown}
   onpointermove={handlePointerMove}
-  onpointerup={cancelPress}
+  onpointerup={handlePointerUp}
   onpointercancel={cancelPress}
   onpointerleave={cancelPress}
   onclick={handleClick}

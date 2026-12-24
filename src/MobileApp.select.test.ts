@@ -75,6 +75,20 @@ async function hold(label: string) {
   click(card(label));
   await settle(2);
 }
+/** A touch the page hears of late, all at once, because it was busy. The events say when it really was. */
+async function lateTouch(label: string, held: number, moved = 0) {
+  const el = card(label)!;
+  const send = (type: string, x: number, at: number) => {
+    const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: 10 });
+    Object.defineProperty(event, "timeStamp", { value: at });
+    el.dispatchEvent(event);
+  };
+  send("pointerdown", 10, 5000);
+  if (moved) send("pointermove", 10 + moved, 5000 + held / 2);
+  send("pointerup", 10 + moved, 5000 + held);
+  if (!moved) click(el); // after a scroll there is none
+  await settle();
+}
 async function tap(label: string) {
   click(card(label));
   await settle(2);
@@ -132,6 +146,21 @@ describe("selecting", () => {
     expect(q(".m-note")).toBeNull();
     expect(q(".sheet")).toBeNull();
     for (const name of ["Pin", "Labels", "Archive", "Delete"]) expect(button(name), name).toBeTruthy();
+  });
+
+  it("a hold that the busy page hears of late is still a hold, and a tap still a tap", async () => {
+    await lateTouch("Ideas", 650);
+    expect(isSelected("Ideas")).toBe(true);
+    expect(vaultStore.activeFilePath).toBeNull();
+    await press("Stop selecting");
+
+    await lateTouch("Ideas", 650, 40); // the finger travelled: that was a scroll
+    expect(isSelected("Ideas")).toBe(false);
+    expect(vaultStore.activeFilePath).toBeNull();
+
+    await lateTouch("Ideas", 120);
+    expect(isSelected("Ideas")).toBe(false);
+    expect(vaultStore.activeFilePath).toBe(IDEAS);
   });
 
   it("taps add and take away instead of opening the note; the last one off ends it", async () => {
