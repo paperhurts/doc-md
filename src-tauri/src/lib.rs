@@ -41,7 +41,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter};
 use tauri::Manager;
 
-/// Restore the main window from the tray.
+/// Bring the main window forward, out of the tray if need be.
 #[cfg(desktop)]
 fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -91,7 +91,21 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+
+    // One running copy (#185). Closing the window only hides it, so a second
+    // start is easy; two copies would both sync the vault, and Disconnect in
+    // one would not reach the other. The second copy ends here, before it has
+    // a window or has read anything, and the first one comes forward, out of
+    // the tray if need be. "The same app" goes by the identifier: a plain
+    // development build counts, one with an identifier of its own does not
+    // (docs/TECHNICAL_CONTEXT.md). Has to be the first plugin.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        show_main_window(app);
+    }));
+
+    builder
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let handle = app.handle().clone();

@@ -19,6 +19,21 @@
 /// "account" is the vault's id, so each connected vault has its own token.
 const SERVICE: &str = "doc-md sync";
 
+/// The identifiers doc-md is shipped with (`tauri.conf.json`, `tauri.ios.conf.json`).
+const SHIPPED: [&str; 2] = ["com.docmd.app", "com.paperhurts.docmd"];
+
+/// The service for the running app. A copy started with an identifier of its
+/// own, to try something next to the installed app, has its own settings and
+/// sync files; with the installed app's token it would sync a vault that was
+/// never agreed to there (#185, #186).
+fn service_for(identifier: &str) -> String {
+    if SHIPPED.contains(&identifier) {
+        SERVICE.to_string()
+    } else {
+        format!("{} ({})", SERVICE, identifier)
+    }
+}
+
 /// Why a read of the store gave no answer. It says nothing about whether
 /// there is an entry: one that was saved is still there.
 #[derive(Debug, Clone, PartialEq)]
@@ -54,15 +69,17 @@ pub trait TokenStore: Send + Sync {
 
 /// The operating system's secret store.
 pub struct Keychain {
+    service: String,
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "windows", target_os = "linux"))]
     store: std::sync::Arc<keyring_core::CredentialStore>,
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "windows", target_os = "linux"))]
 impl Keychain {
-    /// Open the platform's store. Fails where there is none to open (a
-    /// Linux session without a Secret Service, for example).
-    pub fn open() -> Result<Self, String> {
+    /// Open the platform's store for the app with this identifier. Fails
+    /// where there is none to open (a Linux session without a Secret
+    /// Service, for example).
+    pub fn open(identifier: &str) -> Result<Self, String> {
         #[cfg(target_os = "macos")]
         let store = apple_native_keyring_store::keychain::Store::new();
         #[cfg(target_os = "ios")]
@@ -74,7 +91,7 @@ impl Keychain {
 
         let store: std::sync::Arc<keyring_core::CredentialStore> =
             store.map_err(|e| format!("Could not open the system keychain: {}", e))?;
-        Ok(Self { store })
+        Ok(Self { service: service_for(identifier), store })
     }
 
     fn entry(&self, account: &str) -> Result<keyring_core::Entry, String> {
@@ -89,7 +106,7 @@ impl Keychain {
         #[cfg(not(target_os = "ios"))]
         let modifiers = std::collections::HashMap::new();
 
-        keyring_core::Entry::new_in_store_with_modifiers(&self.store, SERVICE, account, &modifiers)
+        keyring_core::Entry::new_in_store_with_modifiers(&self.store, &self.service, account, &modifiers)
             .map_err(|e| format!("Keychain error: {}", e))
     }
 }
@@ -353,6 +370,18 @@ impl TokenStore for MoodyStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_test_copy_of_the_app_has_a_token_of_its_own() {
+        // The builds people use, on the identifiers they are shipped with:
+        // renaming the service would lose every token there is
+        for config in [include_str!("../../tauri.conf.json"), include_str!("../../tauri.ios.conf.json")] {
+            let config: serde_json::Value = serde_json::from_str(config).unwrap();
+            assert_eq!(service_for(config["identifier"].as_str().unwrap()), "doc-md sync");
+        }
+        // One started beside them with `--config '{"identifier": …}'`
+        assert_eq!(service_for("com.docmd.app.try"), "doc-md sync (com.docmd.app.try)");
+    }
 
     #[test]
     fn a_sleeping_mac_is_named_as_the_reason() {

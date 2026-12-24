@@ -243,10 +243,11 @@ impl SyncHost {
             .unwrap_or_else(|_| PathBuf::from("."))
             .join("sync");
         let window = app.clone();
+        let identifier = app.config().identifier.clone();
         Self {
             data_dir,
             agent: github::agent(),
-            open: Box::new(|| Keychain::open().map(|k| Arc::new(k) as Arc<dyn TokenStore>)),
+            open: Box::new(move || Keychain::open(&identifier).map(|k| Arc::new(k) as Arc<dyn TokenStore>)),
             keychain: OnceLock::new(),
             known: Mutex::new(Known::default()),
             readings: Mutex::new(HashMap::new()),
@@ -2046,7 +2047,7 @@ mod tests {
     #[test]
     #[ignore = "touches the real keychain"]
     fn live_the_os_keychain_keeps_and_forgets_a_value() {
-        let keychain = Keychain::open().expect("the platform has a keychain");
+        let keychain = Keychain::open("com.docmd.app").expect("the platform has a keychain");
         let account = format!("selftest-{}", std::process::id());
         let value = "not-a-token-just-a-self-test";
 

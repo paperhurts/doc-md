@@ -60,6 +60,9 @@ zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] 
 [target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))'.dependencies]
 notify = "7"
 tauri-plugin-global-shortcut = "2"
+# One running copy per app identifier (#185): a second start brings the running
+# window forward and ends.
+tauri-plugin-single-instance = "2"
 # No "wgc" feature: Windows Graphics Capture draws a non-removable capture
 # border; the default GDI path is silent.
 xcap = { version = "0.9", features = ["image"] }
