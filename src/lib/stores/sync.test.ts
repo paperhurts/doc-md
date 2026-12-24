@@ -333,6 +333,23 @@ describe("after a pull", () => {
   });
 });
 
+/** Everything that can ask for a pass while the app is open. */
+const starters: [string, () => unknown][] = [
+  ["Sync now", () => syncStore.syncNow()],
+  ["the window coming to the front", () => window.dispatchEvent(new Event("focus"))],
+  ["the minute clock", () => emitMockEvent(HEARTBEAT_EVENT, null)],
+  ["the phone app being put away", () => syncStore.beforeSuspend()],
+  [
+    "an edit",
+    async () => {
+      vi.useFakeTimers();
+      await vaultStore.editNote(IDEAS, (text) => `${text}more\n`);
+      await vi.advanceTimersByTimeAsync(EDIT_DELAY_MS + 1000);
+      vi.useRealTimers();
+    },
+  ],
+];
+
 // The token is stored before the preview is worked out, so for as long as
 // that takes the backend says "connected" to a repository nobody has agreed
 // to combine with yet.
@@ -354,22 +371,6 @@ describe("between the token and the preview (#180)", () => {
     expect(syncStore.pending).toBeNull();
     return { release, connecting };
   }
-
-  const starters: [string, () => unknown][] = [
-    ["Sync now", () => syncStore.syncNow()],
-    ["the window coming to the front", () => window.dispatchEvent(new Event("focus"))],
-    ["the minute clock", () => emitMockEvent(HEARTBEAT_EVENT, null)],
-    ["the phone app being put away", () => syncStore.beforeSuspend()],
-    [
-      "an edit",
-      async () => {
-        vi.useFakeTimers();
-        await vaultStore.editNote(IDEAS, (text) => `${text}more\n`);
-        await vi.advanceTimersByTimeAsync(EDIT_DELAY_MS + 1000);
-        vi.useRealTimers();
-      },
-    ],
-  ];
 
   it.each(starters)("%s starts no sync", async (_name, start) => {
     const head = remote().head();
@@ -480,6 +481,27 @@ describe("between the token and the preview (#180)", () => {
     expect(syncStore.connectError).toContain(LOCKED);
   });
 
+  it.each(starters)("%s starts no sync while Disconnect is still removing the token", async (_name, start) => {
+    await connected();
+    // Something a pass would send
+    await mockBackend.writeFile(`${V}\\Welcome.md`, "# Welcome\n\nedited here\n");
+    const before = writes().length;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const remove = mockSync.disconnect.bind(mockSync);
+    const spy = vi.spyOn(mockSync, "disconnect").mockImplementationOnce(() => held.then(remove));
+    const done = syncStore.disconnect();
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+
+    await start();
+    await syncStore.idle();
+    expect(writes()).toHaveLength(before);
+
+    release();
+    await done;
+    expect(syncStore.status.connected).toBe(false);
+  });
+
   it("a vault opened while the old one is still being disconnected keeps its own record", async () => {
     await connected();
     let release!: () => void;
@@ -500,6 +522,241 @@ describe("between the token and the preview (#180)", () => {
     const left = JSON.parse(localStorage.getItem("doc-md-sync") ?? "{}");
     expect(left[other.path]).toEqual({ lastOkAt: 123 });
     expect(left[V]).toBeUndefined();
+  });
+});
+
+// A pass is many calls. The user's no has to reach one that is under way, not
+// only keep the next one from starting.
+describe("Disconnect while a pass is running (#182)", () => {
+  const writes = () => remote().requests.filter((r) => r.method !== "GET");
+  const LOCKED = "Could not remove the token from the keychain: it is locked";
+  const savedPrefs = () => JSON.parse(localStorage.getItem("doc-md-sync") ?? "{}")[V];
+
+  /** Stop the first request that `matches` until `release` is called. */
+  function holdRequest(matches: (method: string) => boolean) {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const api = mockSync.api.bind(mockSync);
+    let holding = false;
+    vi.spyOn(mockSync, "api").mockImplementation(async (method, path, body, etag) => {
+      if (!holding && matches(method)) {
+        holding = true;
+        await held;
+      }
+      return api(method, path, body, etag);
+    });
+    return { release, reached: () => vi.waitFor(() => expect(holding).toBe(true)) };
+  }
+
+  /** The first pass, stopped at a request, for a vault with notes to send and one to fetch. */
+  async function firstPassHeldAt(matches: (method: string) => boolean) {
+    await syncStore.connect(REPO, TOKEN);
+    const request = holdRequest(matches);
+    const pass = syncStore.confirmConnect();
+    await request.reached();
+    return { ...request, pass };
+  }
+
+  it.each([
+    ["its first look at the repository", (method: string) => method === "GET", 0],
+    // The request that is on its way cannot be called back; nothing may follow it
+    ["its first upload", (method: string) => method !== "GET", 1],
+  ])("ends the pass at %s, also when the token stays", async (_name, matches, onItsWay) => {
+    const head = remote().head();
+    const { release, pass } = await firstPassHeldAt(matches);
+
+    vi.spyOn(mockSync, "disconnect").mockRejectedValueOnce(LOCKED);
+    await syncStore.disconnect();
+    const before = await onDisk(`${V}\\From the Mac.md`).catch(() => null);
+    release();
+    await pass;
+    await syncStore.idle();
+
+    expect(writes().length).toBeLessThanOrEqual(onItsWay);
+    expect(remote().head()).toBe(head);
+    // Nothing more is written here either
+    expect(await onDisk(`${V}\\From the Mac.md`).catch(() => null)).toBe(before);
+    // And the vault does not count as synced
+    expect(syncStore.lastResult).toBeNull();
+    expect(syncStore.lastOkAt).toBeNull();
+    expect(savedPrefs()).toEqual({ unconfirmed: true });
+  });
+
+  it("ends the pass while the keychain is still removing the token", async () => {
+    const head = remote().head();
+    const { release, pass } = await firstPassHeldAt((method) => method === "GET");
+    let removed!: () => void;
+    const removing = new Promise<void>((resolve) => (removed = resolve));
+    const remove = mockSync.disconnect.bind(mockSync);
+    vi.spyOn(mockSync, "disconnect").mockImplementationOnce(() => removing.then(remove));
+
+    const done = syncStore.disconnect();
+    release();
+    await pass;
+    expect(writes()).toEqual([]);
+    expect(remote().head()).toBe(head);
+
+    removed();
+    await done;
+    expect(syncStore.status.connected).toBe(false);
+    expect(savedPrefs()).toBeUndefined();
+  });
+
+  /** Let the first request that `matches` go through, and hold its answer until `release` is called. */
+  function holdAnswer(matches: (method: string, path: string) => boolean) {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const api = mockSync.api.bind(mockSync);
+    let holding = false;
+    vi.spyOn(mockSync, "api").mockImplementation(async (method, path, body, etag) => {
+      const answer = await api(method, path, body, etag);
+      if (!holding && matches(method, path)) {
+        holding = true;
+        await held;
+      }
+      return answer;
+    });
+    return { release, reached: () => vi.waitFor(() => expect(holding).toBe(true)) };
+  }
+
+  it("writes no note whose text was still on its way", async () => {
+    await connected();
+    remote().commitFiles({ "Late.md": "# Late\n" }, "Sync from Mac");
+    const { release, reached } = holdAnswer((method, path) => method === "GET" && path.startsWith("git/blobs/"));
+    const pass = syncStore.request();
+    await reached();
+    vi.spyOn(mockSync, "disconnect").mockRejectedValueOnce(LOCKED);
+    await syncStore.disconnect();
+    release();
+    await pass;
+    await syncStore.idle();
+    expect(await exists(`${V}\\Late.md`)).toBe(false);
+  });
+
+  // Changes to the vault take turns with the app's own saves, so a slow one
+  // (a picture being downloaded) has others waiting behind it
+  it("makes none of the changes that were waiting for their turn", async () => {
+    await connected();
+    await vaultStore.openFile(IDEAS, "Ideas.md");
+    remote().commitFiles(
+      { "A picture.png": "png one", "B picture.png": "png two", "Ideas.md": "# Ideas\n\nfrom the Mac\n", "New.md": "# New\n" },
+      "Sync from Mac",
+    );
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const download = mockSync.downloadBlob.bind(mockSync);
+    const downloads = vi.spyOn(mockSync, "downloadBlob").mockImplementationOnce(async (...args) => {
+      await held;
+      return download(...args);
+    });
+    const writesHere = vi.spyOn(mockSync, "writeText");
+    const applied = vi.spyOn(vaultStore, "applySynced");
+    const pass = syncStore.request();
+    // One is being downloaded, the other three stand behind it
+    await vi.waitFor(() => expect(applied).toHaveBeenCalledTimes(4));
+    expect(downloads).toHaveBeenCalledTimes(1);
+
+    // The token stays, so the backend itself would still answer
+    vi.spyOn(mockSync, "disconnect").mockRejectedValueOnce(LOCKED);
+    await syncStore.disconnect();
+    release();
+    await pass;
+    await syncStore.idle();
+
+    expect(downloads).toHaveBeenCalledTimes(1);
+    expect(writesHere).not.toHaveBeenCalled();
+    expect(await exists(`${V}\\New.md`)).toBe(false);
+    expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
+    expect(vaultStore.openFiles.find((f) => f.path === IDEAS)?.content).toBe(IDEAS_TEXT);
+  });
+
+  it("sends no further picture", async () => {
+    await connected();
+    for (const name of ["one", "two", "three"]) await mockBackend.writeFile(`${V}\\${name}.png`, name);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const upload = mockSync.uploadBlob.bind(mockSync);
+    const uploads = vi.spyOn(mockSync, "uploadBlob").mockImplementationOnce(async (path) => {
+      const sent = await upload(path);
+      await held;
+      return sent;
+    });
+    const pass = syncStore.request();
+    await vi.waitFor(() => expect(uploads).toHaveBeenCalled());
+    vi.spyOn(mockSync, "disconnect").mockRejectedValueOnce(LOCKED);
+    await syncStore.disconnect();
+    release();
+    await pass;
+    await syncStore.idle();
+    expect(uploads).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not put back the sync state that Disconnect removed", async () => {
+    await connected();
+    await mockBackend.writeFile(`${V}\\Welcome.md`, "# Welcome\n\nedited here\n");
+    // The last request of a pass: all that is left to do is save the state
+    const { release, reached } = holdAnswer((method) => method === "PATCH");
+    const pass = syncStore.request();
+    await reached();
+    await syncStore.disconnect();
+    release();
+    await pass;
+    await syncStore.idle();
+    expect(await mockSync.loadState()).toBeNull();
+  });
+
+  it("lists a new note that the pass had already written", async () => {
+    await connected();
+    remote().commitFiles({ "New.md": "# New\n" }, "Sync from Mac");
+    await mockBackend.writeFile(`${V}\\Welcome.md`, "# Welcome\n\nedited here\n");
+    const { release, reached } = holdRequest((method) => method !== "GET");
+    const pass = syncStore.request();
+    await reached();
+    expect(await exists(`${V}\\New.md`)).toBe(true);
+    await syncStore.disconnect();
+    release();
+    await pass;
+    await syncStore.idle();
+    expect(vaultStore.notes.map((n) => n.name)).toContain("New.md");
+  });
+
+  it("shows in the editor what the pass had already written", async () => {
+    await connected();
+    await vaultStore.openFile(IDEAS, "Ideas.md");
+    remote().commitFiles({ "Ideas.md": `${IDEAS_TEXT}from the Mac\n` }, "Sync from Mac");
+    // Something to send as well, so that the pass is not over after the pull
+    await mockBackend.writeFile(`${V}\\Welcome.md`, "# Welcome\n\nedited here\n");
+    const { release, reached } = holdRequest((method) => method !== "GET");
+    const pass = syncStore.request();
+    await reached();
+    await syncStore.disconnect();
+    release();
+    await pass;
+    await syncStore.idle();
+    const open = vaultStore.openFiles.find((f) => f.path === IDEAS);
+    expect(open?.content).toBe(await onDisk(IDEAS));
+  });
+
+  it("connecting again while the old pass winds down starts a fresh one", async () => {
+    const { release, pass } = await firstPassHeldAt((method) => method === "GET");
+    await syncStore.disconnect();
+    // Each pass signs its commits with the name it started with
+    settingsStore.update({ syncDeviceName: "Second" });
+    expect(await syncStore.connect(REPO, TOKEN)).toBe(true);
+    const before = remote().log().length;
+    const old = remote().requests.length;
+    const again = syncStore.confirmConnect();
+    release();
+    await Promise.all([pass, again]);
+    await syncStore.idle();
+
+    expect(remote().requests.length).toBeGreaterThan(old);
+    const added = remote().log().slice(0, remote().log().length - before);
+    expect(added.length).toBeGreaterThan(0);
+    for (const message of added) expect(message).toMatch(/^Sync from Second/);
+    expect(syncStore.lastResult?.status).toBe("ok");
+    expect(await exists(`${V}\\From the Mac.md`)).toBe(true);
+    expect(remote().text("Welcome.md")).toBe(await onDisk(`${V}\\Welcome.md`));
   });
 });
 
