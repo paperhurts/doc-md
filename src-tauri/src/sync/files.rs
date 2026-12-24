@@ -1029,9 +1029,19 @@ mod tests {
         }
         fs::write(root.join("a/one.md"), "one").unwrap();
         fs::write(root.join("b/two.md"), "two").unwrap();
+        fs::write(root.join("a/other.md"), "other").unwrap();
+        let elsewhere = fs::canonicalize(temp_vault("respell-elsewhere")).unwrap();
+        fs::create_dir_all(elsewhere.join("Trips")).unwrap();
+        link_folder(&elsewhere, &root.join("link"));
 
         // Something else has the name
         assert_eq!(respell(&root, "a", "b"), Ok(false));
+        assert_eq!(respell(&root, "a/one.md", "a/other.md"), Ok(false));
+        assert_eq!(fs::read_to_string(root.join("a/other.md")).unwrap(), "other");
+        // Not through a link: that is somebody else's folder
+        assert!(respell(&root, "link/Trips", "link/trips").is_err());
+        assert_eq!(names_in(&elsewhere), ["Trips"]);
+        fs::remove_dir(root.join("link")).or_else(|_| fs::remove_file(root.join("link"))).unwrap();
         assert_eq!(respell(&root, "gone.md", "Gone.md"), Ok(false));
         // Another folder, out of the vault, a name that doc-md hides
         assert!(respell(&root, "a/one.md", "b/one.md").is_err());
@@ -1081,10 +1091,17 @@ mod tests {
     fn nothing_is_renamed_behind_a_link_or_in_a_hidden_folder() {
         let above = fs::canonicalize(temp_vault("way-in-link")).unwrap();
         let root = above.join("vault");
-        for folder in ["elsewhere/Trips", "vault/node_modules/Lib", "vault/.vscode-settings/Lib"] {
+        for folder in ["elsewhere/Trips", "vault/node_modules/Lib", "vault/.vscode-settings/Lib", "vault/Long folder name"] {
             fs::create_dir_all(above.join(folder)).unwrap();
         }
         link_folder(&above.join("elsewhere"), &root.join("link"));
+        // One that has the name of the empty folder it leads to
+        link_folder(&above.join("elsewhere/Trips"), &root.join("trips"));
+        assert!(way_in(&root, "trips/a.md").is_err());
+        // The short name of a folder is no other spelling of it
+        let _ = way_in(&root, "LONGFO~1/a.md");
+        assert!(root.join("Long folder name").is_dir());
+        assert!(names_in(&root).contains(&"Long folder name".to_string()));
         for path in ["link/trips/a.md", "Link/trips/a.md", "node_modules/lib/a.md", "Node_Modules/lib/a.md", "VSCODE~1/lib/a.md"] {
             let _ = way_in(&root, path);
         }
@@ -1092,7 +1109,8 @@ mod tests {
         assert_eq!(names_in(&above.join("elsewhere")), ["Trips"]);
         assert_eq!(names_in(&root.join("node_modules")), ["Lib"]);
         assert_eq!(names_in(&root.join(".vscode-settings")), ["Lib"]);
-        // Not through it: what it leads to is to stay
+        // Not through them: what they lead to is to stay
+        fs::remove_dir(root.join("trips")).or_else(|_| fs::remove_file(root.join("trips"))).unwrap();
         fs::remove_dir(root.join("link")).or_else(|_| fs::remove_file(root.join("link"))).unwrap();
         let _ = fs::remove_dir_all(&above);
     }
