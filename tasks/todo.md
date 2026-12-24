@@ -1,6 +1,6 @@
 # Session scratchpad
 
-## 2026-12-24: #174, select several notes, part 1 (the phone). IN PROGRESS on `issue-174-select-several`, nothing pushed
+## 2026-12-24: #174, select several notes, part 1 (the phone). IN PROGRESS on `issue-174-select-several`, pushed for TestFlight, not merged
 
 Plan approved by Sid 2026-12-24. Her choices: press and hold selects; Recently deleted + Undo; the phone first, the computer as a second pull request. Branch from `main` at `d7ad684`; baseline `npm test` 1151 in 68 files, `cargo test` 149.
 
@@ -22,8 +22,10 @@ Plan approved by Sid 2026-12-24. Her choices: press and hold selects; Recently d
 - [x] iOS simulator with 3,000 made-up notes: quick scroll, hold, Select all in a search (300 of them), Delete, Undo, delete again, app closed and reopened, Put back: every note back with the same text and date. Killed in the middle of pinning 300: no note damaged. Found: a hold opened the note when the page was busy; fixed, failing test first, 3 breakages caught
 - [ ] Not tried in the simulator, which is not connected to sync: a delete that arrives from another device (tests cover it; step 8 of Sid's test)
 - [x] The reviewer's third look, at these two changes: a deleted note was not kept when another note said the same (every note that is only a title); on a busy page a tap or a scroll could count as a hold. Fixed, failing tests first; 7 more breakages: 5 caught, 2 not; a test added for each, then all caught
-- [ ] 7. Docs; the hand-over in `tasks/user.md`
-- [ ] Sid's test on her iPhone, on her word: three throwaway notes first
+- [x] 7. Docs; the hand-over in `tasks/user.md`
+- [x] `main` merged in (#181); `npm test` 1284 in 73 files
+- [x] Pushed, and TestFlight build 0.3.0.11 started, on her word ("yes, push it and start testflight", 2026-12-24)
+- [ ] Sid's test on her iPhone (`tasks/user.md`): three throwaway notes first
 - [ ] Pull request after she says it passed; merge on her word
 - [ ] Part 2: the computer (file list, folders, moving, Recently deleted from the palette)
 

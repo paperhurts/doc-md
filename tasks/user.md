@@ -1,6 +1,6 @@
-# #174: select several notes on the phone, with Undo and Recently deleted. BUILT, not on your phone yet; your test comes next (2026-12-24)
+# #174: select several notes on the phone, with Undo and Recently deleted. BUILT; your test on the phone comes next (2026-12-24)
 
-Branch `issue-174-select-several`, only on the Mac, nothing pushed. You chose: press and hold selects; Recently deleted and Undo; the phone first, the computer later.
+Branch `issue-174-select-several`, pushed on your word for a TestFlight build; not merged. You chose: press and hold selects; Recently deleted and Undo; the phone first, the computer later.
 
 **What is different**
 - **Hold a card** and it is selected (the old menu is gone). Tap others to add them. The buttons are at the bottom: Pin, Labels, Archive, Delete.
@@ -10,7 +10,7 @@ Branch `issue-174-select-several`, only on the Mac, nothing pushed. You chose: p
 
 **Before the test: nothing real until step 5 has passed.** Steps 1 to 5 use three throwaway notes. Your computers follow a delete and keep no copy of their own yet; the phone is the one that does.
 
-1. Install the new version (see "How it gets onto your phone" below) and open doc-md. **Expected:** your notes are there as before.
+1. In TestFlight, wait until it shows **0.3.0 (0.3.0.11)**, then update and open doc-md. Before Apple has processed it, TestFlight still offers 0.3.0.10, which has none of this. **Expected:** your notes are there as before.
 2. Make three notes: `zebra one`, `zebra two`, `zebra three`. Go back to the grid.
 3. Tap the search bar and type `zebra`. Hold one of the three cards until it gets a check mark, then tap **Select all** at the top. **Expected:** "3 selected", only your three notes, and the grid did not jump.
 4. Tap **Delete**, and confirm. **Expected:** the question says 3 notes; afterwards "3 notes deleted" with **Undo**. Tap **Undo**. **Expected:** all three are back.
@@ -22,8 +22,6 @@ Branch `issue-174-select-several`, only on the Mac, nothing pushed. You chose: p
 If all of it is right, say "174 passed". Then the big clean-up can start: search or tap a label, Select all, look at the number, Delete. For the first real one, choose a small group.
 
 **If something is wrong:** stop there and tell me which step and what you saw. Notes you deleted on the phone are in ☰ → Recently deleted.
-
-**How it gets onto your phone:** on your word, either by TestFlight or with the cable. I will tell you the version number to wait for.
 
 ---
 
