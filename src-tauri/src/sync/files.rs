@@ -204,7 +204,13 @@ fn write_temp(path: &Path, bytes: &[u8], modified_ms: Option<u64>) -> Result<Pat
     fs::create_dir_all(parent).map_err(|e| format!("Create dir error: {}", e))?;
 
     let serial = TEMP_SERIAL.fetch_add(1, Ordering::Relaxed);
-    let temp = parent.join(format!(".{}{}{}-{}.tmp", name, TEMP_MARK, std::process::id(), serial));
+    // Only as much of the name as leaves room for the rest: 255 bytes is the
+    // limit, and a note with a very long name must still be writable
+    let start: String = name.chars().scan(0, |used, c| {
+        *used += c.len_utf8();
+        (*used <= 200).then_some(c)
+    }).collect();
+    let temp = parent.join(format!(".{}{}{}-{}.tmp", start, TEMP_MARK, std::process::id(), serial));
 
     let written = (|| -> std::io::Result<()> {
         // `create_new`: never write through something already sitting at the

@@ -328,6 +328,7 @@ function blankResult(): PassResult {
     excluded: [],
     written: [],
     removed: [],
+    putBackSettled: [],
   };
 }
 
@@ -452,8 +453,10 @@ async function runAttempt(
 
   // Nothing moved anywhere since a pass that left nothing open: done, for one free request
   const baseHere = without(new Map(Object.entries(state.base)), local.excluded);
+  // (a note put back is settled only by a pass that has seen the repository)
   if (
     state.settled &&
+    !config.putBack?.size &&
     head === state.lastCommitSha &&
     sameManifest(without(local.manifest, local.excluded), baseHere)
   ) {
@@ -506,6 +509,11 @@ async function runAttempt(
   if (outcome === "moved") return "moved";
 
   await saveProgress(at, base);
+  // One by one, and only what was compared: a note that could not be read, or
+  // that is left for the next pass, still has its old base
+  result.putBackSettled = [...(config.putBack ?? [])].filter(
+    (path) => !at.excluded.has(path) && at.localNow.get(path) === at.remoteNow.get(path),
+  );
   return "done";
 }
 

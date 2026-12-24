@@ -10,7 +10,9 @@
  * reach of Recently deleted. A note on this list is sent instead.
  *
  * Kept in localStorage, so it outlives a restart. A path leaves the list
- * when a pass that knew of it has ended well.
+ * when a pass has seen both sides agree on it and has recorded that
+ * (`putBackSettled`): each path by itself, so one file that can never be
+ * synced does not hold the others here.
  */
 import { vaultKey } from "./session";
 

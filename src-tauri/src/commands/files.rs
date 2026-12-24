@@ -146,11 +146,23 @@ pub async fn write_file(
     vault_state: tauri::State<'_, VaultState>,
 ) -> Result<(), String> {
     let validated = vault_state.validate_path(&file_path).await?;
-    // Ensure parent directory exists
-    if let Some(parent) = validated.parent() {
+    save_text(&validated, &content, cfg!(mobile))
+}
+
+/// Save a note. `in_one_step`: the text goes to a file beside it that then
+/// takes its place, so an app that is killed meanwhile leaves the old note or
+/// the new one, never an empty or a cut one. The phone saves this way: iOS
+/// kills apps in the background, and one tap can change hundreds of notes
+/// (#174). The computer writes into the file until #93 has settled how that
+/// goes with its file watcher and with programs that hold a file on Windows.
+fn save_text(path: &Path, content: &str, in_one_step: bool) -> Result<(), String> {
+    if in_one_step {
+        return crate::sync::files::write_atomic(path, content.as_bytes(), None);
+    }
+    if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Create dir error: {}", e))?;
     }
-    fs::write(&validated, content).map_err(|e| format!("Write error: {}", e))
+    fs::write(path, content).map_err(|e| format!("Write error: {}", e))
 }
 
 /// Decode standard base64 (with padding) without pulling in a crate.
@@ -268,7 +280,7 @@ pub async fn create_directory(
 
 #[cfg(test)]
 mod tests {
-    use super::{build_tree, decode_base64, read_many, rename_no_clobber, FileRead};
+    use super::{build_tree, decode_base64, read_many, rename_no_clobber, save_text, FileRead};
     use std::fs;
 
     fn unique_temp_dir(tag: &str) -> std::path::PathBuf {
@@ -276,6 +288,36 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_save_in_one_step_never_empties_the_note_first() {
+        let root = unique_temp_dir("save");
+        let (note, before) = (root.join("a.md"), root.join("before.md"));
+        fs::write(&note, "old text").unwrap();
+        // A second name for the old file: it shows what happens to that file
+        fs::hard_link(&note, &before).unwrap();
+        save_text(&note, "new", true).unwrap();
+        assert_eq!(fs::read_to_string(&note).unwrap(), "new");
+        assert_eq!(fs::read_to_string(&before).unwrap(), "old text", "written into the old file");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 2, "something was left behind");
+
+        // The computer's way, until #93 is settled there
+        save_text(&note, "newer", false).unwrap();
+        assert_eq!(fs::read_to_string(&note).unwrap(), "newer");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_save_creates_the_folder_and_takes_the_longest_name() {
+        let root = unique_temp_dir("save-long");
+        for name in [format!("{}.md", "n".repeat(252)), format!("{}.md", "é".repeat(126))] {
+            let note = root.join("inbox").join(name);
+            save_text(&note, "text", true).unwrap();
+            assert_eq!(fs::read_to_string(&note).unwrap(), "text");
+        }
+        assert_eq!(fs::read_dir(root.join("inbox")).unwrap().count(), 2);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

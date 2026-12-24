@@ -177,6 +177,8 @@ export interface PassResult {
   /** Local paths the pass wrote, and ones it deleted: the store refreshes these. */
   written: RelPath[];
   removed: RelPath[];
+  /** Of `SyncConfig.putBack`: the paths on which both sides agree now, and the state says so. */
+  putBackSettled: RelPath[];
   /** For "rate-limited": when to try again, ms since the epoch. */
   retryAt?: number;
   /** For "error", "auth", "offline": a line for the status row and the log. Never contains note text. */

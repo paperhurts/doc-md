@@ -713,7 +713,7 @@ class SyncStore {
     const vaultPath = vaultStore.vault?.path ?? "";
     const putBack = putBackPaths(vaultPath);
     const result = await syncPass(this.host, { ...config, putBack });
-    if (result.status === "ok" && result.deferred.length === 0) settlePutBack(vaultPath, putBack);
+    settlePutBack(vaultPath, new Set(result.putBackSettled));
     try {
       await vaultStore.refreshAfterSync(result.written, result.removed);
     } catch (e) {

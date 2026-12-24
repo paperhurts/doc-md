@@ -2,6 +2,7 @@
 // Deleting, putting back and editing many notes in one go (#174). The phone
 // shell: that is where deletes go to Recently deleted for now.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { addLabel } from "../mobile/selection";
 import { vaultStore } from "./vault.svelte";
 import { settingsStore } from "./settings.svelte";
 import { mockBackend, resetMock, MOCK_VAULT_PATH } from "../services/mock";
@@ -195,6 +196,15 @@ describe("restoreNotes", () => {
     expect(await onDisk(IDEAS)).toBe("a new one");
     expect(await onDisk(`${V}\\Ideas 2.md`)).toContain("Linked from");
     expect(linkIndex.getContent(`${V}\\Ideas 2.md`)).toContain("Linked from");
+  });
+
+  it("a note whose labels cannot be changed safely is named, and the others are changed", async () => {
+    const odd = "---\ntags: [a, b] # both\n---\n\nx";
+    await mockBackend.writeFile(WELCOME, odd);
+    const { failed } = await vaultStore.editNotes([IDEAS, WELCOME], (content) => addLabel(content, "trip"));
+    expect(failed).toEqual([WELCOME]);
+    expect(await mockBackend.readFile(WELCOME)).toBe(odd);
+    expect(await mockBackend.readFile(IDEAS)).toContain("tags: [trip]");
   });
 
   it("a note put back while the notes are still being read is in the grid afterwards", async () => {

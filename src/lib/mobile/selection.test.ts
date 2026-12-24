@@ -120,6 +120,52 @@ describe("labels on several notes", () => {
     expect(removeLabel(block, "c#")).toBe("---\ntags:\n  - one, two\npinned: true\n---\n\nx");
   });
 
+  it("a list the app cannot read for certain is left alone, and says so", () => {
+    const odd = [
+      "tags: # my labels\n  - a\n  - b",
+      "tags: [a, b] # both",
+      "tags: [\n  a, # first\n  b ]",
+      'tags: ["x, y", a]',
+      "tags: ['it''s', a]",
+      'tags: ["say \\"hi\\"", a]',
+      "tags: [a, [b, c]]",
+      "tags:\n  - a # first\n  - b",
+      "tags:\n  - a\n\n  - b",
+      "tags:\n  - a\n# more\n  - b",
+      "tags:\n  home: a",
+      "tags: |\n  a",
+      "tags:\n  -\n    a",
+    ];
+    for (const tags of odd) {
+      for (const eol of ["\n", "\r\n"]) {
+        const note = `---\ntitle: t\n${tags}\npinned: true\n---\n\nx`.replaceAll("\n", eol);
+        expect(() => addLabel(note, "trip"), tags).toThrow("cannot be changed safely");
+        expect(() => removeLabel(note, "a"), tags).toThrow("cannot be changed safely");
+      }
+    }
+  });
+
+  it("what is only unusual still works", () => {
+    const list = (tags: string) => `---\n${tags}\n---\n\nx`;
+    expect(addLabel(list("tags:"), "a")).toBe(list("tags: [a]"));
+    expect(addLabel(list("tags: []"), "a")).toBe(list("tags: [a]"));
+    expect(addLabel(list("tags: #home, work"), "a")).toBe(list("tags: [home, work, a]"));
+    expect(addLabel(list("tags: [\n  a,\n  b\n  ]"), "c")).toBe(list("tags: [a, b, c]"));
+    expect(addLabel(list("tags:\n  # mine\n  - a"), "b")).toBe(list("tags:\n  # mine\n  - a\n  - b"));
+    expect(addLabel(list("tags:\n  # none yet"), "b")).toBe(list("tags:\n  # none yet\n  - b"));
+    expect(removeLabel(list("tags:\n  # mine\n  - a\n  - b"), "a")).toBe(list("tags:\n  # mine\n  - b"));
+  });
+
+  it("giving a label twice adds it once, however it has to be written", () => {
+    for (const tag of ["x, y", 'say "hi"', "c#", "#h", "a: b", "'q'"]) {
+      for (const note of ["text", "---\ntags: [a]\n---\n\nx", "---\ntags:\n  - a\n---\n\nx"]) {
+        const once = addLabel(note, tag);
+        expect(once, tag).not.toBe(note);
+        expect(addLabel(once, tag), tag).toBe(once);
+      }
+    }
+  });
+
   it("a label with special characters can be given to other notes", () => {
     for (const tag of ["mom's recipes", "a: b", "c#", "x [y]"]) {
       expect(getTags(addLabel("text", tag)), tag).toEqual([tag]);

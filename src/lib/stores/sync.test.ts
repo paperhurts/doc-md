@@ -381,18 +381,23 @@ describe("deleting several notes at once, and Undo (#174)", () => {
     expect(syncStore.conflictCopies.map((c) => c.sourceName)).toEqual(["Groceries.md"]);
   });
 
-  // The next four: the repo has lost the note, but this device does not know
+  /** The next commit reaches GitHub, and this device never hears that it did. */
+  function loseTheAnswer() {
+    remote().intercept = (method, path, body) => {
+      if (method !== "PATCH") return;
+      remote().intercept = null;
+      remote().handle(method, path, body);
+      throw new Error("Could not reach GitHub: connection lost");
+    };
+  }
+
+  // In the following tests the repo has lost the note, but this device does not know
   // yet that the delete was its own. The note must not be taken for one that
   // another device deleted (found by the review of #174)
   it("Undo after a pass whose answer got lost: the notes stay, and go back to the repo", async () => {
     await connected();
     const { ids } = await vaultStore.deleteNotes([IDEAS, WELCOME, BOOKS]);
-    remote().intercept = (method, path, body) => {
-      if (method !== "PATCH") return;
-      remote().intercept = null;
-      remote().handle(method, path, body); // GitHub does it...
-      throw new Error("Could not reach GitHub: connection lost"); // ...and nobody hears of it
-    };
+    loseTheAnswer();
     await syncStore.request();
     await syncStore.idle();
     expect(inRepo()).toEqual([]);
@@ -479,6 +484,56 @@ describe("deleting several notes at once, and Undo (#174)", () => {
     await syncStore.idle();
     expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
     expect(remote().text("Ideas.md")).toBe(IDEAS_TEXT);
+  });
+
+  it("nor does a pass in which the note could not be read for a moment", async () => {
+    await connected();
+    const { ids } = await vaultStore.deleteNotes([IDEAS]);
+    loseTheAnswer();
+    await syncStore.request();
+    await syncStore.idle();
+    await vaultStore.restoreNotes(ids);
+    const hash = mockSync.hash.bind(mockSync);
+    const spy = vi.spyOn(mockSync, "hash").mockImplementation(async (paths) => {
+      const found = await hash(paths);
+      // What the real backend answers for a file it cannot open
+      return ("Ideas.md" in found ? { ...found, "Ideas.md": null } : found) as Record<string, string>;
+    });
+    await syncStore.request();
+    await syncStore.idle();
+    expect(syncStore.lastResult?.status).toBe("ok");
+    expect(syncStore.lastResult?.excluded.map((e) => e.path)).toEqual(["Ideas.md"]);
+    spy.mockRestore();
+
+    // One pass with nothing to do, then one after an edit somewhere else
+    await syncStore.request();
+    await syncStore.idle();
+    await vaultStore.editNote(WELCOME, (content) => `${content}more\n`);
+    await syncStore.request();
+    await syncStore.idle();
+    expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
+    expect(remote().text("Ideas.md")).toBe(IDEAS_TEXT);
+  });
+
+  it("a file that can never be written here does not make a note come back again and again", async () => {
+    await connected();
+    const write = mockSync.writeText.bind(mockSync);
+    vi.spyOn(mockSync, "writeText").mockImplementation(async (...args) => {
+      if (args[0] === "Bad.md") throw new Error("Write error: File name too long");
+      return write(...args);
+    });
+    remote().commitFiles({ "Bad.md": "x\n" }, "from the Mac");
+    const { ids } = await vaultStore.deleteNotes([IDEAS]);
+    await vaultStore.restoreNotes(ids);
+    await syncStore.request();
+    await syncStore.idle();
+    expect(syncStore.lastResult?.deferred).toEqual(["Bad.md"]);
+
+    remote().commitFiles({ "Ideas.md": null }, "deleted on the Mac, on purpose");
+    await syncStore.request();
+    await syncStore.idle();
+    expect(await exists(IDEAS)).toBe(false);
+    expect(inRepo()).not.toContain("Ideas.md");
   });
 
   it("a delete that a pass had already decided on does not touch a note that was put back since", async () => {

@@ -204,20 +204,53 @@ export function cleanLabel(raw: string): string {
 /** A `- item` line of a block list. Group 1 = up to the item, group 2 = the item. */
 const LIST_ITEM = /^([ \t]*-[ \t]+)(.*)$/;
 
-/** How the `tags:` key is written: its lines, and its entries as they stand there, quotes and all. */
-function tagEntry(content: string): { lines: string[]; raw: string[]; inline: boolean } | null {
+interface TagEntry {
+  /** The key line and what is nested under it. */
+  lines: string[];
+  /** The entries as they stand there, quotes and all. */
+  raw: string[];
+  /** `tags: a, b` or `tags: [a, b]`, not a `- item` list. */
+  inline: boolean;
+  /** Its parts are certain, so one can be added or taken out without harm to the rest. */
+  editable: boolean;
+}
+
+/** How the `tags:` key is written; null when there is none. */
+function tagEntry(content: string): TagEntry | null {
   const parsed = parseBlock(content);
   const entry = parsed && findEntry(parsed.lines, "tags");
   if (!entry) return null;
   const lines = parsed.lines.slice(entry.start, entry.end);
+  // More of the list after a blank line or a comment, where `entry` ends
+  const next = parsed.lines.slice(entry.end).find((line) => !BLANK.test(line) && !COMMENT.test(line));
+  const whole = next === undefined || !CONTINUATION.test(next);
+
   if (!entry.value) {
-    return { lines, raw: lines.flatMap((line) => LIST_ITEM.exec(line)?.[2] ?? []), inline: false };
+    const raw = lines.flatMap((line) => LIST_ITEM.exec(line)?.[2] ?? []);
+    const known = lines.slice(1).every((line) => LIST_ITEM.test(line) || COMMENT.test(line));
+    return { lines, raw, inline: false, editable: whole && known && !raw.some(isOdd) };
   }
   // `[a,` may go on over the next lines
-  const open = entry.value.startsWith("[") && !entry.value.endsWith("]");
-  const value = open ? [entry.value, ...lines.slice(1)].join(" ").trim() : entry.value;
-  const list = value.startsWith("[") && value.endsWith("]") ? value.slice(1, -1) : value;
-  return { lines, raw: list.split(",").map((item) => item.trim()), inline: true };
+  const bracket = entry.value.startsWith("[");
+  const value = bracket ? [entry.value, ...lines.slice(1)].join(" ").trim() : entry.value;
+  const closed = bracket && value.endsWith("]");
+  const raw = (closed ? value.slice(1, -1) : value).split(",").map((item) => item.trim());
+  const odd = raw.some((item) => isOdd(item) || (!SIMPLE_QUOTED.test(item) && /[[\]{}]/.test(item)));
+  return { lines, raw, inline: true, editable: whole && (bracket ? closed : lines.length === 1) && !odd };
+}
+
+const SIMPLE_QUOTED = /^(?:"[^"\\]*"|'[^']*')$/;
+
+/** An entry with more to it than a name: a comment, a list or map of its own, a quote inside quotes. */
+function isOdd(raw: string): boolean {
+  return !SIMPLE_QUOTED.test(raw) && /^["'[{]|^[-#](?:\s|$)|\s#/.test(raw);
+}
+
+/** For a change: the entry, or an error when the app cannot tell its parts for certain. */
+function editableTags(content: string): TagEntry | null {
+  const entry = tagEntry(content);
+  if (entry && !entry.editable) throw new Error("The labels of this note are written in a way that cannot be changed safely");
+  return entry;
 }
 
 const tagName = (raw: string) => raw.trim().replace(/^["']|["']$/g, "").replace(/^#/, "").trim();
@@ -227,37 +260,35 @@ export function getTags(content: string): string[] {
   return [...new Set((tagEntry(content)?.raw ?? []).map(tagName).filter(Boolean))];
 }
 
-/** True for an entry that YAML, and `getTags`, read as the text it shows: quoted, or plain. */
-function isSound(raw: string): boolean {
-  if (/^"[^"\\]*"$/.test(raw) || /^'[^']*'$/.test(raw)) return true;
-  return !/[[\]{},"]|:(?:\s|$)|(?:^|\s)#|^(?:['&*!|>%@`?]|-(?:\s|$))/.test(raw);
-}
-
 /** A label as one entry of a list: quoted if it needs it, made safe if quotes would not do. */
 function asEntry(tag: string): string {
-  if (isSound(tag)) return tag;
+  const plain = !/[[\]{},"]|:(?:\s|$)|(?:^|\s)#|^(?:['&*!|>%@`?]|-(?:\s|$))/.test(tag);
+  if (plain) return tag;
   return /["\\,\r\n]/.test(tag) ? cleanLabel(tag) : `"${tag}"`;
 }
 
+/** An inline list of these entries. `#home` loses its mark: in a list, YAML takes it for a comment. */
 const inlineList = (raw: string[]) =>
-  `[${raw.map((item) => (isSound(item) ? item : cleanLabel(item))).filter(Boolean).join(", ")}]`;
+  `[${raw.map((item) => item.replace(/^#/, "")).filter(Boolean).join(", ")}]`;
 
-/** Add one tag. The others stay as they are written, and so does the kind of list. */
+/**
+ * Add one tag. The others stay as they are written, and so does the kind of
+ * list. Throws when the list is written in a way the app cannot be sure of.
+ */
 export function addTag(content: string, tag: string): string {
-  const name = tag.trim();
-  if (!name || getTags(content).includes(name)) return content;
-  const entry = tagEntry(content);
-  const last = entry && !entry.inline ? entry.lines.filter((line) => LIST_ITEM.test(line)).pop() : undefined;
-  if (entry && last) {
-    const dash = LIST_ITEM.exec(last)?.[1] ?? "- ";
-    return setEntry(content, "tags", [...entry.lines, `${dash}${asEntry(name)}`]);
+  const added = asEntry(tag.trim());
+  if (!added || getTags(content).includes(tagName(added))) return content;
+  const entry = editableTags(content);
+  if (entry && !entry.inline && entry.lines.length > 1) {
+    const dash = entry.lines.map((line) => LIST_ITEM.exec(line)?.[1]).filter(Boolean).pop() ?? "  - ";
+    return setEntry(content, "tags", [...entry.lines, `${dash}${added}`]);
   }
-  return setField(content, "tags", inlineList([...(entry?.raw ?? []), asEntry(name)]));
+  return setField(content, "tags", inlineList([...(entry?.raw ?? []), added]));
 }
 
-/** Take one tag off the list. The last one takes the key with it. */
+/** Take one tag off the list. The last one takes the key with it. Throws like `addTag`. */
 export function removeTag(content: string, tag: string): string {
-  const entry = tagEntry(content);
+  const entry = editableTags(content);
   if (!entry || !getTags(content).includes(tag)) return content;
   const left = entry.raw.filter((raw) => tagName(raw) && tagName(raw) !== tag);
   if (left.length === 0) return setField(content, "tags", undefined);
