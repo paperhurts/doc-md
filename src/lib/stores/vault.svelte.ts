@@ -5,6 +5,8 @@ import {
   readFile,
   writeFile,
   deleteFile,
+  deletedPut,
+  deletedRestore,
   renameFile,
   startWatching,
   createDirectory,
@@ -30,7 +32,8 @@ import {
   stripUnc,
 } from "../services/paths";
 import { sanitizeTitle, timestampName, uniqueFileName } from "../services/noteNames";
-import { isBlankNote } from "../services/noteCards";
+import { compareCards, isBlankNote } from "../services/noteCards";
+import { isMobile } from "../services/platform";
 import { childNames, collectNotes, findEntry, type NoteFile } from "../services/vaultTree";
 import { loadSession, saveSession } from "../services/session";
 import { syncDelete, syncDownloadBlob, syncWriteText } from "../services/syncBackend";
@@ -328,12 +331,21 @@ class VaultStore {
   }
 
   /** Update the indexes for a note we just wrote. */
-  private async reindex(path: string, content: string) {
-    this.localEdits[path] = Date.now();
+  private reindex(path: string, content: string) {
+    return this.reindexAll([[path, content]]);
+  }
+
+  /** Update the indexes, once, for notes we just wrote, in the order they were written. */
+  private async reindexAll(written: [path: string, content: string][]) {
+    // One time each, so notes written within the same millisecond keep their order
+    let time = Date.now() - written.length;
+    for (const [path] of written) this.localEdits[path] = ++time;
     this.announceChange();
     try {
-      await linkIndex.indexFile(path, content);
-      searchIndex.updateFile(path, basename(path), content);
+      for (const [path, content] of written) {
+        await linkIndex.indexFile(path, content);
+        searchIndex.updateFile(path, basename(path), content);
+      }
       this.noteNames = linkIndex.getAllNoteNames();
       this.indexVersion++;
       this.refreshBacklinks();
@@ -388,8 +400,14 @@ class VaultStore {
 
   // ------------------------------------------------------- delete / rename
 
-  /** Delete a note (or, from the desktop tree, a folder). Resolves false if the delete failed. */
+  /**
+   * Delete a note (or, from the desktop tree, a folder). Resolves false if
+   * the delete failed. On the phone the note goes to Recently deleted. The
+   * computer follows once it has a list to find them in (#174, part 2);
+   * until then a delete there is for good, as it always was.
+   */
   async deleteNote(path: string): Promise<boolean> {
+    if (isMobile()) return (await this.deleteNotes([path])).failed.length === 0;
     const open = this.openFiles.find((f) => f.path === path);
     const isDir = findEntry(this.tree, path)?.is_dir ?? false;
 
@@ -422,6 +440,103 @@ class VaultStore {
     this.persistSession();
     this.announceChange();
     return true;
+  }
+
+  /**
+   * Move notes to Recently deleted, where they can be put back for 30 days
+   * (#174). A note that cannot be moved there stays where it is, open if it
+   * was open, and is named in `failed`; the others still go. `ids` are what
+   * `restoreNotes` takes.
+   *
+   * All of it is one step on the write queue, so no save of ours lands in
+   * the middle and the next sync pass finds every note gone. The tree and
+   * the indexes catch up once, at the end.
+   */
+  async deleteNotes(paths: string[]): Promise<{ ids: string[]; failed: string[] }> {
+    const wanted = [...new Set(paths)].map((path) => ({
+      path,
+      // Taken now: the note may be closed while this waits its turn
+      open: this.openFiles.find((f) => f.path === path),
+    }));
+    const ids: string[] = [];
+    const failed: string[] = [];
+    const gone: string[] = [];
+
+    await this.enqueue(async () => {
+      const move: { path: string; open?: OpenFile }[] = [];
+      for (const note of wanted) {
+        this.cancelSave(note.path);
+        if (note.open?.draft && isBlankNote(note.open.content)) {
+          // Never on disk, and nothing in it
+          this.dropOpenFile(note.path);
+          continue;
+        }
+        try {
+          // What was typed a moment ago is part of the note that is kept
+          if (note.open) await this.persist(note.open);
+          move.push(note);
+        } catch (e) {
+          console.error("[vault] not deleted, its last text could not be saved:", e);
+          failed.push(note.path);
+        }
+      }
+      if (move.length === 0) return;
+
+      // A draft got its file, and maybe another name, a moment ago
+      const now = move.map((note) => note.open?.path ?? note.path);
+      const answers = await deletedPut(now).catch((e) => {
+        console.error("[vault] deleting failed:", e);
+        return [];
+      });
+      move.forEach((note, i) => {
+        const id = answers[i]?.done;
+        if (!id) {
+          if (answers[i]) console.error("[vault] a note was not deleted:", answers[i].error);
+          failed.push(note.path);
+          return;
+        }
+        ids.push(id);
+        gone.push(now[i]);
+        if (note.open) {
+          // A save of this note may still be waiting its turn behind us (it
+          // was closed meanwhile). With nothing new in it, it writes nothing
+          note.open.lastSynced = note.open.content;
+          note.open.dirty = false;
+          this.cancelSave(now[i]);
+          this.dropOpenFile(now[i]);
+        }
+      });
+    });
+
+    if (gone.length > 0) {
+      for (const path of gone) {
+        linkIndex.removeFile(path);
+        searchIndex.removeFile(path);
+        // Put back, the note has the time it was edited, not this one
+        delete this.localEdits[path];
+      }
+      this.noteNames = linkIndex.getAllNoteNames();
+      this.indexVersion++;
+      await this.refreshTree();
+      this.announceChange();
+    }
+    this.refreshBacklinks();
+    this.persistSession();
+    return { ids, failed };
+  }
+
+  /** Put notes back from Recently deleted. `failed` names the ones that are still there. */
+  async restoreNotes(ids: string[]): Promise<{ failed: string[] }> {
+    const answers = await this.enqueue(() => deletedRestore(ids)).catch((e) => {
+      console.error("[vault] putting back failed:", e);
+      return [];
+    });
+    const failed = ids.filter((_, i) => !answers[i]?.done);
+    for (const answer of answers) {
+      if (answer.error) console.error("[vault] a note was not put back:", answer.error);
+    }
+    if (failed.length < ids.length) await this.filesAdded();
+    return { failed };
   }
 
   /**
@@ -786,6 +901,50 @@ class VaultStore {
       console.error("[vault] editNote failed:", e);
       return false;
     }
+  }
+
+  /**
+   * Apply one edit (pin, archive, a label) to many notes. A note that fails
+   * is named in `failed`; the others are still changed. The indexes catch up
+   * once, at the end.
+   *
+   * The oldest note is written first. An edit is what puts a note at the top
+   * of the grid, so this way they arrive there in the order they had.
+   */
+  async editNotes(paths: string[], edit: (content: string) => string): Promise<{ failed: string[] }> {
+    const modified = new Map(this.notes.map((n) => [n.path, n.modified]));
+    const oldestFirst = [...new Set(paths)]
+      .map((path) => ({ path, modified: modified.get(path) ?? 0 }))
+      .sort((a, b) => compareCards(b, a));
+    const failed: string[] = [];
+
+    for (const { path } of oldestFirst) {
+      // An open note is changed through its buffer, so unsaved typing is kept
+      if (!this.openFiles.some((f) => f.path === path)) continue;
+      if (!(await this.editNote(path, edit))) failed.push(path);
+    }
+
+    await this.enqueue(async () => {
+      const written: [string, string][] = [];
+      for (const { path } of oldestFirst) {
+        if (this.openFiles.some((f) => f.path === path)) continue;
+        try {
+          // Read right before the write, one by one, though it costs a round
+          // trip each: with everything read first, a change made by another
+          // program meanwhile would be written over
+          const current = await readFile(path);
+          const next = edit(current);
+          if (next === current) continue;
+          await writeFile(path, next);
+          written.push([path, next]);
+        } catch (e) {
+          console.error("[vault] editNotes: a note was not changed:", e);
+          failed.push(path);
+        }
+      }
+      if (written.length > 0) await this.reindexAll(written);
+    });
+    return { failed };
   }
 
   /** Read-or-create today's daily note (no UI open). */

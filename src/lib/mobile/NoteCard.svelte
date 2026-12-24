@@ -1,17 +1,22 @@
 <script lang="ts">
   import type { NoteCard } from "../services/noteCards";
   import { resolveImageSrc } from "../services/images";
+  import { noteLabel } from "../services/deleted";
+  import Icon from "./Icon.svelte";
   import { vaultStore } from "../stores/vault.svelte";
 
   let {
     card,
-    onopen,
-    onmenu,
+    selected,
+    ontap,
+    onhold,
   }: {
     card: NoteCard;
-    onopen: (card: NoteCard) => void;
-    /** Long-press (or right-click in a desktop browser). */
-    onmenu: (card: NoteCard) => void;
+    /** While selecting: this card is one of them. Undefined when nothing is being selected. */
+    selected?: boolean;
+    ontap: (card: NoteCard) => void;
+    /** Press and hold (or right-click in a desktop browser). */
+    onhold: (card: NoteCard) => void;
   } = $props();
 
   const MAX_CHIPS = 3;
@@ -42,7 +47,7 @@
     pressTimer = setTimeout(() => {
       pressTimer = undefined;
       longPressed = true;
-      onmenu(card);
+      onhold(card);
     }, LONG_PRESS_MS);
   }
 
@@ -58,20 +63,20 @@
       longPressed = false;
       return;
     }
-    onopen(card);
+    ontap(card);
   }
 
   function handleContextMenu(e: MouseEvent) {
     e.preventDefault();
     cancelPress();
-    // A touch long-press already opened the menu; this is the mouse route
-    if (!longPressed) onmenu(card);
+    // A touch long-press was already heard; this is the mouse route
+    if (!longPressed) onhold(card);
   }
 
   function handleKeydown(e: KeyboardEvent) {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      onopen(card);
+      ontap(card);
     }
   }
 </script>
@@ -81,9 +86,11 @@
 <div
   class="card"
   class:card-pinned={card.pinned}
+  class:card-selected={selected}
   role="button"
   tabindex="0"
-  aria-label={card.title || card.lines[0]?.text || (card.image ? "Photo" : "Empty note")}
+  aria-label={noteLabel(card)}
+  aria-pressed={selected}
   onpointerdown={handlePointerDown}
   onpointermove={handlePointerMove}
   onpointerup={cancelPress}
@@ -93,6 +100,10 @@
   oncontextmenu={handleContextMenu}
   onkeydown={handleKeydown}
 >
+  {#if selected}
+    <span class="card-check"><Icon name="check" size={16} /></span>
+  {/if}
+
   {#if image}
     <img class="card-image" src={image} alt="" loading="lazy" draggable="false" />
   {/if}
@@ -139,6 +150,7 @@
 
 <style>
   .card {
+    position: relative;
     display: block;
     overflow: hidden;
     border: 1px solid var(--border-strong);
@@ -158,6 +170,26 @@
   .card:focus-visible {
     border-color: var(--accent);
     box-shadow: 0 0 0 2px var(--accent-subtle);
+  }
+
+  /* Selected: a ring and a check mark that take no room, so nothing moves */
+  .card-selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+  .card-check {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--bg-primary);
   }
 
   .card-image {

@@ -16,6 +16,28 @@ export interface FileRead {
   error: string | null;
 }
 
+/** A note in Recently deleted (#174), as the backend lists it. */
+export interface DeletedNote {
+  id: string;
+  /** Where it was, vault-relative and `/`-separated. */
+  path: string;
+  /** Milliseconds since 1970. */
+  deletedAt: number;
+  /** When the note was last edited. */
+  modified: number | null;
+  /** The start of its text. */
+  text: string;
+}
+
+/**
+ * One note's answer in a call about Recently deleted: what it is called there
+ * or where it is now, or why nothing was done with it. Exactly one is set.
+ */
+export interface DeletedOutcome {
+  done: string | null;
+  error: string | null;
+}
+
 export interface GraphNode {
   id: string;
   label: string;

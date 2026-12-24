@@ -10,6 +10,7 @@
     labels,
     folders,
     onfilter,
+    ondeleted,
     onsettings,
     onclose,
   }: {
@@ -18,6 +19,8 @@
     labels: { tag: string; count: number }[];
     folders: FolderInfo[];
     onfilter: (filter: HomeFilter) => void;
+    /** Open Recently deleted (#174). */
+    ondeleted: () => void;
     onsettings: () => void;
     onclose: () => void;
   } = $props();
@@ -54,6 +57,9 @@
           onclick={() => onfilter({ kind: "archive" })}
         >
           <Icon name="archive" /><span class="sheet-row-text">Archive</span>
+        </button>
+        <button type="button" class="sheet-row" onclick={ondeleted}>
+          <Icon name="trash" /><span class="sheet-row-text">Recently deleted</span>
         </button>
 
         {#if labels.length > 0}

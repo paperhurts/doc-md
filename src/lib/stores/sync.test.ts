@@ -333,6 +333,75 @@ describe("after a pull", () => {
   });
 });
 
+describe("deleting several notes at once, and Undo (#174)", () => {
+  const WELCOME = `${V}\\Welcome.md`;
+  const BOOKS = `${V}\\inbox\\Book list.md`;
+  const THREE = ["Ideas.md", "Welcome.md", "inbox/Book list.md"];
+  const inRepo = () => THREE.filter((path) => remote().files().has(path));
+
+  it("three deletes are one commit, and nothing else in the repo goes", async () => {
+    await connected();
+    const commits = remote().log().length;
+    const files = remote().files().size;
+    expect(inRepo()).toEqual(THREE);
+
+    await vaultStore.deleteNotes([IDEAS, WELCOME, BOOKS]);
+    await syncStore.request();
+    await syncStore.idle();
+
+    expect(remote().log()).toHaveLength(commits + 1);
+    expect(inRepo()).toEqual([]);
+    expect(remote().files().size).toBe(files - 3);
+  });
+
+  it("Undo before the next pass: the repo never hears of it", async () => {
+    await connected();
+    const head = remote().head();
+    const { ids } = await vaultStore.deleteNotes([IDEAS, WELCOME, BOOKS]);
+    await vaultStore.restoreNotes(ids);
+    await syncStore.request();
+    await syncStore.idle();
+    expect(syncStore.lastResult?.status).toBe("ok");
+    expect(remote().head()).toBe(head);
+  });
+
+  it("Undo after a pass brings them back in the repo too, with the same text", async () => {
+    await connected();
+    const { ids } = await vaultStore.deleteNotes([IDEAS, WELCOME, BOOKS]);
+    await syncStore.request();
+    await syncStore.idle();
+    expect(inRepo()).toEqual([]);
+
+    await vaultStore.restoreNotes(ids);
+    await syncStore.request();
+    await syncStore.idle();
+    expect(inRepo()).toEqual(THREE);
+    expect(remote().text("Ideas.md")).toBe(IDEAS_TEXT);
+    expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
+    expect(syncStore.conflictCopies.map((c) => c.sourceName)).toEqual(["Groceries.md"]);
+  });
+
+  it("a note edited on another device meanwhile is not lost: that edit comes back", async () => {
+    await connected();
+    await vaultStore.deleteNotes([IDEAS]);
+    remote().commitFiles({ "Ideas.md": "edited on the Mac\n" }, "from the Mac");
+    await syncStore.request();
+    await syncStore.idle();
+    expect(await onDisk(IDEAS)).toBe("edited on the Mac\n");
+    expect((await mockBackend.deletedList()).map((n) => n.path)).toEqual(["Ideas.md"]);
+  });
+
+  it("pinning three notes is one commit", async () => {
+    await connected();
+    const commits = remote().log().length;
+    await vaultStore.editNotes([IDEAS, WELCOME, BOOKS], (c) => `${c}more\n`);
+    await syncStore.request();
+    await syncStore.idle();
+    expect(remote().log()).toHaveLength(commits + 1);
+    expect(remote().text("Ideas.md")).toBe(`${IDEAS_TEXT}more\n`);
+  });
+});
+
 describe("when passes run", () => {
   const refReads = () => remote().count("GET", "git/ref/");
 

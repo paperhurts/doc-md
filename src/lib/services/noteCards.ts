@@ -180,7 +180,10 @@ export function isBlankNote(content: string): boolean {
 }
 
 /** Newest first; ties keep a stable order by path. */
-export function compareCards(a: NoteCard, b: NoteCard): number {
+export function compareCards(
+  a: Pick<NoteCard, "path" | "modified">,
+  b: Pick<NoteCard, "path" | "modified">,
+): number {
   return b.modified - a.modified || a.path.localeCompare(b.path);
 }
 

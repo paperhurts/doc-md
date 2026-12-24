@@ -9,6 +9,8 @@
   import { vaultStore, type OpenFile } from "../stores/vault.svelte";
   import { settingsStore } from "../stores/settings.svelte";
   import { dialogStore } from "../stores/dialogs.svelte";
+  import { deletedStore } from "../stores/deleted.svelte";
+  import { KEPT_DAYS, failedText } from "../services/deleted";
   import { splitFrontmatter, composeNote, isPinned, isArchived, setFlag } from "../services/frontmatter";
   import { resolveImageSrc } from "../services/images";
   import { noteStem } from "../services/paths";
@@ -191,9 +193,10 @@
 
   async function remove() {
     menuOpen = false;
-    if (await dialogStore.confirm("Delete this note?")) {
-      await vaultStore.deleteNote(file.path);
-    }
+    const question = `Delete this note? It stays in Recently deleted for ${KEPT_DAYS} days.`;
+    if (!(await dialogStore.confirm(question))) return;
+    const failed = await deletedStore.deleteNotes([file.path]);
+    if (failed.length > 0) await dialogStore.alert(failedText("delete", failed.length));
   }
 
   // ----------------------------------------------------------------- focus
@@ -307,7 +310,7 @@
     </button>
   </BottomSheet>
 
-  <LabelsSheet path={file.path} open={labelsOpen} onclose={() => (labelsOpen = false)} />
+  <LabelsSheet paths={[file.path]} open={labelsOpen} onclose={() => (labelsOpen = false)} />
 </div>
 
 <style>

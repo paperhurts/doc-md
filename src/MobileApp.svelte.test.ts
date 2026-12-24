@@ -113,35 +113,12 @@ describe("home grid", () => {
     expect(card("Groceries")).toBeNull();
   });
 
-  it("long-press menu pins, archives and deletes without opening the note", async () => {
+  it("a right-click selects the note, as press and hold does on a phone", async () => {
+    // What can be done with the selection: MobileApp.select.test.ts
     card("Ideas")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     await settle(2);
-    const row = (label: string) =>
-      [...target.querySelectorAll(".sheet-row")].find((r) => r.textContent?.trim() === label);
-    expect(row("Pin")).toBeTruthy();
-
-    click(row("Pin"));
-    await settle();
-    expect(isPinned(await mockBackend.readFile(`${MOCK_VAULT_PATH}\\Ideas.md`))).toBe(true);
+    expect(card("Ideas")!.getAttribute("aria-pressed")).toBe("true");
     expect(q(".m-note")).toBeNull();
-
-    card("Ideas")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-    await settle(2);
-    click(row("Archive"));
-    await settle();
-    expect(isArchived(await mockBackend.readFile(`${MOCK_VAULT_PATH}\\Ideas.md`))).toBe(true);
-    expect(card("Ideas")).toBeNull();
-
-    card("Book list")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-    await settle(2);
-    click(row("Delete"));
-    await settle(2);
-    // In-app confirm dialog, never a native one
-    expect(dialogStore.current?.kind).toBe("confirm");
-    dialogStore.submit();
-    await settle();
-    expect(card("Book list")).toBeNull();
-    await expect(mockBackend.readFile(`${MOCK_VAULT_PATH}\\inbox\\Book list.md`)).rejects.toThrow();
   });
 });
 
