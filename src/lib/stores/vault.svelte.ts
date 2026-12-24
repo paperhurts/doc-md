@@ -98,9 +98,13 @@ class VaultStore {
    * time, in order, so a slow save can never land after a newer one or after
    * the note was renamed or deleted. */
   private writeQueue: Promise<unknown> = Promise.resolve();
+  /** Tail of the `openVault` queue: the backend is told one vault at a time, so the last choice wins. */
+  private switching: Promise<unknown> = Promise.resolve();
+  /** Tail of the file watcher's queue: it is started for one vault at a time. */
+  private watching: Promise<void> = Promise.resolve();
   private restoringSession = false;
-  /** False until the first index build is done; refreshFromDisk waits for it. */
-  private ready = false;
+  /** False until the open vault's first index build is done; refreshFromDisk and sync wait for it. */
+  ready = $state(false);
   /** Called after anything in the vault changed on this device (sync pushes a while later). */
   private changeListeners = new Set<() => void>();
   /** Called once a vault is open and indexed, at start-up and after a vault switch. */
@@ -128,47 +132,58 @@ class VaultStore {
   }
 
   async init() {
-    this.indexed = false;
     try {
       const saved = await getCurrentVault();
       console.log("[vault] init, saved:", saved);
-      if (saved) {
-        this.vault = saved;
-        this.announce(this.openingListeners, "opening");
-        await this.refreshTree();
-        // Reopen first: the note you were in shows up while the index builds
-        await this.restoreSession();
-        await this.buildIndex();
-        this.ready = true;
-        this.refreshBacklinks();
-        await this.startFileWatcher();
-        this.announceReady();
-      }
+      if (saved) await this.load(saved);
     } catch (e) {
       console.error("[vault] init error:", e);
     }
   }
 
   async openVault(path: string) {
-    try {
+    const accepted = this.switching.then(async () => {
       await this.flushAll();
-      this.ready = false;
-      this.indexed = false;
-      const config = await setCurrentVault(path);
-      this.vault = config;
-      this.announce(this.openingListeners, "opening");
+      return setCurrentVault(path);
+    });
+    this.switching = accepted.catch(() => {});
+    try {
+      const config = await accepted;
       this.openFiles = [];
       this.activeFilePath = null;
-      await this.refreshTree();
-      await this.restoreSession();
-      await this.buildIndex();
-      this.ready = true;
-      this.refreshBacklinks();
-      await this.startFileWatcher();
-      this.announceReady();
+      await this.load(config);
     } catch (e) {
       console.error("Failed to open vault:", e);
     }
+  }
+
+  /**
+   * List and index the vault that has just become the open one. It takes a
+   * while on a large or slow one, and yet another vault may be opened before
+   * it has ended. This one then stops where it is, and whatever it was still
+   * waiting for is dropped: every step that waits looks at `this.vault` again
+   * before it touches anything, because all of it now belongs to the other
+   * vault (#189).
+   */
+  private async load(config: VaultConfig) {
+    this.ready = false;
+    this.indexed = false;
+    this.vault = config;
+    const { vault } = this;
+    this.forgetFsChanges();
+    this.announce(this.openingListeners, "opening");
+    await this.refreshTree();
+    if (this.vault !== vault) return;
+    // Reopen first: the note you were in shows up while the index builds
+    await this.restoreSession();
+    if (this.vault !== vault) return;
+    await this.buildIndex();
+    if (this.vault !== vault) return;
+    this.ready = true;
+    this.refreshBacklinks();
+    await this.startFileWatcher();
+    if (this.vault !== vault) return;
+    this.announceReady();
   }
 
   // -------------------------------------------------------------- listeners
@@ -227,8 +242,9 @@ class VaultStore {
 
   /** Reopen the notes that were open last time, skipping any that are gone. */
   private async restoreSession() {
-    if (!this.vault) return;
-    const saved = loadSession(this.vault.path);
+    const { vault } = this;
+    if (!vault) return;
+    const saved = loadSession(vault.path);
     if (!saved || saved.open.length === 0) return;
 
     const onDisk = new Map(collectNotes(this.tree).map((n) => [pathKey(n.path), n]));
@@ -238,6 +254,7 @@ class VaultStore {
         // Deleted or renamed while the app was closed: skip it quietly
         const note = onDisk.get(pathKey(path));
         if (note) await this.openFile(path, note.name);
+        if (this.vault !== vault) return;
       }
       if (saved.active && this.openFiles.some((f) => f.path === saved.active)) {
         this.activeFilePath = saved.active;
@@ -508,21 +525,29 @@ class VaultStore {
 
   // ---------------------------------------------------------------- watcher
 
-  private async startFileWatcher() {
+  private startFileWatcher(): Promise<void> {
+    this.watching = this.watching.then(() => this.watchVault());
+    return this.watching;
+  }
+
+  /** Watch the vault that is open by now, instead of the one before. */
+  private async watchVault() {
     // Stop any existing watcher listener
     if (this.fsUnlisten) {
       this.fsUnlisten();
       this.fsUnlisten = null;
     }
-    if (!this.vault) return;
+    const { vault } = this;
+    if (!vault) return;
 
     try {
-      await startWatching(this.vault.path);
+      await startWatching(vault.path);
 
       this.fsUnlisten = await listenEvent<{ kind: string; paths: string[] }>(
         "fs-change",
         (payload) => {
-          this.handleFsChange(payload);
+          // Until the next vault has a watcher of its own, this one goes on
+          if (this.vault === vault) this.handleFsChange(payload);
         },
       );
       console.log("[vault] file watcher started");
@@ -542,11 +567,18 @@ class VaultStore {
     this.fsDebounce = setTimeout(() => this.processFsChanges(), 500);
   }
 
-  private async processFsChanges() {
-    const allPaths = [...this.fsPendingPaths];
-    const kinds = [...this.fsPendingKinds];
+  /** Drop the changes that are still being gathered: they are about the vault before. */
+  private forgetFsChanges() {
+    clearTimeout(this.fsDebounce);
     this.fsPendingPaths.clear();
     this.fsPendingKinds.clear();
+  }
+
+  private async processFsChanges() {
+    const { vault } = this;
+    const allPaths = [...this.fsPendingPaths];
+    const kinds = [...this.fsPendingKinds];
+    this.forgetFsChanges();
 
     if (allPaths.length === 0) return;
     // Another program (or a sticky note, or a pasted image) changed the vault
@@ -568,6 +600,7 @@ class VaultStore {
     for (const filePath of paths) {
       try {
         const content = await readFile(filePath);
+        if (this.vault !== vault) return;
         await linkIndex.indexFile(filePath, content);
         const parts = filePath.replace(/\\/g, "/").split("/");
         searchIndex.updateFile(filePath, parts[parts.length - 1] ?? "", content);
@@ -585,6 +618,7 @@ class VaultStore {
         searchIndex.removeFile(filePath);
       }
     }
+    if (this.vault !== vault) return;
 
     this.noteNames = linkIndex.getAllNoteNames();
     this.indexVersion++;
@@ -599,11 +633,14 @@ class VaultStore {
    */
   async refreshFromDisk() {
     // Not during start-up: the first index build is already reading everything
-    if (!this.vault || !this.ready) return;
+    const { vault } = this;
+    if (!vault || !this.ready) return;
     // Our own unsaved text goes to disk first, so nothing read back is older
     await this.flushAll();
     await this.refreshTree();
+    if (this.vault !== vault) return;
     const { changed, removed } = await linkIndex.syncWithTree(this.tree);
+    if (this.vault !== vault) return;
 
     for (const path of removed) searchIndex.removeFile(path);
     for (const path of changed) {
@@ -887,9 +924,12 @@ class VaultStore {
   }
 
   async refreshTree() {
-    if (!this.vault) return;
+    const { vault } = this;
+    if (!vault) return;
     try {
-      this.tree = await listFiles(this.vault.path);
+      const tree = await listFiles(vault.path);
+      if (this.vault !== vault) return;
+      this.tree = tree;
       console.log("[vault] tree loaded:", this.tree.length, "entries");
     } catch (e) {
       console.error("[vault] refreshTree error:", e);
@@ -897,11 +937,13 @@ class VaultStore {
   }
 
   async buildIndex() {
-    if (!this.vault) return;
+    const { vault } = this;
+    if (!vault) return;
     try {
       // Build link index from the file tree (reads all files via Rust IPC)
       const started = performance.now();
       const { readMs, ...counts } = await linkIndex.indexVault(this.tree);
+      if (this.vault !== vault) return;
       // The time shows up in the phone's debug log: it is how long the home
       // grid waits on "Opening your notes…" (#165). "reading" is the part
       // spent waiting for the backend; the rest is parsing (#168)
@@ -938,8 +980,10 @@ class VaultStore {
       return;
     }
 
+    const { vault } = this;
     try {
       const content = await readFile(path);
+      if (this.vault !== vault) return;
       if (!this.openFiles.some((f) => f.path === path)) {
         this.openFiles.push({ path, name, content, dirty: false, lastSynced: content });
       }
