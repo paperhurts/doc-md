@@ -48,7 +48,23 @@ fn show_main_window(app: &AppHandle) {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
+        return;
     }
+    // Closed for good ("Close to tray" is off) while a sticky note keeps the
+    // app running: open it anew. On a thread of its own, because a window
+    // cannot be built from inside an event handler on Windows (it would wait
+    // for the very loop it is holding up).
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let Some(config) = app.config().app.windows.iter().find(|window| window.label == "main") else {
+            return;
+        };
+        let opened = tauri::WebviewWindowBuilder::from_config(&app, config).and_then(|window| window.build());
+        // Two quick starts ask twice; the second finds the name taken
+        if let Err(e) = opened {
+            eprintln!("[window] could not open the main window again: {}", e);
+        }
+    });
 }
 
 #[cfg(desktop)]
@@ -224,6 +240,14 @@ pub fn run() {
             #[cfg(not(desktop))]
             let _ = (window, event);
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_app, _event| {
+            // macOS starts no second copy of an app that is running, so the
+            // plugin above hears nothing there. It tells the running one.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                show_main_window(_app);
+            }
+        });
 }

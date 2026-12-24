@@ -221,7 +221,7 @@ fn apple_reason(code: i32, phone: bool) -> Option<&'static str> {
 
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "windows", target_os = "linux")))]
 impl Keychain {
-    pub fn open() -> Result<Self, String> {
+    pub fn open(_identifier: &str) -> Result<Self, String> {
         Err("Sync is not available on this platform yet.".to_string())
     }
 }
