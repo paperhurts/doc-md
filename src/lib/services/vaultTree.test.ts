@@ -100,6 +100,17 @@ describe("vaultTree", () => {
     expect(folderAsOnDisk(disk, ".")).toBe("");
   });
 
+  it("gives no new folder a name that doc-md hides, and uses one that is there as it is (#233)", () => {
+    const disk: VaultEntry[] = ["a: b", "Journal"].map((name) => ({ name, path: `/v/${name}`, is_dir: true, children: [] }));
+    expect(folderAsOnDisk(disk, ".journal")).toBe("Journal");
+    expect(folderAsOnDisk(disk, "target")).toBe("target_");
+    expect(folderAsOnDisk(disk, "a: b/node_modules/.x")).toBe("a: b/node_modules_/x");
+    expect(folderAsOnDisk(disk, "../../etc")).toBe("etc");
+    expect(folderAsOnDisk(disk, "c: d")).toBe("c d");
+    expect(attachmentDirAsOnDisk([], ".journal")).toBe("journal");
+    expect(attachmentDirAsOnDisk([], "..")).toBe("attachments");
+  });
+
   it("gives the attachment folder from Settings, spelled the way the disk does (#75)", () => {
     const disk: VaultEntry[] = [
       {

@@ -35,7 +35,7 @@ import { createFree, saveNote } from "../services/noteSave";
 import { isBlankNote } from "../services/noteCards";
 import { childNames, collectNotes, dirAsOnDisk, findEntry, type NoteFile } from "../services/vaultTree";
 import { loadSession, saveSession } from "../services/session";
-import { syncDelete, syncDownloadBlob, syncWriteText } from "../services/syncBackend";
+import { syncDelete, syncDownloadBlob, syncRespell, syncWriteText } from "../services/syncBackend";
 import { toAbsolute, toRelative } from "../services/paths";
 import { toError } from "../sync/github";
 import type { ApplyResult, LocalChange } from "../sync/types";
@@ -593,11 +593,15 @@ class VaultStore {
     }
   }
 
-  /** Names already in use in a folder, also by open notes that are not on disk, or not listed yet (#219). */
+  /**
+   * Names already in use in a folder, also by open notes that are not on disk,
+   * or not listed yet (#219), and by closed ones that are not saved yet: if
+   * that fails, they are open again (#242).
+   */
   private namesIn(dir: string): string[] {
     if (!this.vault) return [];
-    const open = this.openFiles.filter((f) => pathKey(dirname(f.path)) === pathKey(dir)).map((f) => f.name);
-    return [...childNames(this.tree, this.vault.path, dir), ...open];
+    const ours = [...this.openFiles, ...this.closing].filter((f) => pathKey(dirname(f.path)) === pathKey(dir));
+    return [...childNames(this.tree, this.vault.path, dir), ...ours.map((f) => f.name)];
   }
 
   /** Give an open note a free name: another note has its own. */
@@ -807,7 +811,7 @@ class VaultStore {
     const kinds = [...this.fsPendingKinds];
     this.forgetFsChanges();
 
-    if (allPaths.length === 0) return;
+    if (!vault || allPaths.length === 0) return;
     // Another program (or a sticky note, or a pasted image) changed the vault
     this.announceChange();
 
@@ -818,14 +822,24 @@ class VaultStore {
     console.log("[vault] fs-change:", kinds.join(","), allPaths.length, "paths,", mdPaths.length, "markdown");
 
     // Always refresh tree — folder creates/renames/deletes matter too
-    await this.refreshTree();
+    const listed = (await this.refreshTree()) === null;
+    if (this.vault !== vault) return;
+    if (listed) await this.enqueue(() => this.followCapitals(vault));
 
-    // Only re-index markdown files
-    const paths = mdPaths;
+    // Of a folder that was renamed, moved or deleted, only its own name is
+    // reported, not the notes in it (#241)
+    if (listed && mdPaths.length < allPaths.length) {
+      const { changed, removed } = await linkIndex.syncWithTree(this.tree);
+      if (this.vault !== vault) return;
+      this.searchLikeIndex(changed, removed);
+    }
 
-    // Re-index changed files
-    for (const filePath of paths) {
+    // Re-index the notes that were named
+    const inTree = listed ? new Set(collectNotes(this.tree).map((note) => pathKey(note.path))) : null;
+    for (const filePath of mdPaths) {
       try {
+        // A disk that ignores capitals still opens a note by the name it had (#232)
+        if (inTree && !inTree.has(pathKey(filePath))) throw new Error("not there any more");
         const content = await this.readNote(filePath);
         if (this.vault !== vault) return;
 
@@ -854,6 +868,14 @@ class VaultStore {
     this.refreshBacklinks();
   }
 
+  /** Have search follow what `linkIndex.syncWithTree` found. */
+  private searchLikeIndex(changed: string[], removed: string[]) {
+    for (const path of removed) searchIndex.removeFile(path);
+    for (const path of changed) {
+      searchIndex.updateFile(path, basename(path), linkIndex.getContent(path) ?? "");
+    }
+  }
+
   /**
    * Catch up with changes made outside the app: re-list the vault, re-read
    * the notes whose modified time moved, and refresh open notes that have no
@@ -871,10 +893,7 @@ class VaultStore {
     const { changed, removed } = await linkIndex.syncWithTree(this.tree);
     if (this.vault !== vault) return;
 
-    for (const path of removed) searchIndex.removeFile(path);
-    for (const path of changed) {
-      searchIndex.updateFile(path, basename(path), linkIndex.getContent(path) ?? "");
-    }
+    this.searchLikeIndex(changed, removed);
 
     await this.enqueue(() => this.updateOpenNotes(vault));
     if (this.vault !== vault) return;
@@ -894,16 +913,38 @@ class VaultStore {
    * the write queue, where none of these can happen meanwhile.
    */
   private async updateOpenNotes(vault: VaultConfig) {
-    const missing = () => this.openFiles.filter((f) => !f.draft && !findEntry(this.tree, f.path));
-    // "Could not look" is not "gone"
-    if (missing().length > 0 && (await this.refreshTree()) !== null) return;
-    if (this.vault !== vault) return;
+    if (!(await this.followCapitals(vault))) return;
     // Deleted outside the app. Text typed since then is kept (the next save
     // writes the note back); otherwise the note closes
-    for (const file of missing()) if (!file.dirty) this.dropOpenFile(file.path);
+    for (const file of this.missing()) if (!file.dirty) this.dropOpenFile(file.path);
     await this.showAsOnDisk(
       this.openFiles.filter((f) => (linkIndex.getContent(f.path) ?? f.lastSynced) !== f.lastSynced),
     );
+  }
+
+  /** Open notes that are not where they were, by the last listing. */
+  private missing(): OpenFile[] {
+    return this.openFiles.filter((f) => !f.draft && !findEntry(this.tree, f.path));
+  }
+
+  /**
+   * On the write queue: an open note that another program renamed, or whose
+   * folder it renamed, only in its capitals goes along. Where these do not
+   * tell names apart, the note can still be read and saved under the old name,
+   * and a click in the tree would open it a second time (#232). False if the
+   * vault could not be listed: "could not look" is not "gone".
+   */
+  private async followCapitals(vault: VaultConfig): Promise<boolean> {
+    if (this.missing().length === 0) return true;
+    if ((await this.refreshTree()) !== null || this.vault !== vault) return false;
+    const notes = collectNotes(this.tree);
+    for (const file of this.missing()) {
+      const key = pathKey(file.path).toLowerCase();
+      const [now, ...more] = notes.filter((note) => pathKey(note.path).toLowerCase() === key);
+      if (!now || more.length > 0 || this.openAt(now.path)) continue;
+      if (await readFile(file.path).then(() => true, () => false)) this.retarget(file, now.path);
+    }
+    return this.vault === vault;
   }
 
   // ------------------------------------------------------------------- sync
@@ -918,6 +959,7 @@ class VaultStore {
    *   sync pass saw (checked by the backend, right before it writes);
    * - an open note without unsaved text is given the new text *before* the
    *   file is written, so anything typed from that moment sits on top of it;
+   * - a rename in capitals takes the open notes along, unsaved text and all;
    * - `wanted` is asked when the change's turn comes, not when it is handed
    *   in: it may have waited, and the user may have disconnected meanwhile (#182);
    * - a download (a picture, mostly) has a queue of its own, so that saving
@@ -944,6 +986,16 @@ class VaultStore {
       });
       this.downloads = run.catch(() => {});
       return run;
+    }
+
+    if (change.kind === "respell") {
+      const newPath = toAbsolute(vault.path, change.to);
+      return this.enqueue(async (): Promise<ApplyResult> => {
+        if (!wanted() || !(await syncRespell(change.path, change.to))) return "skipped";
+        // No text changes, so what is typed but not saved goes along
+        for (const file of this.openBelow(path)) this.retarget(file, newPath + file.path.slice(path.length));
+        return "applied";
+      }, path, newPath);
     }
 
     return this.enqueue(async (): Promise<ApplyResult> => {
@@ -1044,8 +1096,12 @@ class VaultStore {
 
   /** `dirAsOnDisk`, which has to know the folders: also right after the start, before they are listed (#206). */
   private async typedDir(vault: VaultConfig, typed: string): Promise<string> {
-    if (!this.listed) await this.refreshTree();
-    return dirAsOnDisk(this.tree, vault.path, typed);
+    if (this.listed) return dirAsOnDisk(this.tree, vault.path, typed);
+    // Not through `refreshTree`: after a first listing that failed, it opens
+    // the vault again, which begins with an empty tree (#243)
+    const tree = await listFiles(vault.path).catch(() => null);
+    if (tree && this.vault === vault && !this.listed && !this.gathering) void this.listAgain();
+    return dirAsOnDisk(tree ?? this.tree, vault.path, typed);
   }
 
   /** Folder new quick notes go to (Settings → quick-notes folder; "" = the vault itself). */

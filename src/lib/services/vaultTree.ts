@@ -2,6 +2,7 @@
  * Read-only walks over the vault file tree (`VaultEntry[]` from `list_files`).
  */
 import type { VaultEntry } from "../types";
+import { legalPath } from "./noteNames";
 import { noteExt, pathKey, toAbsolute } from "./paths";
 
 /** The tree entry for a path, or null. Tolerates a UNC prefix or mixed separators on either side. */
@@ -42,19 +43,24 @@ function sameOnDisk(a: string, b: string): boolean {
  * and the backend refuses a path that is spelled differently from the disk;
  * links written into notes must use the real spelling too, or they break on
  * a device that does tell capitals apart. The part of the path that does not
- * exist yet is returned as given. A "." is no folder: with it, the note would
- * have a second path (#206).
+ * exist yet gets the names that a new folder may have: in one called
+ * `target` or `.journal`, no list would show a note (#233). A "." is no
+ * folder: with it, the note would have a second path (#206).
  */
 export function folderAsOnDisk(tree: VaultEntry[], relDir: string): string {
   let level: VaultEntry[] | null = tree;
   return relDir
     .split("/")
     .filter((part) => part && part !== ".")
-    .map((part) => {
+    .flatMap((part) => {
       const folders: VaultEntry[] = level?.filter((e) => e.is_dir) ?? [];
-      const hit = folders.find((e) => e.name === part) ?? folders.find((e) => sameOnDisk(e.name, part));
+      const onDisk = (name: string) =>
+        folders.find((e) => e.name === name) ?? folders.find((e) => sameOnDisk(e.name, name));
+      const [legal] = legalPath(part);
+      const hit = onDisk(part) ?? (legal && onDisk(legal));
+      if (!hit && !legal) return [];
       level = hit ? (hit.children ?? []) : null;
-      return hit ? hit.name : part;
+      return hit ? hit.name : legal;
     })
     .join("/");
 }
@@ -142,9 +148,6 @@ export function collectFolders(tree: VaultEntry[]): FolderInfo[] {
  * start a second folder, and the two are one folder on a Mac or a PC.
  */
 export function attachmentDirAsOnDisk(tree: VaultEntry[], setting: string): string {
-  const parts = setting
-    .split(/[/\\]/)
-    .map((part) => part.trim())
-    .filter((part) => part && part !== ".");
-  return folderAsOnDisk(tree, (parts.length > 0 ? parts : ["attachments"]).join("/"));
+  const parts = setting.split(/[/\\]/).map((part) => part.trim());
+  return folderAsOnDisk(tree, parts.join("/")) || folderAsOnDisk(tree, "attachments");
 }

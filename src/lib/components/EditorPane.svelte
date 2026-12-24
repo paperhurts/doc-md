@@ -9,6 +9,7 @@
   import FormattingToolbar from "./FormattingToolbar.svelte";
   import type { SelectionInfo, FormatAction } from "../editor/toolbar";
   import { savePastedImage, resolveImageSrc } from "../services/images";
+  import { attachmentDirAsOnDisk } from "../services/vaultTree";
   import { isKanbanContent } from "../services/kanban";
   import KanbanBoard from "./KanbanBoard.svelte";
   import { isTranscriptionContent } from "../services/transcription";
@@ -114,7 +115,7 @@
       const { markdown } = await savePastedImage(
         blob,
         vaultStore.vault.path,
-        settingsStore.settings.attachmentFolder,
+        attachmentDirAsOnDisk(vaultStore.tree, settingsStore.settings.attachmentFolder),
       );
       vaultStore.refreshTree();
       return markdown;
