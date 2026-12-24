@@ -15,7 +15,8 @@ import { isTauri } from "./env";
 import { emitMockEvent, MOCK_VAULT_PATH } from "./mock";
 import { listenEvent } from "./events";
 import { imageFileName, markdownImageLink } from "./images";
-import { writeBinaryFile, getCurrentVault } from "./tauri";
+import { getCurrentVault, listFiles, writeBinaryFile } from "./tauri";
+import { attachmentDirAsOnDisk } from "./vaultTree";
 import { vaultStore } from "../stores/vault.svelte";
 import { settingsStore } from "../stores/settings.svelte";
 import { editorBridge } from "../stores/editorBridge.svelte";
@@ -93,7 +94,7 @@ export async function triggerCapture(now: Date = new Date()): Promise<void> {
   const saved = await saveCapturedImage(
     MOCK_PNG_BASE64,
     vaultPath,
-    settingsStore.settings.attachmentFolder,
+    attachmentDirAsOnDisk(vaultStore.tree, settingsStore.settings.attachmentFolder),
     now,
   );
   emitMockEvent("screenshot-captured", saved);
@@ -210,11 +211,11 @@ export async function completeCaptureFromOverlay(rect: CaptureRect, dpr: number)
   const base64 = await finishCapture(physical);
   const vault = await getCurrentVault();
   if (!vault) return false;
-  const saved = await saveCapturedImage(
-    base64,
-    vault.path,
-    settingsStore.settings.attachmentFolder,
-  );
+  // This window has no file tree of its own. A vault that cannot be listed
+  // just now still gets the picture, in the folder as Settings spells it
+  const tree = await listFiles(vault.path).catch(() => []);
+  const folder = attachmentDirAsOnDisk(tree, settingsStore.settings.attachmentFolder);
+  const saved = await saveCapturedImage(base64, vault.path, folder);
   await emitCaptured(saved);
   return true;
 }

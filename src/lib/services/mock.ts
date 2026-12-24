@@ -4,6 +4,7 @@
  * and tests can exercise real flows without IPC.
  */
 import type { DeletedNote, DeletedOutcome, FileRead, VaultEntry } from "../types";
+import type { SaveAnswer } from "./tauri";
 
 export const MOCK_VAULT_PATH = "C:\\demo-vault";
 export const MOCK_VAULT_NAME = "demo-vault";
@@ -199,6 +200,16 @@ function nameOf(path: string): string {
   return i === -1 ? path : path.slice(i + 1);
 }
 
+/** What the backend says to a file that is there and is not text. */
+const NOT_TEXT = "Read error: stream did not contain valid UTF-8";
+
+/** Give every path that is `path` or lies in that folder to `change`. */
+function eachBelow(path: string, change: (path: string) => void) {
+  for (const known of [...textFiles.keys(), ...binaryFiles.keys(), ...dirs]) {
+    if (known === path || known.startsWith(`${path}\\`)) change(known);
+  }
+}
+
 /** All known directory paths under root, implied by files + explicit dirs. */
 function allDirs(root: string): Set<string> {
   const out = new Set<string>();
@@ -214,13 +225,23 @@ function allDirs(root: string): Set<string> {
   return out;
 }
 
+/** The folder the app has open. */
+let openVaultPath = MOCK_VAULT_PATH;
+onMockReset(() => (openVaultPath = MOCK_VAULT_PATH));
+
 export const mockBackend = {
   async getCurrentVault(): Promise<{ path: string; name: string } | null> {
     return { path: MOCK_VAULT_PATH, name: MOCK_VAULT_NAME };
   },
 
   async setCurrentVault(path: string): Promise<{ path: string; name: string }> {
+    openVaultPath = path;
     return { path, name: nameOf(path) || path };
+  },
+
+  /** The open vault's folder (mock sync works in whichever is open). */
+  get vaultPath(): string {
+    return openVaultPath;
   },
 
   async listFiles(vaultPath: string): Promise<VaultEntry[]> {
@@ -251,8 +272,8 @@ export const mockBackend = {
 
   async readFile(filePath: string): Promise<string> {
     const content = textFiles.get(filePath);
-    if (content === undefined) throw new Error(`File not found: ${filePath}`);
-    return content;
+    if (content !== undefined) return content;
+    throw new Error(binaryFiles.has(filePath) ? NOT_TEXT : `File not found: ${filePath}`);
   },
 
   /** As the backend's `read_files`: answers in the order asked, an error entry for a file that is not there. */
@@ -265,9 +286,28 @@ export const mockBackend = {
     });
   },
 
+  /** As the backend's `save_file`: only over the text that was last seen there. */
+  async saveFile(filePath: string, content: string, seen: string): Promise<SaveAnswer> {
+    if (binaryFiles.has(filePath)) throw new Error(NOT_TEXT);
+    const now = textFiles.get(filePath);
+    if (now === undefined) return { kind: "gone" };
+    if (now !== content) {
+      if (now !== seen) return { kind: "changed", text: now };
+      await mockBackend.writeFile(filePath, content);
+    }
+    return { kind: "saved" };
+  },
+
+  /** Not a command: every write of text ends here, so that a test can hold it back or let it fail. */
   async writeFile(filePath: string, content: string): Promise<void> {
     textFiles.set(filePath, content);
     mtimes.set(filePath, Date.now());
+  },
+
+  async createFile(filePath: string, content: string): Promise<boolean> {
+    if (textFiles.has(filePath) || binaryFiles.has(filePath) || dirs.has(filePath)) return false;
+    await mockBackend.writeFile(filePath, content);
+    return true;
   },
 
   async writeBinaryFile(filePath: string, contentsBase64: string): Promise<void> {
@@ -277,10 +317,10 @@ export const mockBackend = {
   },
 
   async deleteFile(filePath: string): Promise<void> {
-    mtimes.delete(filePath);
-    if (!textFiles.delete(filePath) && !binaryFiles.delete(filePath)) {
-      dirs.delete(filePath);
-    }
+    // A folder goes with everything in it
+    eachBelow(filePath, (path) => {
+      for (const all of [mtimes, textFiles, binaryFiles, dirs]) all.delete(path);
+    });
   },
 
   // ---- Recently deleted, as `src-tauri/src/deleted.rs` does it: a note is
@@ -340,26 +380,21 @@ export const mockBackend = {
   async renameFile(oldPath: string, newPath: string): Promise<void> {
     // Like the real backend: a rename never replaces another file
     if (oldPath !== newPath && (textFiles.has(newPath) || binaryFiles.has(newPath))) {
-      throw new Error(`Rename error: ${newPath} already exists`);
+      throw new Error(`"${nameOf(newPath)}" already exists`);
     }
-    // A rename keeps the file's modified time
-    const mtime = mtimes.get(oldPath);
-    mtimes.delete(oldPath);
-    if (mtime !== undefined) mtimes.set(newPath, mtime);
-
-    const text = textFiles.get(oldPath);
-    if (text !== undefined) {
-      textFiles.delete(oldPath);
-      textFiles.set(newPath, text);
-      return;
-    }
-    const bin = binaryFiles.get(oldPath);
-    if (bin !== undefined) {
-      binaryFiles.delete(oldPath);
-      binaryFiles.set(newPath, bin);
-      return;
-    }
-    throw new Error(`File not found: ${oldPath}`);
+    let found = false;
+    // A folder takes everything in it along, and files keep their modified times
+    eachBelow(oldPath, (path) => {
+      found = true;
+      const target = newPath + path.slice(oldPath.length);
+      for (const all of [mtimes, textFiles, binaryFiles] as Map<string, unknown>[]) {
+        if (!all.has(path)) continue;
+        all.set(target, all.get(path));
+        all.delete(path);
+      }
+      if (dirs.delete(path)) dirs.add(target);
+    });
+    if (!found) throw new Error(`File not found: ${oldPath}`);
   },
 
   async createDirectory(dirPath: string): Promise<void> {

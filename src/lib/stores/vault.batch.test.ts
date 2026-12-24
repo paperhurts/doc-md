@@ -10,6 +10,7 @@ import { linkIndex } from "../services/indexer";
 import { searchIndex } from "../services/search";
 import { compareCards } from "../services/noteCards";
 import { isPinned, setFlag } from "../services/frontmatter";
+import { dialogStore } from "./dialogs.svelte";
 
 const V = MOCK_VAULT_PATH;
 const WELCOME = `${V}\\Welcome.md`;
@@ -20,6 +21,14 @@ const GROCERIES = `${V}\\inbox\\Groceries.md`;
 const onDisk = (path: string) => mockBackend.readFile(path);
 const exists = (path: string) => onDisk(path).then(() => true, () => false);
 const modifiedOf = (path: string) => vaultStore.notes.find((n) => n.path === path)?.modified;
+
+/** Something else is being written; call the result when it is done. */
+function busy(): () => void {
+  let done!: () => void;
+  const written = new Promise<void>((resolve) => (done = resolve));
+  void vaultStore.queued(() => written);
+  return done;
+}
 
 beforeEach(async () => {
   localStorage.clear();
@@ -33,6 +42,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  while (dialogStore.current) dialogStore.cancel();
   vi.useRealTimers();
   vi.restoreAllMocks();
   window.history.replaceState(null, "", "/");
@@ -148,6 +158,61 @@ describe("deleteNotes", () => {
     const { ids } = await vaultStore.deleteNotes([draft.path]);
     expect(ids).toHaveLength(1);
     expect((await mockBackend.deletedList())[0].text).toBe("a thought");
+  });
+
+  it("a new note with nothing but a title is one, too, also before its first save (#213)", async () => {
+    const draft = vaultStore.createDraft(`${V}\\inbox`)!;
+    await vaultStore.renameToTitle(draft.path, "Dentist Thursday");
+    const { ids, failed } = await vaultStore.deleteNotes([draft.path]);
+    expect({ kept: ids.length, failed }).toEqual({ kept: 1, failed: [] });
+    expect((await mockBackend.deletedList()).map((n) => n.path)).toEqual(["inbox/Dentist Thursday.md"]);
+    await vaultStore.flushAll();
+    expect(await exists(`${V}\\inbox\\Dentist Thursday.md`)).toBe(false);
+  });
+
+  it("a new note leaves the screen at once, and the next one keeps out of its way (#255)", async () => {
+    const written = busy();
+    const draft = vaultStore.createDraft(`${V}\\inbox`)!;
+    vaultStore.updateContent(draft.path, "a thought");
+    const deleting = vaultStore.deleteNotes([draft.path]);
+    expect(vaultStore.openFiles).toHaveLength(0);
+    const next = vaultStore.createDraft(`${V}\\inbox`)!;
+    vaultStore.updateContent(next.path, "another one");
+    written();
+    expect((await deleting).failed).toEqual([]);
+    expect(vaultStore.activeFile?.content).toBe("another one");
+    await vaultStore.saveAll();
+    expect(await onDisk(vaultStore.activeFilePath!)).toBe("another one");
+    expect((await mockBackend.deletedList()).map((n) => n.text)).toEqual(["a thought"]);
+  });
+
+  it("a new note that cannot be saved comes back with its text, once", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const draft = vaultStore.createDraft(`${V}\\inbox`)!;
+    vaultStore.updateContent(draft.path, "a thought");
+    vi.spyOn(mockBackend, "writeFile").mockRejectedValue(new Error("disk full"));
+    expect(await vaultStore.deleteNotes([draft.path])).toEqual({ ids: [], failed: [draft.path] });
+    expect(vaultStore.openFiles.map((f) => f.content)).toEqual(["a thought"]);
+    expect(vaultStore.activeFile?.content).toBe("a thought");
+    vi.restoreAllMocks();
+    await vaultStore.saveAll();
+    expect(await onDisk(vaultStore.activeFilePath!)).toBe("a thought");
+  });
+
+  it("a note that somebody else changed meanwhile goes as it is on the disk, with what was typed here", async () => {
+    await mockBackend.writeFile(IDEAS, "one\n\ntwo\n\nthree");
+    await vaultStore.openFile(IDEAS, "Ideas.md");
+    vaultStore.updateContent(IDEAS, "one\n\ntwo\n\nthree, typed");
+    await mockBackend.writeFile(IDEAS, "one, synced\n\ntwo\n\nthree");
+    await vaultStore.deleteNotes([IDEAS]);
+    expect((await mockBackend.deletedList())[0].text).toBe("one, synced\n\ntwo\n\nthree, typed");
+  });
+
+  it("deleteNote says so if it did not work", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(mockBackend, "deletedPut").mockRejectedValue(new Error("no app data folder"));
+    expect(await vaultStore.deleteNote(IDEAS)).toBe(false);
+    expect(dialogStore.current?.title).toBe("1 note could not be deleted. It is still where it was.");
   });
 
   it("deleting one note goes the same way", async () => {
@@ -272,6 +337,38 @@ describe("editNotes", () => {
     expect(isPinned(await onDisk(IDEAS))).toBe(true);
     expect(isPinned(await onDisk(BOOKS))).toBe(true);
     expect(isPinned(linkIndex.getContent(WELCOME)!)).toBe(false);
+  });
+
+  it("somebody else writes to a note in between: both changes are in it (#203)", async () => {
+    const real = mockBackend.saveFile.bind(mockBackend);
+    vi.spyOn(mockBackend, "saveFile").mockImplementationOnce(async (path, text, seen) => {
+      await mockBackend.writeFile(IDEAS, "from another device");
+      return real(path, text, seen);
+    });
+    expect(await vaultStore.editNotes([IDEAS, BOOKS], pin)).toEqual({ failed: [] });
+    const both = "---\npinned: true\n---\n\nfrom another device";
+    expect(await onDisk(IDEAS)).toBe(both);
+    expect(linkIndex.getContent(IDEAS)).toBe(both);
+  });
+
+  it.each([true, false])("leaves it to the caller to say what failed (note open: %s)", async (open) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    if (open) await vaultStore.openFile(IDEAS, "Ideas.md");
+    vi.spyOn(mockBackend, "writeFile").mockRejectedValue(new Error("disk full"));
+    expect(await vaultStore.editNotes([IDEAS], pin)).toEqual({ failed: [IDEAS] });
+    expect(dialogStore.current).toBeNull();
+    // Said once is enough: the auto-save that tries again does not repeat it
+    expect(vaultStore.openFiles.map((f) => f.saveFailed)).toEqual(open ? [true] : []);
+  });
+
+  it("a note that was opened while this waited its turn is changed as well", async () => {
+    const written = busy();
+    const editing = vaultStore.editNotes([IDEAS], pin);
+    vaultStore.openFiles.push({ path: IDEAS, name: "Ideas.md", content: "typed", dirty: true, lastSynced: await onDisk(IDEAS) });
+    written();
+    expect(await editing).toEqual({ failed: [] });
+    expect(await onDisk(IDEAS)).toBe("---\npinned: true\n---\n\ntyped");
+    expect(vaultStore.openFiles[0].dirty).toBe(false);
   });
 
   it("an open note is changed through its text on the screen", async () => {

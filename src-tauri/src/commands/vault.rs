@@ -1,8 +1,24 @@
+use super::files::is_skipped_name;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 use tokio::sync::Mutex;
+
+/// Names that are none on Windows, and lead somewhere else: into a hidden
+/// stream (`:`, #202), or out of the vault. In a path of the long form
+/// (`\\?\C:\…`) a `/` does not separate names, neither for Rust nor in
+/// Windows' own rules, but `canonicalize` treats it as if it did: what was
+/// checked and what is then opened would be two different files (#231).
+fn refuse_no_names(path: &str) -> Result<(), String> {
+    let no_name = |part: std::path::Component| {
+        matches!(part, std::path::Component::Normal(name) if name.to_string_lossy().contains([':', '/']))
+    };
+    if cfg!(windows) && Path::new(path).components().any(no_name) {
+        return Err(format!("A name cannot contain \":\" or \"/\" on Windows: {}", path));
+    }
+    Ok(())
+}
 
 /// Validate that a filesystem path is within the vault boundary.
 /// For paths that don't exist yet (a first screenshot into a not-yet-created
@@ -11,7 +27,12 @@ use tokio::sync::Mutex;
 /// canonicalization, so any `.`/`..` in it is refused rather than resolved —
 /// on Windows a lexical `..` after a nonexistent component would otherwise
 /// escape the vault before the containment check.
+///
+/// A `:` in a name is refused on Windows. There, `Meeting: plan.md` is not a
+/// file but a hidden stream of one called `Meeting`: it can be written and
+/// read, and no list ever shows it (#202).
 pub(crate) fn canonicalize_or_parent(path: &str) -> Result<PathBuf, String> {
+    refuse_no_names(path)?;
     if let Ok(canon) = fs::canonicalize(path) {
         return Ok(canon);
     }
@@ -51,7 +72,45 @@ pub(crate) fn resolve_within(vault_root: &Path, path: &str) -> Result<PathBuf, S
     if !requested.starts_with(vault_root) {
         return Err(format!("Path is outside the vault: {}", path));
     }
+    if let Some(name) = hidden_by_spelling(vault_root, Path::new(path)) {
+        return Err(format!("\"{name}\" is a folder here that doc-md hides, however it is spelled. Choose another name"));
+    }
     Ok(requested)
+}
+
+/// A folder that was asked for as `Target` and is the `target` that doc-md
+/// hides: a note in there would be in no list, no search and no sync (#244).
+/// A link that leads to such a folder has a name of its own, and is shown.
+fn hidden_by_spelling(vault_root: &Path, asked: &Path) -> Option<String> {
+    asked.ancestors().find_map(|step| {
+        let typed = step.file_name()?.to_string_lossy().into_owned();
+        let hidden = typed.to_lowercase();
+        if is_skipped_name(&typed) || !is_skipped_name(&hidden) {
+            return None;
+        }
+        let real = fs::canonicalize(step).ok()?;
+        let folder = fs::canonicalize(step.parent()?).ok()?;
+        (folder.starts_with(vault_root) && real == folder.join(&hidden)).then_some(hidden)
+    })
+}
+
+/// The same for what is deleted or renamed: the entry at `path` itself. Only
+/// the folder it is in is resolved. Its own name stays as it was typed, so
+/// that a link is a link and not what it leads to (#218), and so that a new
+/// name may differ from the old one in nothing but its capitals (#220).
+pub(crate) fn entry_within(vault_root: &Path, path: &str) -> Result<PathBuf, String> {
+    refuse_no_names(path)?;
+    let entry = Path::new(path);
+    let (Some(folder), Some(name)) = (entry.parent(), entry.file_name()) else {
+        return Err(format!("Cannot resolve path: {}", path));
+    };
+    let folder = resolve_within(vault_root, &folder.to_string_lossy())?;
+    let entry = folder.join(name);
+    // Whatever the name was: what comes out is one more step down
+    if entry.parent() != Some(folder.as_path()) {
+        return Err(format!("Path is outside the vault: {}", path));
+    }
+    Ok(entry)
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -213,7 +272,7 @@ pub async fn set_current_vault(
 #[cfg(test)]
 mod tests {
     use super::{
-        canonicalize_or_parent, ensure_vault_dir, resolve_within, VaultConfig, VaultState,
+        canonicalize_or_parent, ensure_vault_dir, entry_within, resolve_within, VaultConfig, VaultState,
         MOBILE_VAULT_NAME,
     };
     use std::fs;
@@ -289,6 +348,101 @@ mod tests {
 
     fn wait<T>(future: impl std::future::Future<Output = T>) -> T {
         tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(future)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_slash_in_a_long_form_path_leads_nowhere() {
+        // In `\\?\C:\…` it is part of a name to Rust, and to Windows, but
+        // `canonicalize` takes it for a separator (#231)
+        let above = fs::canonicalize(unique_temp_dir("slash")).unwrap();
+        let root = above.join("vault");
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(above.join("victim.md"), "not in the vault").unwrap();
+        fs::write(root.join("sub").join("note.md"), "in the vault").unwrap();
+
+        let long = root.to_string_lossy().to_string();
+        assert!(long.starts_with(r"\\?\"));
+        for tail in [r"\x/../../victim.md", r"\x/../../", r"\x/..", r"\sub/note.md", r"\sub/../../victim.md", "/../victim.md"] {
+            let path = format!("{long}{tail}");
+            assert!(entry_within(&root, &path).is_err(), "delete, rename: {path}");
+            assert!(resolve_within(&root, &path).is_err(), "read, write: {path}");
+        }
+        // As it is written everywhere else, a slash is a separator
+        let short = long.trim_start_matches(r"\\?\").to_string();
+        let note = root.join("sub").join("note.md");
+        assert_eq!(resolve_within(&root, &format!("{short}/sub/note.md")), Ok(note.clone()));
+        assert_eq!(entry_within(&root, &format!("{short}/sub/note.md")), Ok(note));
+        let _ = fs::remove_dir_all(&above);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_colon_never_leads_into_a_hidden_stream() {
+        let root = unique_temp_dir("colon");
+        fs::write(root.join("Meeting"), "").unwrap();
+        // It works, and that is the trap
+        fs::write(root.join("Meeting: plan.md"), "hidden").unwrap();
+        let canonical = fs::canonicalize(&root).unwrap();
+        for dir in [&root, &canonical] {
+            let refused = |name: &str| resolve_within(&canonical, &dir.join(name).to_string_lossy()).unwrap_err();
+            assert!(refused("Meeting: plan.md").contains("cannot contain"), "{}", refused("Meeting: plan.md"));
+            assert!(refused("New: folder\\Plan.md").contains("cannot contain"));
+            let entry = dir.join("Meeting: plan.md");
+            assert!(entry_within(&canonical, &entry.to_string_lossy()).unwrap_err().contains("cannot contain"));
+            // The one after the drive letter is none in a name
+            assert!(resolve_within(&canonical, &dir.join("Plan.md").to_string_lossy()).is_ok());
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_entry_is_something_in_the_vault() {
+        let base = unique_temp_dir("entry");
+        let root = fs::canonicalize(&base).unwrap().join("vault");
+        fs::create_dir_all(&root).unwrap();
+        let entry = |path: std::path::PathBuf| entry_within(&root, &path.to_string_lossy());
+        assert_eq!(entry(root.join("New").join("Plan.md")), Ok(root.join("New").join("Plan.md")));
+        // Neither the vault itself, nor anything beside or above it
+        for outside in [root.clone(), root.join(".."), root.join("..").join("x.md"), root.join("sub").join(".."), base.join("x.md")] {
+            assert!(entry(outside.clone()).is_err(), "{}", outside.display());
+        }
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn another_spelling_does_not_lead_into_a_hidden_folder() {
+        // #244: a note in there would be in no list, no search and no sync
+        let root = fs::canonicalize(unique_temp_dir("hidden-spelling")).unwrap();
+        for folder in ["target", "node_modules", "Work", "Work/target"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        let one_spelling = root.join("TARGET").exists();
+        let to = |path: &str| resolve_within(&root, &root.join(path).to_string_lossy());
+        for path in ["Target/Plan.md", "Node_Modules/new/a.png", "Work/TARGET/Plan.md"] {
+            let path = path.replace('/', std::path::MAIN_SEPARATOR_STR);
+            if one_spelling {
+                assert!(to(&path).unwrap_err().contains("hides"), "{path}");
+                assert!(entry_within(&root, &root.join(&path).to_string_lossy()).is_err(), "{path}");
+            } else {
+                assert_eq!(to(&path), Ok(root.join(&path)));
+            }
+        }
+        // What the vault itself is in does not matter
+        let below = root.join("target").join("vault");
+        fs::create_dir_all(below.join("target")).unwrap();
+        let respelled = root.join("Target").join("vault");
+        if one_spelling {
+            assert!(resolve_within(&below, &respelled.join("target").join("a.md").to_string_lossy()).is_ok());
+            assert!(resolve_within(&below, &respelled.join("Target").join("a.md").to_string_lossy()).is_err());
+        }
+        fs::remove_dir_all(&below).unwrap();
+        // By its own name it is what somebody asked for, and a visible one is a folder like any other
+        assert_eq!(to("target"), Ok(root.join("target")));
+        fs::remove_dir(root.join("target")).unwrap();
+        fs::create_dir(root.join("Target")).unwrap();
+        assert_eq!(to("Target"), Ok(root.join("Target")));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

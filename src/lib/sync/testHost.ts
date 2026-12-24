@@ -13,7 +13,7 @@ import type {
   ApplyResult,
   HttpMethod,
   LocalChange,
-  LocalFile,
+  LocalScan,
   RelPath,
   Sha,
   SyncHost,
@@ -38,6 +38,10 @@ export class MemoryVault implements SyncHost {
   beforeApply: ((change: LocalChange) => void) | null = null;
   /** Files that exist but cannot be read right now (locked by another program, no permission). */
   unreadable = new Set<RelPath>();
+  /** Files or folders that the scan leaves out, with everything in them: a link, or not to be looked at. */
+  leftOut = new Map<RelPath, LocalScan["leftOut"][number]["why"]>();
+  /** A disk that does not tell capitals apart, like that of Windows and macOS: a path spelled in another way is refused. */
+  oneSpelling = false;
   /** Sizes to report from the scan instead of the real ones (a "60 MB" file without 60 MB). */
   reportedSize = new Map<RelPath, number>();
   /** Every change made to the vault by sync, in order. */
@@ -90,12 +94,16 @@ export class MemoryVault implements SyncHost {
     }
   }
 
-  async scan(): Promise<LocalFile[]> {
-    return [...this.files].map(([path, file]) => ({
-      path,
-      size: this.reportedSize.get(path) ?? file.bytes.length,
-      modified: file.modified,
-    }));
+  async scan(): Promise<LocalScan> {
+    const left = [...this.leftOut.keys()];
+    const files = [...this.files]
+      .filter(([path]) => !left.some((out) => path === out || path.startsWith(`${out}/`)))
+      .map(([path, file]) => ({
+        path,
+        size: this.reportedSize.get(path) ?? file.bytes.length,
+        modified: file.modified,
+      }));
+    return { files, leftOut: [...this.leftOut].map(([path, why]) => ({ path, why })) };
   }
 
   async hash(paths: RelPath[]): Promise<Record<RelPath, Sha | null>> {
@@ -129,6 +137,8 @@ export class MemoryVault implements SyncHost {
     // Like the real backend: a file that cannot be read cannot be checked, so it is not replaced
     if (this.unreadable.has(change.path)) return "skipped";
     if (this.busy.has(change.path)) return "skipped";
+    if (change.kind === "respell") return this.respell(change);
+    if (this.oneSpelling && this.spelledOtherwise(change.path)) return "skipped";
     if (this.shaOf(change.path) !== change.expect) return "skipped";
 
     if (change.kind === "delete") {
@@ -140,6 +150,37 @@ export class MemoryVault implements SyncHost {
       if (res.status !== 200) throw new Error(`download failed: ${res.status}`);
       const body = JSON.parse(res.body) as { content: string };
       this.write(change.path, base64ToBytes(body.content), change.modified ?? this.time);
+    }
+    this.applied.push(change);
+    return "applied";
+  }
+
+  /** Is `path`, or a folder on the way to it, here in other capitals? (`inside` in src-tauri/src/sync/files.rs) */
+  private spelledOtherwise(path: RelPath): boolean {
+    const parts = path.split("/");
+    return [...this.paths(), ...this.leftOut.keys()].some((other) =>
+      other.split("/").some((name, i, names) => {
+        const [here, wanted] = [names, parts].map((all) => all.slice(0, i + 1).join("/"));
+        return here !== wanted && here.toLowerCase() === wanted.toLowerCase();
+      }),
+    );
+  }
+
+  private respell(change: Extract<LocalChange, { kind: "respell" }>): ApplyResult {
+    const { path: from, to } = change;
+    if (this.leftOut.has(from)) throw new Error(`Path goes through a link: ${from}`);
+    const all = [...this.paths(), ...this.leftOut.keys()];
+    const within = (folder: RelPath) => all.filter((path) => path === folder || path.startsWith(`${folder}/`));
+    if (within(from).length === 0 || within(to).length > 0 || from.toLowerCase() !== to.toLowerCase()) return "skipped";
+    const move = <T>(entries: Map<RelPath, T>, path: RelPath) => {
+      if (!entries.has(path)) return;
+      const entry = entries.get(path)!;
+      entries.delete(path);
+      entries.set(to + path.slice(from.length), entry);
+    };
+    for (const path of within(from)) {
+      move(this.files, path);
+      move(this.leftOut, path);
     }
     this.applied.push(change);
     return "applied";

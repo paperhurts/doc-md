@@ -8,7 +8,7 @@ import { syncStore } from "../stores/sync.svelte";
 import { vaultStore } from "../stores/vault.svelte";
 import { settingsStore } from "../stores/settings.svelte";
 import { dialogStore } from "../stores/dialogs.svelte";
-import { resetMock } from "../services/mock";
+import { mockBackend, resetMock } from "../services/mock";
 import { MOCK_ASLEEP, mockKeychain, mockSync } from "../services/mockSync";
 
 const TOKEN = "github_pat_TESTONLY_not_a_real_token_1234567890";
@@ -238,6 +238,27 @@ describe("a keychain that cannot be read (#158)", () => {
     expect(text()).toContain("sid/notes");
   });
 
+  let opened: { label?: string | null; keychain: boolean; tryAgain?: boolean } | null = null;
+  it("while the vault is still being opened it says that, and does not speak of the keychain", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const list = mockBackend.listFiles.bind(mockBackend);
+    await restartedWith(() => {
+      vi.spyOn(mockBackend, "listFiles").mockImplementationOnce((path) => held.then(() => list(path)));
+      // Once it can be asked, it has nothing to say for itself
+      setTimeout(() => {
+        opened = {
+          label: q('[data-testid="sync-status"]')?.textContent,
+          keychain: text().includes("keychain"),
+          tryAgain: button("Try again")?.disabled,
+        };
+        release();
+      }, 20);
+    });
+    expect(opened).toEqual({ label: "Opening your notes…", keychain: false, tryAgain: true });
+    expect(q('[data-testid="sync-status"]')?.textContent).toBe("Synced just now");
+  });
+
   it("while the keychain has not answered it says so, and carries on once it has", async () => {
     await restartedWith(() => mockKeychain.waits());
 
@@ -248,5 +269,35 @@ describe("a keychain that cannot be read (#158)", () => {
     await settle();
 
     expect(q('[data-testid="sync-status"]')?.textContent).toBe("Synced just now");
+  });
+});
+
+describe("a token that could not be removed (#187)", () => {
+  const LOCKED = "Could not remove the token from the keychain: it is locked";
+
+  it("is said above the form, also when the keychain cannot be read, until it is gone", async () => {
+    type("#sync-repo", "sid/notes");
+    type("#sync-token", TOKEN);
+    await submit();
+    click(button("Combine and sync"));
+    await settle();
+    vi.spyOn(mockSync, "disconnect").mockImplementationOnce(async (vault) => {
+      return mockSync.leaveToken(vault, LOCKED);
+    });
+    mockKeychain.fails(LOCKED);
+    await syncStore.disconnect();
+    await settle();
+
+    expect(text()).toContain("Nothing syncs any more, but the token is still on this phone.");
+    expect(text()).toContain(LOCKED);
+    // Not the keychain's own screen, which says that nothing was changed
+    expect(q('[data-testid="sync-unread"]')).toBeNull();
+    expect(q("#sync-token")).not.toBeNull();
+
+    click(button("Remove token"));
+    await settle();
+    expect(q('[data-testid="sync-token-left"]')).toBeNull();
+    mockKeychain.answers();
+    expect((await mockSync.status()).connected).toBe(false);
   });
 });

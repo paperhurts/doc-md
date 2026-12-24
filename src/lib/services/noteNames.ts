@@ -1,3 +1,5 @@
+import { noteExt } from "./paths";
+
 /**
  * File-name rules for notes created or renamed in the app.
  *
@@ -6,8 +8,12 @@
  * silently replace another note.
  */
 
-/** Characters Windows forbids in file names, plus the ones that break `[[wikilinks]]`. */
-const ILLEGAL = /[\\/:*?"<>|[\]#^\u0000-\u001f\u007f]/g;
+/** Characters Windows forbids in file names. */
+const ILLEGAL = /[\\/:*?"<>|\u0000-\u001f\u007f]/g;
+/** The same right before a file's ending: "what?.md" is "what.md", not "what .md". */
+const ILLEGAL_BEFORE_ENDING = /[\\/:*?"<>|\u0000-\u001f\u007f]+(?=\.\w{1,8}\s*$)/;
+/** The ones that break `[[wikilinks]]`. */
+const BREAKS_LINKS = /[[\]#^]/g;
 /**
  * Device names Windows reserves. It reserves them with any extension too:
  * "aux.notes.md" is still the AUX device, so the match stops at the first dot.
@@ -23,7 +29,17 @@ const encoder = new TextEncoder();
  * nothing usable is left (the caller then keeps or generates a name).
  */
 export function sanitizeTitle(raw: string): string {
+  return legalName(raw.replace(BREAKS_LINKS, " "));
+}
+
+/**
+ * What was typed as the name of a file or folder, as a name that every system
+ * accepts; "" when nothing usable is left. On Windows an illegal one is not
+ * always refused: `Meeting: plan.md` is written where nobody finds it (#202).
+ */
+function legalName(raw: string): string {
   let name = raw
+    .replace(ILLEGAL_BEFORE_ENDING, "")
     .replace(ILLEGAL, " ")
     .replace(/\s+/g, " ")
     .trim()
@@ -32,11 +48,29 @@ export function sanitizeTitle(raw: string): string {
     .replace(/[. ]+$/, "");
   name = name.replace(RESERVED, "$&_");
   if (encoder.encode(name).length > MAX_BYTES) {
-    const chars = [...name];
-    while (chars.length && encoder.encode(chars.join("")).length > MAX_BYTES) chars.pop();
-    name = chars.join("").trim();
+    // The ending says what kind of file it is
+    const ending = /\.\w{1,8}$/.exec(name)?.[0] ?? "";
+    const chars = [...name.slice(0, name.length - ending.length)];
+    while (encoder.encode(chars.join("") + ending).length > MAX_BYTES) chars.pop();
+    name = chars.join("").trim() + ending;
   }
   return name;
+}
+
+/** Build folders, which the file list and sync leave out (`is_skipped_name` in Rust). */
+const NOT_LISTED = /^(node_modules|target)$/;
+
+/**
+ * The same for a name that may lead into folders ("Work/Plan"): the parts of
+ * the path, none if nothing usable is left. It cannot lead out of the folder
+ * it starts in, nor to where no list shows it (#217). `ending` is for a file
+ * that is typed without one.
+ */
+export function legalPath(raw: string, ending = ""): string[] {
+  const parts = raw.split(/[\\/]/).map(legalName).filter(Boolean);
+  const last = parts.pop();
+  if (last === undefined) return [];
+  return [...parts, noteExt(last) ? last : last + ending].map((name) => name.replace(NOT_LISTED, "$&_"));
 }
 
 /** Stem for an untitled note: `YYYY-MM-DD HHmm` in local time. */

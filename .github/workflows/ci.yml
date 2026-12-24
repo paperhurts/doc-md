@@ -35,6 +35,9 @@ jobs:
       - name: Build frontend
         run: npm run build
 
+      - name: Type-check, the .svelte files too
+        run: npm run check
+
       - name: Run frontend tests
         run: npm test
 

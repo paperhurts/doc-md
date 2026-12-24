@@ -123,8 +123,8 @@
     if (!dir) return;
     focusEditor = null;
     vaultStore.createDraft(dir, checklist ? "- [ ] " : "");
-    flushSync();
-    focusEditor?.(true);
+    flushSync(); // sets focusEditor, which the type checker cannot know
+    (focusEditor as ((atEnd?: boolean) => void) | null)?.(true);
   }
 
   /**

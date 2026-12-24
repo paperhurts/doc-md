@@ -5,8 +5,8 @@
  *
  * The heavy lifting (audio capture, Whisper) lives in Rust and streams
  * results via events:
- *   - `transcription-line`   {source, text, tMs, kind: "partial" | "final"}
- *   - `transcription-status` {state, message?}
+ *   - `transcription-line`   {session, source, text, tMs, kind: "partial" | "final"}
+ *   - `transcription-status` {session, state, message?}
  *   - `transcription-model-progress` {model, downloaded, total, done?, error?}
  *
  * Outside Tauri (browser, Vitest) a mock engine emits a canned script on an
@@ -20,6 +20,8 @@ import { settingsStore } from "../stores/settings.svelte";
 export type TranscriptSource = "mic" | "system";
 
 export interface TranscriptLineEvent {
+  /** Which recording it is from: the last words of one can come after the next has begun. */
+  session: string;
   source: TranscriptSource;
   text: string;
   /** Milliseconds since the listening session started. */
@@ -28,6 +30,8 @@ export interface TranscriptLineEvent {
 }
 
 export interface TranscriptionStatusEvent {
+  session: string;
+  /** `stopped`: nothing more comes, not even the last words. `error`: one source is lost, the other may go on. */
   state: "listening" | "stopped" | "error";
   message?: string;
 }
@@ -111,9 +115,11 @@ export function formatTranscriptLine(
 
 // ---- command wrappers (mock-backed outside Tauri) -------------------------
 
-export async function startTranscription(mic: boolean, system: boolean): Promise<void> {
-  if (!isTauri()) return mockStart(mic, system);
+/** `session` is a name for this recording that no other one has: its events carry it. */
+export async function startTranscription(session: string, mic: boolean, system: boolean): Promise<void> {
+  if (!isTauri()) return mockStart(session, mic, system);
   return await invoke("start_transcription", {
+    session,
     mic,
     system,
     model: settingsStore.settings.transcriptionModel,
@@ -146,6 +152,7 @@ const MOCK_SCRIPT: { source: TranscriptSource; text: string }[] = [
 
 const mockDownloaded = new Set<string>();
 let mockTimer: ReturnType<typeof setInterval> | null = null;
+let mockSession = "";
 let mockStartedAt = 0;
 let mockIndex = 0;
 let mockPhase: "partial" | "final" = "partial";
@@ -180,15 +187,17 @@ function mockDownload(model: string): void {
   setTimeout(step, 200);
 }
 
-function mockStart(mic: boolean, system: boolean): void {
+function mockStart(session: string, mic: boolean, system: boolean): void {
   if (!mic && !system) throw new Error("No audio source enabled");
   const model = settingsStore.settings.transcriptionModel;
   if (!mockDownloaded.has(model)) {
     throw new Error(`Model ${model} is not downloaded`);
   }
-  mockStop();
+  if (mockTimer) throw new Error("A transcription session is already running");
+  mockSession = session;
   mockStartedAt = Date.now();
-  emitMockEvent("transcription-status", { state: "listening" } as TranscriptionStatusEvent);
+  mockPhase = "partial";
+  emitMockEvent("transcription-status", { session, state: "listening" } as TranscriptionStatusEvent);
 
   mockTimer = setInterval(() => {
     // Skip script lines whose source is toggled off
@@ -206,6 +215,7 @@ function mockStart(mic: boolean, system: boolean): void {
       const words = line.text.split(" ");
       const partial = words.slice(0, Math.max(1, Math.floor(words.length * 0.6))).join(" ");
       emitMockEvent("transcription-line", {
+        session,
         source: line.source,
         text: partial + "…",
         tMs,
@@ -214,6 +224,7 @@ function mockStart(mic: boolean, system: boolean): void {
       mockPhase = "final";
     } else {
       emitMockEvent("transcription-line", {
+        session,
         source: line.source,
         text: line.text,
         tMs,
@@ -229,7 +240,14 @@ function mockStop(): void {
   if (mockTimer) {
     clearInterval(mockTimer);
     mockTimer = null;
-    emitMockEvent("transcription-status", { state: "stopped" } as TranscriptionStatusEvent);
+    // Like the real engine: what was being said still comes, a moment later
+    const session = mockSession;
+    const last = mockPhase === "final" ? MOCK_SCRIPT[mockIndex++ % MOCK_SCRIPT.length] : null;
+    const tMs = Date.now() - mockStartedAt;
+    setTimeout(() => {
+      if (last) emitMockEvent("transcription-line", { session, ...last, tMs, kind: "final" } as TranscriptLineEvent);
+      emitMockEvent("transcription-status", { session, state: "stopped" } as TranscriptionStatusEvent);
+    }, 300);
   }
 }
 

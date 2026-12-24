@@ -16,7 +16,8 @@
   import { syncStore } from "./lib/stores/sync.svelte";
   import { themeStore } from "./lib/stores/theme.svelte";
   import { settingsStore } from "./lib/stores/settings.svelte";
-  import { initCloseToTray } from "./lib/services/appWindow";
+  import { dialogStore } from "./lib/stores/dialogs.svelte";
+  import { answerQuit, askBeforeReload, initCloseToTray } from "./lib/services/appWindow";
   import { initStickies } from "./lib/services/stickyWindows";
   import { initScreenshots } from "./lib/services/screenshot";
   import { applyUiZoom, clampZoom, zoomKeyAction, ZOOM_STEP } from "./lib/services/zoom";
@@ -38,12 +39,21 @@
         // window syncs: sticky notes and the capture overlay never get here.
         syncStore.start();
         vaultStore.init();
-        initCloseToTray();
+        initCloseToTray(() => vaultStore.saveAll());
+        answerQuit(
+          () => vaultStore.finish(),
+          (unsaved) =>
+            void dialogStore.alert(
+              `Could not save ${unsaved.join(", ")}. What you typed is still here, and doc-md tries again when you go on typing.`,
+            ),
+        );
         initStickies();
         initScreenshots();
       });
     }
   });
+
+  $effect(() => askBeforeReload(() => vaultStore.hasUnsaved(), () => vaultStore.saveAll()));
 
   // Zoom applies only in this (main-window) code path — the sticky and
   // capture windows must stay at 100% (the overlay's crop math depends on it).

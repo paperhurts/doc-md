@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
-  import { vaultStore } from "../stores/vault.svelte";
+  import { onMount, onDestroy, untrack } from "svelte";
+  import { vaultStore, type OpenFile } from "../stores/vault.svelte";
+  import { dialogStore } from "../stores/dialogs.svelte";
   import { settingsStore } from "../stores/settings.svelte";
   import { transcriptFollow } from "../stores/transcriptFollow.svelte";
   import { editorBridge } from "../stores/editorBridge.svelte";
@@ -18,10 +19,17 @@
     type ModelInfo,
   } from "../services/transcription";
 
-  let { path }: { path: string } = $props();
+  let { file }: { file: OpenFile } = $props();
+
+  // Held here: when another note is opened, `file` is that note already while
+  // this bar goes away, and the last words are still to come. The object
+  // knows the note's path, also after a rename.
+  const note = untrack(() => file);
 
   let status = $state<"idle" | "listening" | "error">("idle");
   let errorMsg = $state<string | null>(null);
+  let saveError = $state<string | null>(null);
+  let starting = $state(false);
   let micOn = $state(true);
   let systemOn = $state(true);
   let partials = $state<{ mic: string | null; system: string | null }>({
@@ -31,7 +39,20 @@
   let models = $state<ModelInfo[]>([]);
   let downloadPct = $state<number | null>(null);
   let elapsedS = $state(0);
-  let startedByMe = false;
+  /** The recording that is going on, if any. */
+  let running: string | null = null;
+  /**
+   * Every recording of this bar from which something may still come: after
+   * Stop, that is the last words. With what to call when that is over, and
+   * whether they all got into the note.
+   */
+  const mine = new Map<string, (allIn: boolean) => void>();
+  /** Those with a line that is nowhere but in a message: the note was closed, and could not be written. */
+  const lost = new Set<string>();
+  /** Every line so far is in the note, or could not be written. */
+  let written: Promise<unknown> = Promise.resolve();
+  /** The note is no longer on the screen. */
+  let gone = false;
   let elapsedTimer: ReturnType<typeof setInterval> | undefined;
   const unlistens: Unlisten[] = [];
 
@@ -61,22 +82,20 @@
     void refreshModels();
 
     void listenEvent<TranscriptLineEvent>("transcription-line", (line) => {
-      if (!startedByMe) return;
-      if (line.kind === "partial") {
-        partials[line.source] = line.text;
-      } else {
-        partials[line.source] = null;
-        void vaultStore.appendToNote(path, "\n" + formatTranscriptLine(line.source, line.tMs, line.text));
-      }
-    }).then((u) => unlistens.push(u));
+      if (!mine.has(line.session)) return;
+      if (line.session === running) partials[line.source] = line.kind === "partial" ? line.text : null;
+      if (line.kind === "final") written = Promise.all([written, write(line)]);
+    }).then(listening);
 
     void listenEvent<TranscriptionStatusEvent>("transcription-status", (s) => {
-      if (!startedByMe) return;
-      if (s.state === "error") {
-        status = "error";
-        errorMsg = s.message ?? "Transcription error";
+      if (!mine.has(s.session)) return;
+      if (s.state === "error") errorMsg = s.message ?? "Transcription error";
+      if (s.state === "stopped") {
+        // Not by Stop: no source works any more
+        if (s.session === running) ended("error");
+        over(s.session);
       }
-    }).then((u) => unlistens.push(u));
+    }).then(listening);
 
     void listenEvent<ModelProgressEvent>("transcription-model-progress", (p) => {
       if (p.error) {
@@ -90,36 +109,91 @@
         return;
       }
       downloadPct = p.total > 0 ? Math.round((p.downloaded / p.total) * 100) : 0;
-    }).then((u) => unlistens.push(u));
+    }).then(listening);
   });
+
+  function listening(unlisten: Unlisten) {
+    unlistens.push(unlisten);
+    release();
+  }
+
+  function over(session: string) {
+    const done = mine.get(session);
+    mine.delete(session);
+    void written.then(() => done?.(!lost.has(session)));
+    release();
+  }
+
+  /** Stop listening, once the note is off the screen and its last words are in. */
+  function release() {
+    if (gone && mine.size === 0) for (const unlisten of unlistens.splice(0)) unlisten();
+  }
 
   onDestroy(() => {
-    for (const u of unlistens) u();
-    if (startedByMe) void stop();
+    gone = true;
+    if (running) void stop();
+    release();
   });
 
-  async function start() {
-    errorMsg = null;
+  async function write(line: TranscriptLineEvent) {
     try {
-      await startTranscription(micOn, systemOn);
-      startedByMe = true;
-      status = "listening";
-      transcriptFollow.start();
-      elapsedS = 0;
-      elapsedTimer = setInterval(() => elapsedS++, 1000);
-      settingsStore.update({ transcriptionMic: micOn, transcriptionSystem: systemOn });
+      await vaultStore.appendToNote(note.path, "\n" + formatTranscriptLine(line.source, line.tMs, line.text));
+      saveError = null;
     } catch (e) {
-      status = "error";
-      errorMsg = String(e);
+      console.error("[transcription] saving a line failed:", e);
+      // An open note still has it, and says itself that it is not saved
+      if (!vaultStore.openFiles.includes(note)) lost.add(line.session);
+      const message = `"${line.text.trim()}" could not be saved in ${note.name}: ${e instanceof Error ? e.message : e}`;
+      if (gone) void dialogStore.alert(message);
+      else saveError = message;
     }
   }
 
-  async function stop() {
+  async function start() {
+    errorMsg = null;
+    saveError = null;
+    const session = String(Date.now());
+    const done = new Promise<boolean>((resolve) => mine.set(session, resolve));
+    starting = true;
+    try {
+      await startTranscription(session, micOn, systemOn);
+    } catch (e) {
+      over(session);
+      status = "error";
+      errorMsg = String(e);
+      return;
+    } finally {
+      starting = false;
+    }
+    // Loading the model takes a moment. The note was left meanwhile: nobody could stop this
+    if (gone) {
+      void stop();
+      return;
+    }
+    // Or no source worked, and it is over already
+    if (!mine.has(session)) {
+      status = "error";
+      return;
+    }
+    running = session;
+    vaultStore.expectWords({ note, done, stop: () => void (running === session && stop()) });
+    status = "listening";
+    transcriptFollow.start();
+    elapsedS = 0;
+    elapsedTimer = setInterval(() => elapsedS++, 1000);
+    settingsStore.update({ transcriptionMic: micOn, transcriptionSystem: systemOn });
+  }
+
+  function ended(next: "idle" | "error") {
     clearInterval(elapsedTimer);
-    startedByMe = false;
-    status = "idle";
+    running = null;
+    status = next;
     transcriptFollow.end();
     partials = { mic: null, system: null };
+  }
+
+  async function stop() {
+    ended("idle");
     try {
       await stopTranscription();
     } catch (e) {
@@ -197,6 +271,7 @@
       class="rounded px-3 py-1"
       style="color: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius);"
       onclick={start}
+      disabled={starting}
     >
       ● Listen
     </button>
@@ -211,9 +286,9 @@
     System audio [audio]
   </label>
 
-  {#if errorMsg}
-    <span style="color: #e5534b;">{errorMsg}</span>
-  {/if}
+  {#each [errorMsg, saveError].filter(Boolean) as message (message)}
+    <span style="color: #e5534b;">{message}</span>
+  {/each}
 
   {#if status === "listening" && (partials.mic || partials.system)}
     <div class="basis-full" style="color: var(--text-secondary); font-style: italic;">

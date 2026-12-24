@@ -113,10 +113,9 @@
           // Now, not after the auto-save delay: a new note becomes a file here
           await vaultStore.flush(note.path);
         } else if (!(await vaultStore.editNote(note.path, (content) => appendBlock(content, markdown)))) {
-          // The note was closed while the picture was being prepared, and is gone
-          await dialogStore.alert(
-            "The photo was saved to your attachments, but the note it was for is no longer there.",
-          );
+          // The note was closed while the picture was being prepared, and is
+          // gone or cannot be written. The user has been told which
+          await dialogStore.alert("The photo is not in a note, but it was saved to your attachments.");
         }
       } catch (e) {
         console.error("[note] saving the note after a photo failed:", e);
@@ -150,21 +149,47 @@
     return isTimestampName(stem) ? "" : stem;
   };
   let title = $state(titleOf(untrack(() => file.path)));
+  /**
+   * Something was typed in it that the note is not called yet. Only then does
+   * it say how the note should be called: a name from elsewhere may be one
+   * that nobody could type here, or be newer than the field (#254).
+   */
+  let titleTyped = false;
   let titleCommit: Promise<void> | null = null;
+
+  $effect(() => {
+    const now = titleOf(file.path);
+    if (!titleTyped && !titleFocused) title = now;
+  });
 
   /** Rename the note to match the title field. One at a time: blur and Back can both ask. */
   function commitTitle(): Promise<void> {
     titleCommit ??= (async () => {
       try {
-        const renamed = await vaultStore.renameToTitle(file.path, title);
-        if (renamed === null) await dialogStore.alert("Couldn't rename this note.");
+        // Once more for what was typed meanwhile, unless the cursor is still
+        // there: then leaving the field asks again
+        while (titleTyped) {
+          titleTyped = false;
+          await vaultStore.renameToTitle(file.path, title);
+          if (titleFocused) break;
+        }
       } finally {
-        // Shows the cleaned-up name; an emptied title goes back to what it was
-        title = titleOf(file.path);
+        // Shows the cleaned-up name; an emptied title goes back to what it was.
+        // Not under the hands of whoever is still typing it
+        if (!titleFocused) title = titleOf(file.path);
         titleCommit = null;
       }
     })();
     return titleCommit;
+  }
+
+  /**
+   * The app is put away with the cursor still in the title: iOS may end it at
+   * any moment, and nobody else knows of this text yet (#213). Before the app
+   * saves everything, hence `capture` below.
+   */
+  function handleVisibility() {
+    if (document.hidden && titleFocused) void commitTitle();
   }
 
   // --------------------------------------------------------------- actions
@@ -195,6 +220,9 @@
     menuOpen = false;
     const question = `Delete this note? It stays in Recently deleted for ${KEPT_DAYS} days.`;
     if (!(await dialogStore.confirm(question))) return;
+    // A tap on a button does not take the cursor out of the title on iOS, and
+    // a title may be all there is to keep (#213)
+    await commitTitle();
     const failed = await deletedStore.deleteNotes([file.path]);
     if (failed.length > 0) await dialogStore.alert(failedText("delete", failed.length));
   }
@@ -219,6 +247,8 @@
   );
 </script>
 
+<svelte:document onvisibilitychangecapture={handleVisibility} />
+
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="m-screen m-note" onfocusin={handleFocusIn} onfocusout={handleFocusOut}>
   <header class="m-bar">
@@ -234,6 +264,7 @@
       autocapitalize="sentences"
       autocomplete="off"
       enterkeyhint="done"
+      oninput={() => (titleTyped = true)}
       onfocus={() => (titleFocused = true)}
       onblur={() => {
         titleFocused = false;
@@ -269,7 +300,7 @@
       extraExtensions={editorExtensions}
       resolveImage={(src) => resolveImageSrc(src, vaultStore.vault?.path ?? "")}
       onchange={handleChange}
-      onsave={() => vaultStore.flush(file.path)}
+      onsave={() => void vaultStore.saveNow(file.path)}
       onformatready={(handler) => (runCommand = handler)}
       oninsertready={(handler) => (insertAtCursor = handler)}
       onfocusready={(focus) => onfocusready?.(focus)}

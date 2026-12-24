@@ -27,10 +27,15 @@ export class LinkIndex {
   private contentCache = new Map<string, string>();
   /** path -> the modified time the file had when its content was last read from disk. */
   private readAt = new Map<string, number>();
+  /** Notes that were removed since the index was emptied: a read from before that must not bring them back (#194). */
+  private gone = new Set<string>();
+  /** Counts how often the index was emptied: a read from before that is not for it any more. */
+  private generation = 0;
   /** Tail of the syncWithTree queue: syncs run one at a time. */
   private syncQueue: Promise<unknown> = Promise.resolve();
 
   clear() {
+    this.generation++;
     this.forwardLinks.clear();
     this.backlinks.clear();
     this.noteNames.clear();
@@ -38,6 +43,7 @@ export class LinkIndex {
     this.allTags.clear();
     this.contentCache.clear();
     this.readAt.clear();
+    this.gone.clear();
   }
 
   /** The indexed text of a note, or undefined when it is not in the index. */
@@ -54,13 +60,15 @@ export class LinkIndex {
    * Read notes through the backend, `READ_BATCH` per call, and hand each text
    * to `apply` as soon as its batch is back. A note that cannot be read is
    * logged and left out, and so is a whole batch whose call fails; the notes
-   * of the other batches are still handed over. Returns the time spent
+   * of the other batches are still handed over. Ends early when the index was
+   * emptied meanwhile: another vault is being indexed. Returns the time spent
    * waiting for the backend, in ms.
    */
   private async readInBatches(
     paths: string[],
     apply: (path: string, content: string) => void | Promise<void>,
   ): Promise<number> {
+    const { generation } = this;
     let waited = 0;
     for (let start = 0; start < paths.length; start += READ_BATCH) {
       const batch = paths.slice(start, start + READ_BATCH);
@@ -74,6 +82,7 @@ export class LinkIndex {
       } finally {
         waited += performance.now() - asked;
       }
+      if (this.generation !== generation) break;
       for (let i = 0; i < batch.length; i++) {
         const path = batch[i]!;
         const read = reads[i];
@@ -117,7 +126,7 @@ export class LinkIndex {
       // The index was empty when this pass began, so an entry that is here
       // now was put in while a batch was being read (a note saved meanwhile),
       // and is newer than what the batch holds
-      if (this.contentCache.has(filePath)) return;
+      if (this.contentCache.has(filePath) || this.gone.has(filePath)) return;
       this.contentCache.set(filePath, content);
       this.readAt.set(filePath, modifiedOf.get(filePath) ?? 0);
       const parsed = parseNote(content, filePath);
@@ -196,6 +205,7 @@ export class LinkIndex {
 
   /** Forget a note that was deleted or renamed away. */
   removeFile(filePath: string) {
+    this.gone.add(filePath);
     this.dropLinksAndTags(filePath);
     for (const [name, path] of this.noteNames) {
       if (path === filePath) this.noteNames.delete(name);
@@ -217,9 +227,14 @@ export class LinkIndex {
    * and forgets notes that are gone. This is the phone's stand-in for the
    * file watcher (it runs each time the app returns to the foreground), so
    * it has to stay cheap on a large vault. Calls queue up; they never overlap.
+   * One whose turn comes after the index was emptied for another vault does
+   * nothing.
    */
   syncWithTree(tree: VaultEntry[]): Promise<{ changed: string[]; removed: string[] }> {
-    const run = this.syncQueue.then(() => this.syncNow(tree));
+    const { generation } = this;
+    const run = this.syncQueue.then(() =>
+      this.generation === generation ? this.syncNow(tree) : { changed: [], removed: [] },
+    );
     this.syncQueue = run.catch(() => {});
     return run;
   }

@@ -25,7 +25,7 @@ import {
   type KeepScan,
 } from "../services/keepImportRun";
 import { syncStatus } from "../services/syncBackend";
-import { folderAsOnDisk } from "../services/vaultTree";
+import { attachmentDirAsOnDisk, folderAsOnDisk } from "../services/vaultTree";
 import { settingsStore } from "./settings.svelte";
 import { syncStore } from "./sync.svelte";
 import { vaultStore } from "./vault.svelte";
@@ -62,9 +62,8 @@ class KeepImportStore {
 
   /** Vault folder the attachments go to: `keep/` inside the attachment folder from Settings. */
   get attachmentDir(): string {
-    const parts = settingsStore.settings.attachmentFolder.split(/[/\\]/).filter(Boolean);
-    const wanted = [...(parts.length > 0 ? parts : ["attachments"]), KEEP_ATTACHMENT_SUBDIR].join("/");
-    return folderAsOnDisk(vaultStore.tree, wanted);
+    const folder = attachmentDirAsOnDisk(vaultStore.tree, settingsStore.settings.attachmentFolder);
+    return folderAsOnDisk(vaultStore.tree, `${folder}/${KEEP_ATTACHMENT_SUBDIR}`);
   }
 
   get busy(): boolean {

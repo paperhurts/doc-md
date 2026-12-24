@@ -92,7 +92,7 @@ describe("mock transcription engine", () => {
   });
 
   it("refuses to start when the selected model is missing", async () => {
-    await expect(startTranscription(true, true)).rejects.toThrow(/not downloaded/);
+    await expect(startTranscription("a", true, true)).rejects.toThrow(/not downloaded/);
   });
 
   it("downloads a model with progress events, then done", async () => {
@@ -117,7 +117,7 @@ describe("mock transcription engine", () => {
     const lines: TranscriptLineEvent[] = [];
     listenMock("transcription-line", (l) => lines.push(l as TranscriptLineEvent));
 
-    await startTranscription(true, true);
+    await startTranscription("a", true, true);
     await vi.advanceTimersByTimeAsync(1200 * 8); // 4 lines: partial + final each
 
     const finals = lines.filter((l) => l.kind === "final");
@@ -132,6 +132,21 @@ describe("mock transcription engine", () => {
     expect(lines.length).toBe(count);
   });
 
+  it("sends what was being said after stop, and then says that it is done", async () => {
+    await downloadTranscriptionModel("base.en");
+    await vi.advanceTimersByTimeAsync(2000);
+    const events: string[] = [];
+    listenMock("transcription-line", (l) => events.push((l as TranscriptLineEvent).kind));
+    listenMock("transcription-status", (s) => events.push((s as { state: string }).state));
+
+    await startTranscription("a", true, true);
+    await vi.advanceTimersByTimeAsync(1200);
+    await stopTranscription();
+    expect(events).toEqual(["listening", "partial"]);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(events).toEqual(["listening", "partial", "final", "stopped"]);
+  });
+
   it("only emits from enabled sources", async () => {
     await downloadTranscriptionModel("base.en");
     await vi.advanceTimersByTimeAsync(2000);
@@ -139,7 +154,7 @@ describe("mock transcription engine", () => {
     const lines: TranscriptLineEvent[] = [];
     listenMock("transcription-line", (l) => lines.push(l as TranscriptLineEvent));
 
-    await startTranscription(false, true); // system audio only
+    await startTranscription("a", false, true); // system audio only
     await vi.advanceTimersByTimeAsync(1200 * 8);
     await stopTranscription();
 
@@ -150,7 +165,7 @@ describe("mock transcription engine", () => {
   it("rejects starting with no sources enabled", async () => {
     await downloadTranscriptionModel("base.en");
     await vi.advanceTimersByTimeAsync(2000);
-    await expect(startTranscription(false, false)).rejects.toThrow(/No audio source/);
+    await expect(startTranscription("a", false, false)).rejects.toThrow(/No audio source/);
   });
 });
 

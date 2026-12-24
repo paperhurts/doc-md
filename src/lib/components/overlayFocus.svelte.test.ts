@@ -5,7 +5,7 @@
 // palette opened them. The palette on its own is CommandPalette.focus.svelte.test.ts;
 // the rules are services/focusReturn.test.ts.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mount, unmount, flushSync } from "svelte";
+import { mount, unmount, flushSync, type Component } from "svelte";
 import CommandPalette from "./CommandPalette.svelte";
 import SearchModal from "./SearchModal.svelte";
 import SettingsPanel from "./SettingsPanel.svelte";
@@ -18,7 +18,7 @@ let mounted: { app: Record<string, unknown>; target: HTMLElement }[] = [];
 /** Stands in for the note: any element that can hold keyboard focus. */
 let note: HTMLTextAreaElement;
 
-function render(component: Parameters<typeof mount>[0], props: Record<string, unknown> = {}) {
+function render(component: Component<any>, props: Record<string, unknown> = {}) {
   const target = document.createElement("div");
   document.body.appendChild(target);
   const app = mount(component, { target, props });

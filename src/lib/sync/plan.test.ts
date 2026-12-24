@@ -4,10 +4,13 @@ import {
   conflictCopyPath,
   conflictSource,
   isConflictCopy,
+  isCopyOf,
   isIgnoredPath,
   isNotePath,
+  oneSpelling,
   pathProblem,
   plan,
+  respellBase,
   type Action,
 } from "./plan";
 import type { Manifest } from "./types";
@@ -240,6 +243,49 @@ describe("which paths take part", () => {
   });
 });
 
+describe("one spelling for every name (#184, #230)", () => {
+  const PC = true;
+  const PHONE = false;
+  const spelled = (base: string[], local: string[], remote: string[], caseInsensitive: boolean) =>
+    oneSpelling(base, local, remote, caseInsensitive);
+
+  it("a name that one side has changed since the last sync gets the new spelling, on every device", () => {
+    for (const device of [PC, PHONE]) {
+      expect(spelled(["a.md"], ["A.md"], ["a.md"], device)("a.md"), "renamed here").toBe("A.md");
+      expect(spelled(["a.md"], ["a.md"], ["A.md"], device)("a.md"), "renamed elsewhere").toBe("A.md");
+      expect(spelled(["notes.md"], ["Notes.md"], ["NOTES.md"], device)("Notes.md"), "both: the repository's").toBe("NOTES.md");
+      expect(spelled(["a.md"], ["a.md"], ["a.md"], device)("a.md"), "neither").toBe("a.md");
+    }
+  });
+
+  it("goes name by name, so a path nobody has yet gets the folder as it is called now", () => {
+    const spell = spelled(["in/deep/a.md"], ["In/deep/a.md"], ["in/deep/a.md", "in/new.md"], PC);
+    expect(spell("in/new.md")).toBe("In/new.md");
+    expect(spell("in/deep/a.md")).toBe("In/deep/a.md");
+    expect(spell("other/in/a.md")).toBe("other/in/a.md");
+  });
+
+  it("two notes are two notes: never synced before, or side by side", () => {
+    for (const device of [PC, PHONE]) {
+      expect(spelled([], ["A.md"], ["a.md"], device)("A.md"), "both new").toBe("A.md");
+      expect(spelled(["a.md"], ["a.md"], ["a.md", "A.md"], device)("a.md"), "two in the repository").toBe("a.md");
+    }
+    expect(spelled(["a.md"], ["a.md", "A.md"], ["a.md"], PHONE)("A.md"), "two on the phone").toBe("A.md");
+    // Deleted on one side each: neither has become the other
+    expect(spelled(["a.md", "A.md"], ["a.md"], ["A.md"], PHONE)("a.md")).toBe("a.md");
+  });
+
+  it("the record follows, without a second spelling that this disk never held", () => {
+    const upper = (path: string) => path.replace("a.md", "A.md");
+    expect(respellBase({ "a.md": "1", "b.md": "2" }, upper, ["a.md", "b.md"], PC)).toEqual({ "A.md": "1", "b.md": "2" });
+    expect(respellBase({ "a.md": "1" }, upper, [], PHONE)).toEqual({ "A.md": "1" });
+    // Deleted here since: it has to stay in the record, or it would come back
+    expect(respellBase({ "b.md": "2" }, upper, [], PC)).toEqual({ "b.md": "2" });
+    const same = (path: string) => path;
+    expect(respellBase({ "x.md": "1", "X.md": "2" }, same, ["X.md"], PC)).toEqual({ "X.md": "2" });
+  });
+});
+
 describe("conflict copies", () => {
   const when = new Date(2026, 11, 11, 22, 56);
 
@@ -274,6 +320,28 @@ describe("conflict copies", () => {
     expect(conflictCopyPath("n.md", 'Sid\'s "Mac" (work) / 2', when, [])).toBe(
       "n (conflict from Sid's Mac work 2 2026-12-11 2256).md",
     );
+  });
+
+  it("fits into the length a name can have, also for a note whose own name just does (#203)", () => {
+    const bytes = (path: string) => new TextEncoder().encode(path.slice(path.lastIndexOf("/") + 1)).length;
+    for (const letter of ["n", "é", "日", "🍎"]) {
+      const path = `inbox/${letter.repeat(Math.floor(252 / bytes(letter)))}.md`;
+      const copy = conflictCopyPath(path, "a".repeat(60), when, []);
+      expect(bytes(copy)).toBeLessThanOrEqual(255);
+      expect(copy).toMatch(/ \(conflict from a{40} 2026-12-11 2256\)\.md$/);
+      expect(copy).not.toContain("\ufffd");
+      // Its number has room as well, and it is still known whose copy it is
+      const second = conflictCopyPath(path, "a".repeat(60), when, [copy]);
+      expect(bytes(second)).toBeLessThanOrEqual(255);
+      for (const name of [copy, second]) {
+        expect(isCopyOf(name, path)).toBe(true);
+        expect(isCopyOf(name, path.replace("inbox", "other"))).toBe(false);
+        expect(isCopyOf(name, `inbox/x${letter.repeat(60)}.md`)).toBe(false);
+      }
+    }
+    expect(isCopyOf("n (conflict from Mac 2026-12-11 2256).md", "n.md")).toBe(true);
+    // Only a name that had to be cut may be the start of another one
+    expect(isCopyOf("n (conflict from Mac 2026-12-11 2256).md", "notes.md")).toBe(false);
   });
 
   it("numbers the copy when the name is taken, ignoring case", () => {

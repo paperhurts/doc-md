@@ -242,3 +242,26 @@ describe("syncWithTree", () => {
     expect(index.getContent(notePath(0))).toBe("# Note 0, edited\n");
   });
 });
+
+// Another vault is opened while this one is still being read (#189)
+describe("an index that is emptied for another vault", () => {
+  const OTHER = "C:\\other-vault";
+
+  it("takes nothing more from the vault before, also not from a refresh that was still waiting its turn", async () => {
+    await mockBackend.writeFile(`${OTHER}\\Elsewhere.md`, "# Elsewhere\n");
+    const index = new LinkIndex();
+    const [here, there] = [await listFiles(V), await listFiles(OTHER)];
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const read = mockBackend.readFiles.bind(mockBackend);
+    const reading = vi.spyOn(mockBackend, "readFiles").mockImplementationOnce((paths) => held.then(() => read(paths)));
+    const running = index.syncWithTree(here);
+    await vi.waitFor(() => expect(reading).toHaveBeenCalled());
+    const waiting = index.syncWithTree(here);
+    await index.indexVault(there);
+    release();
+    await running;
+    expect(await waiting).toEqual({ changed: [], removed: [] });
+    expect([...index.contents()].map(([path]) => path)).toEqual([`${OTHER}\\Elsewhere.md`]);
+  });
+});

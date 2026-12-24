@@ -1,60 +1,25 @@
 // @vitest-environment jsdom
-// Windows spells the same file two ways (#144). The Rust side lists the vault
-// from a canonicalized root, so every path in the tree arrives with the
-// extended-length prefix (`\\?\C:\vault\a.md`), while an open note carries the
-// path without it. These tests make the mock vault answer the way Windows
-// does and check that the store still treats both spellings as one file.
+// One file has one path (#144). The backend lists a vault under the path it was
+// opened with (`build_tree` in commands/files.rs, which has the tests for
+// links, network shares and the long Windows form), so what the tree hands to
+// the store is what an open note is known by.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { vaultStore } from "./vault.svelte";
 import { settingsStore } from "./settings.svelte";
 import { mockBackend, resetMock, MOCK_VAULT_PATH } from "../services/mock";
 import { searchIndex } from "../services/search";
-import { collectFiles, findEntry, plainPaths } from "../services/vaultTree";
+import { findEntry } from "../services/vaultTree";
 import { dirname, joinPath } from "../services/paths";
 import type { VaultEntry } from "../types";
 
 const V = MOCK_VAULT_PATH;
 const IDEAS = `${V}\\Ideas.md`;
 const SPARKS = `${V}\\Sparks.md`;
-const PREFIX = "\\\\?\\";
-
-const withPrefix = (path: string) => (path.startsWith(PREFIX) ? path : PREFIX + path);
-const withoutPrefix = (path: string) => (path.startsWith(PREFIX) ? path.slice(PREFIX.length) : path);
-const prefixed = (entries: VaultEntry[]): VaultEntry[] =>
-  entries.map((e) => ({
-    ...e,
-    path: withPrefix(e.path),
-    children: e.children && prefixed(e.children),
-  }));
-
 const exists = (path: string) =>
   mockBackend.readFile(path).then(
     () => true,
     () => false,
   );
-
-/**
- * Make the mock vault behave like the Windows backend: the tree comes back
- * with the prefix on every path, and a command is happy with either spelling.
- */
-function actLikeWindows() {
-  const real = {
-    listFiles: mockBackend.listFiles.bind(mockBackend),
-    readFile: mockBackend.readFile.bind(mockBackend),
-    writeFile: mockBackend.writeFile.bind(mockBackend),
-    deleteFile: mockBackend.deleteFile.bind(mockBackend),
-    renameFile: mockBackend.renameFile.bind(mockBackend),
-  };
-  vi.spyOn(mockBackend, "listFiles").mockImplementation(async (dir) =>
-    prefixed(await real.listFiles(withoutPrefix(dir))),
-  );
-  vi.spyOn(mockBackend, "readFile").mockImplementation((p) => real.readFile(withoutPrefix(p)));
-  vi.spyOn(mockBackend, "writeFile").mockImplementation((p, text) => real.writeFile(withoutPrefix(p), text));
-  vi.spyOn(mockBackend, "deleteFile").mockImplementation((p) => real.deleteFile(withoutPrefix(p)));
-  vi.spyOn(mockBackend, "renameFile").mockImplementation((from, to) =>
-    real.renameFile(withoutPrefix(from), withoutPrefix(to)),
-  );
-}
 
 /** What the file tree hands to the store for a note: the entry as listed. */
 function treeEntry(path: string): VaultEntry {
@@ -70,7 +35,6 @@ beforeEach(async () => {
   vaultStore.vault = null;
   vaultStore.openFiles = [];
   vaultStore.activeFilePath = null;
-  actLikeWindows();
   await vaultStore.init();
 });
 
@@ -79,45 +43,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("plainPaths", () => {
-  it("takes the prefix off every entry, nested ones too", () => {
-    const tree: VaultEntry[] = [
-      {
-        name: "inbox",
-        path: "\\\\?\\C:\\vault\\inbox",
-        is_dir: true,
-        children: [{ name: "a.md", path: "\\\\?\\C:\\vault\\inbox\\a.md", is_dir: false, modified: 5 }],
-      },
-      { name: "b.md", path: "\\\\?\\C:\\vault\\b.md", is_dir: false },
-    ];
-    expect(plainPaths(tree)).toEqual([
-      {
-        name: "inbox",
-        path: "C:\\vault\\inbox",
-        is_dir: true,
-        children: [{ name: "a.md", path: "C:\\vault\\inbox\\a.md", is_dir: false, modified: 5 }],
-      },
-      { name: "b.md", path: "C:\\vault\\b.md", is_dir: false },
-    ]);
-  });
-
-  it("leaves paths that have no prefix as they are", () => {
-    const tree: VaultEntry[] = [
-      { name: "a.md", path: "/Users/sid/vault/a.md", is_dir: false },
-      { name: "b.md", path: "C:\\vault\\b.md", is_dir: false },
-    ];
-    expect(plainPaths(tree)).toEqual(tree);
-  });
-});
-
-describe("a vault listed the way Windows lists it", () => {
-  it("is kept without the prefix", () => {
-    const files = collectFiles(vaultStore.tree);
-    expect(files.length).toBeGreaterThan(0);
-    expect(files.filter((p) => p.startsWith(PREFIX))).toEqual([]);
-    expect(files).toContain(IDEAS);
-  });
-
+describe("a note from the tree", () => {
   it("the open note and its tree entry have one and the same path", async () => {
     const entry = treeEntry(IDEAS);
     await vaultStore.openFile(entry.path, entry.name);

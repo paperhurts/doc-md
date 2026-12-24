@@ -1,4 +1,5 @@
-use super::vault::{resolve_within, VaultState};
+use super::vault::{entry_within, resolve_within, VaultState};
+use crate::sync::files::{read_text, save_over, write_atomic, write_new, NewFileError, Saved};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
@@ -29,17 +30,30 @@ pub fn is_skipped_name(name: &str) -> bool {
     name.starts_with('.') || name == "node_modules" || name == "target"
 }
 
-fn build_tree(dir: &Path, depth: usize) -> Result<Vec<VaultEntry>, String> {
+/// `Ok(None)` for a folder inside the vault that doc-md may not read, like the
+/// links Windows keeps in Documents ("My Music"): it is left out (#193). Any
+/// other failure is one of the whole listing. A folder that is out of reach
+/// for a moment must not look like one whose notes are gone.
+///
+/// `shown` is what `dir` is called in the answer. The page makes paths from
+/// the vault's own, and a file has to have one path only. The real one can be
+/// quite another: for a vault behind a link, on a network drive, and on
+/// Windows always (`\\?\C:\…`, #144, #222).
+fn build_tree(dir: &Path, shown: &Path, depth: usize) -> Result<Option<Vec<VaultEntry>>, String> {
     if depth > 20 {
-        return Ok(vec![]);
+        return Ok(Some(vec![]));
     }
 
     let mut entries: Vec<VaultEntry> = Vec::new();
-    let read_dir = fs::read_dir(dir).map_err(|e| format!("Read dir error: {}", e))?;
+    let read_dir = match fs::read_dir(dir) {
+        Err(e) if depth > 0 && e.kind() == std::io::ErrorKind::PermissionDenied => return Ok(None),
+        read => read.map_err(|e| format!("Read dir error: {}", e))?,
+    };
 
     for entry in read_dir {
         let entry = entry.map_err(|e| format!("Entry error: {}", e))?;
         let path = entry.path();
+        let shown = shown.join(entry.file_name());
         let name = entry.file_name().to_string_lossy().to_string();
 
         // Skip hidden files/dirs and common non-note directories
@@ -52,14 +66,17 @@ fn build_tree(dir: &Path, depth: usize) -> Result<Vec<VaultEntry>, String> {
         let is_dir = meta.as_ref().is_some_and(|m| m.is_dir());
         let modified = meta.as_ref().and_then(modified_ms);
         let children = if is_dir {
-            Some(build_tree(&path, depth + 1)?)
+            match build_tree(&path, &shown, depth + 1)? {
+                Some(children) => Some(children),
+                None => continue,
+            }
         } else {
             None
         };
 
         entries.push(VaultEntry {
             name,
-            path: path.to_string_lossy().to_string(),
+            path: shown.to_string_lossy().to_string(),
             is_dir,
             modified,
             children,
@@ -73,7 +90,7 @@ fn build_tree(dir: &Path, depth: usize) -> Result<Vec<VaultEntry>, String> {
         _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
     });
 
-    Ok(entries)
+    Ok(Some(entries))
 }
 
 #[tauri::command]
@@ -85,7 +102,7 @@ pub async fn list_files(
     if !validated.is_dir() {
         return Err(format!("Not a directory: {}", vault_path));
     }
-    build_tree(&validated, 0)
+    Ok(build_tree(&validated, Path::new(&vault_path), 0)?.unwrap_or_default())
 }
 
 #[tauri::command]
@@ -94,7 +111,7 @@ pub async fn read_file(
     vault_state: tauri::State<'_, VaultState>,
 ) -> Result<String, String> {
     let validated = vault_state.validate_path(&file_path).await?;
-    fs::read_to_string(&validated).map_err(|e| format!("Read error: {}", e))
+    read_text(&validated)
 }
 
 /// One file's answer in a `read_files` call: its text, or why there is none.
@@ -139,30 +156,34 @@ pub async fn read_files(
     Ok(read_many(&vault_root, &file_paths))
 }
 
+/// Save a note, but only over `seen`, the text it had when the page last looked
+/// (`save_over`). For a note that is not there, there is `create_file`.
 #[tauri::command]
-pub async fn write_file(
+pub async fn save_file(
+    file_path: String,
+    content: String,
+    seen: String,
+    vault_state: tauri::State<'_, VaultState>,
+) -> Result<Saved, String> {
+    let validated = vault_state.validate_path(&file_path).await?;
+    save_over(&validated, &seen, &content)
+}
+
+/// Create a file, never replacing anything: false, and nothing is written, if
+/// the name is in use. Asking first and writing then would be two steps, and
+/// "could not be read" is no answer to "is it there?" (#198).
+#[tauri::command]
+pub async fn create_file(
     file_path: String,
     content: String,
     vault_state: tauri::State<'_, VaultState>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let validated = vault_state.validate_path(&file_path).await?;
-    save_text(&validated, &content, cfg!(mobile))
-}
-
-/// Save a note. `in_one_step`: the text goes to a file beside it that then
-/// takes its place, so an app that is killed meanwhile leaves the old note or
-/// the new one, never an empty or a cut one. The phone saves this way: iOS
-/// kills apps in the background, and one tap can change hundreds of notes
-/// (#174). The computer writes into the file until #93 has settled how that
-/// goes with its file watcher and with programs that hold a file on Windows.
-fn save_text(path: &Path, content: &str, in_one_step: bool) -> Result<(), String> {
-    if in_one_step {
-        return crate::sync::files::write_atomic(path, content.as_bytes(), None);
+    match write_new(&validated, content.as_bytes(), None) {
+        Ok(()) => Ok(true),
+        Err(NewFileError::Exists) => Ok(false),
+        Err(NewFileError::Other(e)) => Err(e),
     }
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("Create dir error: {}", e))?;
-    }
-    fs::write(path, content).map_err(|e| format!("Write error: {}", e))
 }
 
 /// Decode standard base64 (with padding) without pulling in a crate.
@@ -204,11 +225,8 @@ pub async fn write_binary_file(
     vault_state: tauri::State<'_, VaultState>,
 ) -> Result<(), String> {
     let validated = vault_state.validate_path(&file_path).await?;
-    let bytes = decode_base64(&contents_base64)?;
-    if let Some(parent) = validated.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("Create dir error: {}", e))?;
-    }
-    fs::write(&validated, bytes).map_err(|e| format!("Write error: {}", e))
+    // In one step: on a full disk no half picture is left behind (#212)
+    write_atomic(&validated, &decode_base64(&contents_base64)?, None)
 }
 
 #[tauri::command]
@@ -216,11 +234,26 @@ pub async fn delete_file(
     file_path: String,
     vault_state: tauri::State<'_, VaultState>,
 ) -> Result<(), String> {
-    let validated = vault_state.validate_path(&file_path).await?;
-    if validated.is_dir() {
-        fs::remove_dir_all(&validated).map_err(|e| format!("Delete dir error: {}", e))
+    delete_within(&vault_state.vault_root().await?, &file_path)
+}
+
+/// Delete a file, a folder with everything in it, or a link. What a link
+/// leads to stays: it may be the only copy (#218).
+fn delete_within(vault_root: &Path, path: &str) -> Result<(), String> {
+    let entry = entry_within(vault_root, path)?;
+    let kind = fs::symlink_metadata(&entry).map_err(|e| format!("Delete error: {}", e))?.file_type();
+    // Windows removes a link to a folder the way it removes an empty folder
+    #[cfg(windows)]
+    let folder_link = std::os::windows::fs::FileTypeExt::is_symlink_dir(&kind);
+    #[cfg(not(windows))]
+    let folder_link = false;
+
+    if folder_link {
+        fs::remove_dir(&entry).map_err(|e| format!("Delete link error: {}", e))
+    } else if kind.is_dir() {
+        fs::remove_dir_all(&entry).map_err(|e| format!("Delete dir error: {}", e))
     } else {
-        fs::remove_file(&validated).map_err(|e| format!("Delete file error: {}", e))
+        fs::remove_file(&entry).map_err(|e| format!("Delete file error: {}", e))
     }
 }
 
@@ -230,25 +263,34 @@ pub async fn rename_file(
     new_path: String,
     vault_state: tauri::State<'_, VaultState>,
 ) -> Result<(), String> {
-    let validated_old = vault_state.validate_path(&old_path).await?;
-    let validated_new = vault_state.validate_path(&new_path).await?;
-    rename_no_clobber(&validated_old, &validated_new)
+    rename_within(&vault_state.vault_root().await?, &old_path, &new_path)
 }
 
-/// True when both paths name the same file on disk. A case-only rename on a
+fn rename_within(vault_root: &Path, old: &str, new: &str) -> Result<(), String> {
+    rename_no_clobber(&entry_within(vault_root, old)?, &entry_within(vault_root, new)?)
+}
+
+/// True when both paths name the same entry on disk. A case-only rename on a
 /// case-insensitive volume ("ideas.md" -> "Ideas.md") finds its target
-/// already "existing": it is the file being renamed.
-fn is_same_file(a: &Path, b: &Path) -> bool {
+/// already "existing": it is the file being renamed. A link and the file it
+/// leads to are two: moving one over the other would cost the file (#218).
+pub(crate) fn is_same_entry(a: &Path, b: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        match (fs::metadata(a), fs::metadata(b)) {
+        match (fs::symlink_metadata(a), fs::symlink_metadata(b)) {
             (Ok(ma), Ok(mb)) => ma.dev() == mb.dev() && ma.ino() == mb.ino(),
             _ => false,
         }
     }
     #[cfg(not(unix))]
     {
+        let is_link = |path: &Path| fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink());
+        if is_link(a) || is_link(b) {
+            // `canonicalize` would follow them
+            let spelled = |path: &Path| path.to_string_lossy().to_lowercase();
+            return spelled(a) == spelled(b);
+        }
         match (fs::canonicalize(a), fs::canonicalize(b)) {
             (Ok(ca), Ok(cb)) => ca == cb,
             _ => false,
@@ -260,8 +302,10 @@ fn is_same_file(a: &Path, b: &Path) -> bool {
 /// overwrites an existing target, and on the phone a note is renamed every
 /// time its title changes, so a clash would cost a whole note.
 fn rename_no_clobber(old: &Path, new: &Path) -> Result<(), String> {
-    if new.exists() && !is_same_file(old, new) {
-        return Err(format!("Rename error: {} already exists", new.display()));
+    // Not `exists`, which says no for a link that leads nowhere
+    if fs::symlink_metadata(new).is_ok() && !is_same_entry(old, new) {
+        let name = new.file_name().unwrap_or_default().to_string_lossy();
+        return Err(format!("\"{}\" already exists", name));
     }
     if let Some(parent) = new.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Create dir error: {}", e))?;
@@ -279,8 +323,8 @@ pub async fn create_directory(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{build_tree, decode_base64, read_many, rename_no_clobber, save_text, FileRead};
+pub(crate) mod tests {
+    use super::{build_tree, decode_base64, delete_within, read_many, rename_no_clobber, rename_within, FileRead};
     use std::fs;
 
     fn unique_temp_dir(tag: &str) -> std::path::PathBuf {
@@ -290,33 +334,52 @@ mod tests {
         dir
     }
 
-    #[test]
-    fn a_save_in_one_step_never_empties_the_note_first() {
-        let root = unique_temp_dir("save");
-        let (note, before) = (root.join("a.md"), root.join("before.md"));
-        fs::write(&note, "old text").unwrap();
-        // A second name for the old file: it shows what happens to that file
-        fs::hard_link(&note, &before).unwrap();
-        save_text(&note, "new", true).unwrap();
-        assert_eq!(fs::read_to_string(&note).unwrap(), "new");
-        assert_eq!(fs::read_to_string(&before).unwrap(), "old text", "written into the old file");
-        assert_eq!(fs::read_dir(&root).unwrap().count(), 2, "something was left behind");
+    /// Let nobody list this folder, or everybody again.
+    pub(crate) fn forbid(dir: &std::path::Path, forbidden: bool) {
+        deny(dir, "RD", 0o000, forbidden);
+    }
 
-        // The computer's way, until #93 is settled there
-        save_text(&note, "newer", false).unwrap();
-        assert_eq!(fs::read_to_string(&note).unwrap(), "newer");
-        let _ = fs::remove_dir_all(&root);
+    /// Let nobody create a file in this folder, or everybody again.
+    pub(crate) fn forbid_new(dir: &std::path::Path, forbidden: bool) {
+        deny(dir, "WD", 0o555, forbidden);
+    }
+
+    fn deny(dir: &std::path::Path, right: &str, mode: u32, forbidden: bool) {
+        // One of the two is for the other system
+        let _ = (right, mode);
+        #[cfg(windows)]
+        {
+            let everybody = format!("*S-1-1-0:({right})");
+            let rule = if forbidden { ["/deny", everybody.as_str()] } else { ["/remove:d", "*S-1-1-0"] };
+            let done = std::process::Command::new("icacls").arg(dir).args(rule).output().unwrap();
+            assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(dir, fs::Permissions::from_mode(if forbidden { mode } else { 0o755 })).unwrap();
+        }
     }
 
     #[test]
-    fn a_save_creates_the_folder_and_takes_the_longest_name() {
-        let root = unique_temp_dir("save-long");
-        for name in [format!("{}.md", "n".repeat(252)), format!("{}.md", "é".repeat(126))] {
-            let note = root.join("inbox").join(name);
-            save_text(&note, "text", true).unwrap();
-            assert_eq!(fs::read_to_string(&note).unwrap(), "text");
+    fn a_folder_that_may_not_be_read_is_left_out_and_the_rest_is_listed() {
+        let root = unique_temp_dir("forbidden");
+        fs::write(root.join("Welcome.md"), "x").unwrap();
+        let music = root.join("My Music");
+        fs::create_dir_all(&music).unwrap();
+        forbid(&music, true);
+        // As root (some containers) nothing is forbidden, and nothing is shown
+        let forbidden = fs::read_dir(&music).is_err();
+
+        let listed = build_tree(&root, &root, 0);
+        forbid(&music, false);
+
+        let names: Vec<String> = listed.unwrap().unwrap().into_iter().map(|e| e.name).collect();
+        if forbidden {
+            assert_eq!(names, ["Welcome.md"]);
         }
-        assert_eq!(fs::read_dir(root.join("inbox")).unwrap().count(), 2);
+        // The vault itself is another matter
+        assert!(build_tree(&root.join("gone"), &root, 0).is_err());
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -361,6 +424,142 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    /// The names in a folder, sorted.
+    fn names(dir: &std::path::Path) -> Vec<String> {
+        let mut names: Vec<String> =
+            fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    }
+
+    /// Make `link` lead to the folder `to`, the way a user can without being an administrator.
+    fn link_folder(link: &std::path::Path, to: &std::path::Path) {
+        #[cfg(windows)]
+        {
+            // `mklink` does not know the long form of a path
+            let plain = |path: &std::path::Path| path.to_string_lossy().replace(r"\\?\", "");
+            let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J", &plain(link), &plain(to)]).output().unwrap();
+            assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(to, link).unwrap();
+    }
+
+    #[test]
+    fn a_rename_may_change_nothing_but_the_capitals() {
+        let root = vault_dir("capitals");
+        fs::write(root.join("plan.md"), "x").unwrap();
+        fs::create_dir_all(root.join("inbox")).unwrap();
+        rename_within(&root, &asked(&root.join("plan.md")), &asked(&root.join("Plan.md"))).unwrap();
+        rename_within(&root, &asked(&root.join("inbox")), &asked(&root.join("Inbox"))).unwrap();
+        assert_eq!(names(&root), ["Inbox", "Plan.md"]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn deleting_or_renaming_a_link_leaves_alone_what_it_leads_to() {
+        let root = vault_dir("links");
+        let projects = root.join("Projects 2026");
+        fs::create_dir_all(&projects).unwrap();
+        fs::write(projects.join("Plan.md"), "the only copy").unwrap();
+        let link = root.join("Current");
+        link_folder(&link, &projects);
+
+        rename_within(&root, &asked(&link), &asked(&root.join("Now"))).unwrap();
+        assert_eq!(names(&root), ["Now", "Projects 2026"]);
+        assert_eq!(names(&root.join("Now")), ["Plan.md"]);
+        // Only its capitals; and never over what it leads to
+        rename_within(&root, &asked(&root.join("Now")), &asked(&root.join("now"))).unwrap();
+        for (from, to) in [("now", "Projects 2026"), ("Projects 2026", "now")] {
+            let err = rename_within(&root, &asked(&root.join(from)), &asked(&root.join(to))).unwrap_err();
+            assert!(err.contains("already exists"), "{err}");
+        }
+
+        delete_within(&root, &asked(&root.join("now"))).unwrap();
+        assert_eq!(names(&root), ["Projects 2026"]);
+        assert_eq!(fs::read_to_string(projects.join("Plan.md")).unwrap(), "the only copy");
+
+        // One that leads nowhere can be deleted too, and its name is taken
+        link_folder(&link, &projects);
+        delete_within(&root, &asked(&projects)).unwrap();
+        fs::write(root.join("a.md"), "a").unwrap();
+        assert!(rename_within(&root, &asked(&root.join("a.md")), &asked(&link)).is_err());
+        delete_within(&root, &asked(&link)).unwrap();
+        assert_eq!(names(&root), ["a.md"]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn deleting_or_renaming_a_linked_note_leaves_the_note_alone() {
+        let root = vault_dir("linked-note");
+        fs::write(root.join("2026-12-24.md"), "today").unwrap();
+        let link = root.join("today.md");
+        std::os::unix::fs::symlink(root.join("2026-12-24.md"), &link).unwrap();
+        assert!(rename_within(&root, &asked(&link), &asked(&root.join("2026-12-24.md"))).is_err());
+        delete_within(&root, &asked(&link)).unwrap();
+        assert_eq!(names(&root), ["2026-12-24.md"]);
+        assert_eq!(fs::read_to_string(root.join("2026-12-24.md")).unwrap(), "today");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_link_cannot_be_used_to_delete_or_move_something_outside_the_vault() {
+        let base = vault_dir("link-outside");
+        let (root, other) = (base.join("vault"), base.join("other"));
+        for dir in [&root, &other] {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join("a.md"), "x").unwrap();
+        }
+        link_folder(&root.join("out"), &other);
+        let through = asked(&root.join("out").join("a.md"));
+        assert!(delete_within(&root, &through).unwrap_err().contains("outside the vault"));
+        assert!(rename_within(&root, &through, &asked(&root.join("b.md"))).is_err());
+        assert!(rename_within(&root, &asked(&root.join("a.md")), &asked(&root.join("out").join("b.md"))).is_err());
+        assert_eq!(names(&other), ["a.md"]);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// Everything that happens to a note, with the paths the page has: the
+    /// vault's own, and for the note the one from the list.
+    fn use_vault_at(opened: &std::path::Path) {
+        let root = fs::canonicalize(opened).unwrap();
+        fs::create_dir_all(opened.join("inbox")).unwrap();
+        fs::write(opened.join("inbox").join("a.md"), "note a").unwrap();
+        let listed = build_tree(&root, opened, 0).unwrap().unwrap();
+        let note = &listed[0].children.as_ref().unwrap()[0].path;
+        assert_eq!(*note, asked(&opened.join("inbox").join("a.md")));
+        assert_eq!(read_many(&root, &[note.clone()]), [text("note a")]);
+        rename_within(&root, note, &asked(&opened.join("b.md"))).unwrap();
+        assert_eq!(names(&root), ["b.md", "inbox"]);
+        delete_within(&root, &asked(&opened.join("b.md"))).unwrap();
+        assert_eq!(names(&root), ["inbox"]);
+    }
+
+    #[test]
+    fn a_vault_behind_a_link_is_listed_under_the_path_it_was_opened_with() {
+        let base = vault_dir("linked-vault");
+        fs::create_dir_all(base.join("moved")).unwrap();
+        link_folder(&base.join("notes"), &base.join("moved"));
+        use_vault_at(&base.join("notes"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn so_is_one_on_a_network_share() {
+        let root = unique_temp_dir("share");
+        // This computer's own drive as a share: \\localhost\C$\…
+        let shared = root.to_string_lossy().replacen(':', "$", 1);
+        let shared = std::path::PathBuf::from(format!(r"\\localhost\{shared}"));
+        if fs::read_dir(&shared).is_ok() {
+            use_vault_at(&shared);
+        } else {
+            eprintln!("not checked: {} is only there for an administrator", shared.display());
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn tree_entries_carry_modified_times() {
         let root = unique_temp_dir("mtime");
@@ -368,7 +567,7 @@ mod tests {
         fs::create_dir_all(root.join("inbox")).unwrap();
         fs::write(root.join("inbox").join("quick.md"), "y").unwrap();
 
-        let tree = build_tree(&root, 0).unwrap();
+        let tree = build_tree(&root, &root, 0).unwrap().unwrap();
         let note = tree.iter().find(|e| e.name == "note.md").unwrap();
         // Written a moment ago: after 2020, and not in the future
         let now = std::time::SystemTime::now()

@@ -27,6 +27,55 @@ Branch `issue-174-select-several`. You chose: press and hold selects; Recently d
 
 ---
 
+# #185 to #259: the fixes for the computer app, sync and the phone since #182 (2026-12-24). Merged 2026-12-24 as pull request #260
+
+After #182 you said: file everything you find and fix it. Seventy-two faults were found and filed; all are fixed but one (#196, Cmd+Q on a Mac). It is merged; your installed doc-md is unchanged until you get a new build.
+
+**What is different for you**
+
+*Notes and saving*
+- **The same note open twice** (a sticky note and the main window), or changed by sync while you type: both changes are kept (#203, #204). Until now the main window saved its text over the other. If the same line was changed, your text stays, the other version is a copy next to the note, and doc-md says so.
+- **Text is not lost when something closes** (#191). Quit, the X, un-sticking a sticky note, closing a tab and opening another vault save first. If a note cannot be saved, doc-md names it and asks. If saving fails while you type, it says so and tries again (#211, #215, #238, #257).
+- **Phone:** a new note that only has a title is kept (#213). Looking at a note called `C# notes` no longer renames it (#254).
+- **A daily note that cannot be read** is left alone instead of being replaced with an empty one (#198), and a note that cannot be opened says why (#201).
+
+*Names and folders*
+- **Changing only capitals** (`plan` to `Plan`) works now, for notes and folders, and reaches your other devices (#220, #230, #184). It could end with no note at all. **Do it only once the PC, the phone and the Mac all have the new version.**
+- **Names with a colon** (#202): on this PC, a note called `Meeting: plan` was written to a place that neither doc-md nor Explorer shows. It is now called `Meeting plan`. I looked through your notes folder (only looked): no note of yours was hidden this way.
+- **Folders** (#205, #208): rename or delete one while a note in it is open, and the note goes along or closes. Deleting a link in the list deletes only the link (#218).
+
+*Sync*
+- **A synced folder that you move, replace with a link, or that another program renames** stays on GitHub and on your phone (#200, #217, #234). Until now sync could delete it there.
+- Nothing is sent without your yes to exactly that connection, also after a reinstall (#186, #187, #195). You are connected already; you will not be asked again.
+
+*Boards and recordings*
+- **What you type on a card stays** (#216, #225, #226, #236, #239, #245), also when you quit, open another vault, press a shortcut, or the board changes on another device.
+- **The last words before Stop, or before Quit, get into the note** (#227, #237).
+
+*The app itself*
+- **Ctrl+Shift+Z redoes on Windows** (#258); until now only Ctrl+Y did. The README lists the keys for a Mac next to those for Windows (#259).
+- **doc-md runs once** (#185). Starting it again brings the running window back. And the window always comes back, also with "Close to tray" off and a sticky note open (#190).
+- **Opening a vault** (#189, #192, #193): two vaults no longer mix, and one unreadable folder no longer empties the list.
+
+**Checked:** 1,612 frontend tests and 195 Rust tests pass (Windows), the macOS code passes the type check. Also tried in the real app on this PC, in a separate test copy. (That copy is where the messages "Could not save Probe.md" came from on 2026-12-24. `Probe.md` was a made-up note; it had nothing to do with yours.)
+
+**If you want to try it yourself** (about ten minutes, on the PC). It needs a build first; say the word and I make an installer like the last one. Then, with that build:
+1. Start doc-md twice. **Expected:** one window, in front.
+2. Type a word into a note and at once choose **Quit doc-md** in the tray menu. Start it again. **Expected:** the word is there. (This click is the one thing I could not try myself.)
+3. Settings → turn "Close to tray" off. Pop a note out with 📌 **Stick**, then close the main window with the X. **Expected:** the sticky stays; the tray icon brings the window back.
+4. Close the window again, then the sticky with ✕. **Expected:** doc-md ends, the tray icon goes.
+5. Settings → Sync. **Expected:** still connected to your notes repository, no question.
+6. Pop a note with a few lines out with 📌 **Stick**. Type in its first line in the main window and at once in its last line in the sticky. **Expected:** after two seconds both windows show both changes.
+7. New note, name `Test: one`. **Expected:** a note called `Test one` in the list.
+8. Ctrl+K → "New kanban board". Double-click a card, type a word, and without pressing Enter press Ctrl+D. Open the board again. **Expected:** the word is on the card, and the daily note is an ordinary note.
+9. Open a transcription note, **● Listen**, say a sentence, and press **■ Stop** in the middle of the next one. **Expected:** both are in the note a moment later.
+
+**Not checked:** the Mac, the phone, sync with your real token, and the newest fixes (#244 to #259) in the real app: these have only been through the tests, and the phone's part of them through a browser with demo notes.
+
+**Please keep in mind until #188 is decided:** do not put a different folder at the path of a synced vault. doc-md would delete the missing notes from GitHub and your other devices.
+
+---
+
 # #182: Disconnect did not stop a sync that was already running. Fixed, and merged on your word (2026-12-24)
 
 I had told you that Cancel and Disconnect stop syncing the moment you click. That was true for the next sync, not for one already running: it went on until the token was removed, and to its end if the token could not be removed. The automatic security check found it right after #181 had merged.

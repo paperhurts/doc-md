@@ -13,7 +13,7 @@
 
   let container: HTMLDivElement | undefined = $state();
   let svg: d3.Selection<SVGSVGElement, unknown, null, undefined> | undefined;
-  let simulation: d3.Simulation<d3.SimulationNodeDatum, undefined> | undefined;
+  let simulation: d3.Simulation<SimNode, undefined> | undefined;
   let graphError = $state<string | null>(null);
   let rootEl = $state<HTMLDivElement>();
 
@@ -139,7 +139,7 @@
 
     const node = g
       .append("g")
-      .selectAll("circle")
+      .selectAll<SVGCircleElement, SimNode>("circle")
       .data(nodes)
       .join("circle")
       .attr("r", (d) => d.id === activeId ? radiusScale(d.links) + 4 : radiusScale(d.links))

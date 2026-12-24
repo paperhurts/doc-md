@@ -5,7 +5,8 @@
  * `## headings` are columns, `- [ ]` / `- [x]` items are cards. Everything
  * else (frontmatter, prose, blank lines) is preserved verbatim, so boards
  * stay diffable, editable as text, and shareable through file sync
- * (see docs/COLLABORATION.md and issue #21).
+ * (see docs/COLLABORATION.md and issue #21). Only a note that mixes both
+ * kinds of line endings gets one of them throughout.
  */
 
 export interface KanbanCard {
@@ -33,6 +34,8 @@ export interface KanbanBoard {
   /** Lines before the first `## ` heading (frontmatter, title, prose). */
   preamble: string[];
   columns: KanbanColumn[];
+  /** How the note's lines end: Windows programs may write "\r\n" (#249). */
+  eol: "\n" | "\r\n";
 }
 
 const CARD_RE = /^- \[( |x|X)\] (.*)$/;
@@ -53,8 +56,8 @@ function freshId(prefix: string): string {
 }
 
 export function parseKanban(content: string): KanbanBoard {
-  const lines = content.split("\n");
-  const board: KanbanBoard = { preamble: [], columns: [] };
+  const lines = content.split(/\r?\n/);
+  const board: KanbanBoard = { preamble: [], columns: [], eol: content.includes("\r\n") ? "\r\n" : "\n" };
   let column: KanbanColumn | null = null;
 
   for (const line of lines) {
@@ -83,6 +86,50 @@ export function parseKanban(content: string): KanbanBoard {
   return board;
 }
 
+/**
+ * Match each new item with an old one of the same name, every old one once.
+ * A name may be there twice, for a moment at least. So first come the items
+ * before and after whatever changed: they are the ones they were (#236).
+ */
+function pairUp<T>(now: T[], before: T[], name: (item: T) => string, pairs: Map<T, T>) {
+  const taken = new Set(pairs.values());
+  const next = now.filter((item) => !pairs.has(item));
+  const left = before.filter((item) => !taken.has(item));
+  const pair = (item: T, at: number) => pairs.set(item, left.splice(at, 1)[0]);
+  const same = (item: T | undefined, old: T | undefined) => !!item && !!old && name(item) === name(old);
+  while (same(next[0], left[0])) pair(next.shift()!, 0);
+  while (same(next[next.length - 1], left[left.length - 1])) pair(next.pop()!, left.length - 1);
+  for (const item of next) {
+    const at = left.findIndex((old) => same(item, old));
+    if (at !== -1) pair(item, at);
+  }
+}
+
+/**
+ * Let the cards and columns of a board that was read again keep their ids, so
+ * a text box that is open on one of them stays open on it (#216). A card is
+ * the same if its text is: one that was reworded elsewhere is another card,
+ * and what is being typed must not replace it. A column with a new title is
+ * the one that was in its place.
+ */
+export function keepIds(board: KanbanBoard, last: KanbanBoard | undefined): KanbanBoard {
+  if (!last) return board;
+  const columns = new Map<KanbanColumn, KanbanColumn>();
+  pairUp(board.columns, last.columns, (col) => col.title, columns);
+  const known = new Set(columns.values());
+  board.columns.forEach((col, i) => {
+    const before = last.columns[i];
+    if (!columns.has(col) && before && !known.has(before)) columns.set(col, before);
+  });
+  const cards = new Map<KanbanCard, KanbanCard>();
+  const text = (card: KanbanCard) => card.text;
+  for (const [col, before] of columns) pairUp(cardsOf(col), cardsOf(before), text, cards);
+  // What is left may have gone to another column
+  pairUp(board.columns.flatMap(cardsOf), last.columns.flatMap(cardsOf), text, cards);
+  for (const [item, before] of [...columns, ...cards]) item.id = before.id;
+  return board;
+}
+
 export function serializeKanban(board: KanbanBoard): string {
   const out: string[] = [...board.preamble];
   for (const col of board.columns) {
@@ -91,7 +138,7 @@ export function serializeKanban(board: KanbanBoard): string {
       out.push(item.kind === "card" ? `- [${item.done ? "x" : " "}] ${item.text}` : item.line);
     }
   }
-  return out.join("\n");
+  return out.join(board.eol);
 }
 
 export function cardsOf(col: KanbanColumn): KanbanCard[] {
@@ -119,8 +166,14 @@ function itemsIndexForCardPosition(col: KanbanColumn, cardIdx: number): number {
 
 // All mutations return a new board (columns/items copied on the paths they touch).
 
+/** A card is one line of the note: what comes after a line break would not be on the board (#226). */
+function oneLine(text: string): string {
+  return text.trim().replace(/\s*[\r\n]\s*/g, " ");
+}
+
 function cloneBoard(board: KanbanBoard): KanbanBoard {
   return {
+    ...board,
     preamble: [...board.preamble],
     columns: board.columns.map((c) => ({ ...c, items: [...c.items] })),
   };
@@ -130,7 +183,7 @@ export function addCard(board: KanbanBoard, colIdx: number, text: string): Kanba
   const next = cloneBoard(board);
   const col = next.columns[colIdx];
   if (!col || !text.trim()) return board;
-  const card: KanbanCard = { kind: "card", id: freshId("card"), text: text.trim(), done: false };
+  const card: KanbanCard = { kind: "card", id: freshId("card"), text: oneLine(text), done: false };
   col.items.splice(itemsIndexForCardPosition(col, Number.MAX_SAFE_INTEGER), 0, card);
   return next;
 }
@@ -146,7 +199,8 @@ export function updateCard(
   if (!col) return board;
   const idx = col.items.findIndex((i) => i.kind === "card" && i.id === cardId);
   if (idx === -1) return board;
-  col.items[idx] = { ...(col.items[idx] as KanbanCard), ...patch };
+  const card = { ...(col.items[idx] as KanbanCard), ...patch };
+  col.items[idx] = { ...card, text: oneLine(card.text) };
   return next;
 }
 

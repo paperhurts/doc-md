@@ -2,7 +2,6 @@ import { invoke } from "@tauri-apps/api/core";
 import type { DeletedNote, DeletedOutcome, FileRead, VaultEntry } from "../types";
 import { isTauri } from "./env";
 import { mockBackend } from "./mock";
-import { plainPaths } from "./vaultTree";
 
 // Outside Tauri (plain browser, Vitest) every command is served by the
 // in-memory mock backend so the full UI remains usable and testable.
@@ -19,15 +18,14 @@ export async function setCurrentVault(path: string): Promise<{ path: string; nam
 }
 
 // File commands
+/**
+ * Everything in a folder. Each path begins with `vaultPath` as it is given
+ * here, whatever the folder's real path is: open notes, the indexes and the
+ * tree's own highlight compare paths with `===` (#144, #222).
+ */
 export async function listFiles(vaultPath: string): Promise<VaultEntry[]> {
-  const entries: VaultEntry[] = isTauri()
-    ? await invoke("list_files", { vaultPath })
-    : await mockBackend.listFiles(vaultPath);
-  // On Windows the backend lists `\\?\C:\…`. This is the one place the tree
-  // comes in, so it is the one place the prefix comes off: everything after
-  // it (open notes, the indexes, the tree's own highlight) compares paths
-  // with `===` and has to see a single spelling (#144).
-  return plainPaths(entries);
+  if (!isTauri()) return mockBackend.listFiles(vaultPath);
+  return await invoke("list_files", { vaultPath });
 }
 
 export async function readFile(filePath: string): Promise<string> {
@@ -47,9 +45,26 @@ export async function readFiles(filePaths: string[]): Promise<FileRead[]> {
   return await invoke("read_files", { filePaths });
 }
 
-export async function writeFile(filePath: string, content: string): Promise<void> {
-  if (!isTauri()) return mockBackend.writeFile(filePath, content);
-  return await invoke("write_file", { filePath, content });
+/** What came of `saveFile`: `changed` and `gone` mean that nothing was written. */
+export type SaveAnswer = { kind: "saved" } | { kind: "changed"; text: string } | { kind: "gone" };
+
+/**
+ * Write a note, but only if it still holds `seen`, the text it had when the
+ * page last looked. If it holds something else by now, the answer is that
+ * text. `saveNote` (noteSave.ts) knows what to do then; use it instead.
+ */
+export async function saveFile(filePath: string, content: string, seen: string): Promise<SaveAnswer> {
+  if (!isTauri()) return mockBackend.saveFile(filePath, content, seen);
+  return await invoke("save_file", { filePath, content, seen });
+}
+
+/**
+ * Create a file, unless something has that name already: resolves to false
+ * then, and nothing is written. Also when what is there cannot be read (#198).
+ */
+export async function createFile(filePath: string, content: string): Promise<boolean> {
+  if (!isTauri()) return mockBackend.createFile(filePath, content);
+  return await invoke("create_file", { filePath, content });
 }
 
 /** Write binary content (base64-encoded) — used for pasted images. */
