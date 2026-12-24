@@ -25,7 +25,7 @@ vi.mock("@tauri-apps/api/window", () => ({
   }),
 }));
 
-import { answerQuit, initCloseToTray } from "./appWindow";
+import { answerQuit, askBeforeReload, initCloseToTray } from "./appWindow";
 import { settingsStore } from "../stores/settings.svelte";
 
 const saveAll = vi.fn(async () => [] as string[]);
@@ -62,6 +62,25 @@ describe("the main window's X", () => {
     app.label = "sticky-1";
     await initCloseToTray(saveAll);
     expect(app.onClose).toBeNull();
+  });
+});
+
+describe("a page that starts over", () => {
+  it("asks first while something is unsaved, and saves it meanwhile", () => {
+    let unsaved = false;
+    const stop = askBeforeReload(() => unsaved, saveAll);
+    const reload = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(reload()).toBe(false);
+    expect(saveAll).not.toHaveBeenCalled();
+    unsaved = true;
+    expect(reload()).toBe(true);
+    expect(saveAll).toHaveBeenCalledOnce();
+    stop();
+    expect(reload()).toBe(false);
   });
 });
 

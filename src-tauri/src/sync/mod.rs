@@ -1165,10 +1165,9 @@ fn finish_download(
     expect: Option<&str>,
 ) -> Result<DownloadResult, String> {
     let stopped = !host.agreed(vault_id) || host.decisions(vault_id) != seen;
-    if stopped || !files::matches_expected(file, expect) {
+    if stopped || !files::replace_expected(file, expect, bytes, modified)? {
         return Ok(DownloadResult::Skipped);
     }
-    files::write_atomic(file, bytes, modified)?;
     Ok(DownloadResult::Applied)
 }
 
@@ -1223,13 +1222,14 @@ pub async fn sync_download_blob(
 
 // --------------------------------------------------------------- vault files
 
-/// Every file in the vault that sync may handle (path, size, modified time).
+/// Every file in the vault that sync may handle (path, size, modified time),
+/// and what is there but left out.
 #[tauri::command]
 pub async fn sync_scan(
     window: tauri::Window,
     vault_state: tauri::State<'_, VaultState>,
     vault: String,
-) -> Result<Vec<files::ScanEntry>, String> {
+) -> Result<files::Scan, String> {
     main_window_only(&window)?;
     let vault = bound_vault(&vault_state, &vault).await?;
     blocking(move || files::scan(&vault.root)).await
@@ -1286,11 +1286,7 @@ pub async fn sync_write_text(
     let vault = bound_vault(&vault_state, &vault).await?;
     blocking(move || {
         let file = files::inside(&vault.root, &path)?;
-        if !files::matches_expected(&file, expect.as_deref()) {
-            return Ok(false);
-        }
-        files::write_atomic(&file, text.as_bytes(), modified)?;
-        Ok(true)
+        files::replace_expected(&file, expect.as_deref(), text.as_bytes(), modified)
     })
     .await
 }

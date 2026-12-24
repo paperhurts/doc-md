@@ -125,7 +125,12 @@
 
 <svelte:window onkeydown={handleWindowKeydown} />
 
-<div class="flex min-h-0 flex-1 flex-col" style="background-color: var(--bg-primary);">
+<!-- Locked while another vault is being opened: what is typed then could not be saved any more (#191) -->
+<div
+  class="flex min-h-0 flex-1 flex-col"
+  style="background-color: var(--bg-primary);"
+  inert={vaultStore.handingOver}
+>
   {#if file}
     <div
       class="flex items-center justify-end gap-2 px-3 py-1"

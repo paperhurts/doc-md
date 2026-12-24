@@ -16,7 +16,7 @@
   import { syncStore } from "./lib/stores/sync.svelte";
   import { themeStore } from "./lib/stores/theme.svelte";
   import { settingsStore } from "./lib/stores/settings.svelte";
-  import { answerQuit, initCloseToTray } from "./lib/services/appWindow";
+  import { answerQuit, askBeforeReload, initCloseToTray } from "./lib/services/appWindow";
   import { initStickies } from "./lib/services/stickyWindows";
   import { initScreenshots } from "./lib/services/screenshot";
   import { applyUiZoom, clampZoom, zoomKeyAction, ZOOM_STEP } from "./lib/services/zoom";
@@ -46,12 +46,7 @@
     }
   });
 
-  // The page starts over (F5): the last moment to save what was just typed (#191)
-  $effect(() => {
-    const onPageHide = () => void vaultStore.flushAll();
-    window.addEventListener("pagehide", onPageHide);
-    return () => window.removeEventListener("pagehide", onPageHide);
-  });
+  $effect(() => askBeforeReload(() => vaultStore.hasUnsaved(), () => vaultStore.saveAll()));
 
   // Zoom applies only in this (main-window) code path — the sticky and
   // capture windows must stay at 100% (the overlay's crop math depends on it).

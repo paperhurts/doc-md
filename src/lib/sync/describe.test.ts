@@ -254,7 +254,7 @@ describe("describeSync", () => {
     expect(summary.label).toBe("Synced 2 min ago, 1 waiting");
     expect(summary.tone).toBe("warn");
     expect(summary.detail).toBe(
-      "1 file is waiting for the next sync. 2 files cannot be synced on this device.",
+      "1 file is waiting for the next sync. 2 files or folders cannot be synced on this device.",
     );
   });
 });

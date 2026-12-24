@@ -53,6 +53,15 @@ export async function writeFile(filePath: string, content: string): Promise<void
 }
 
 /** Write binary content (base64-encoded) — used for pasted images. */
+/**
+ * Create a file, unless something has that name already: resolves to false
+ * then, and nothing is written. Also when what is there cannot be read (#198).
+ */
+export async function createFile(filePath: string, content: string): Promise<boolean> {
+  if (!isTauri()) return mockBackend.createFile(filePath, content);
+  return await invoke("create_file", { filePath, content });
+}
+
 export async function writeBinaryFile(filePath: string, contentsBase64: string): Promise<void> {
   if (!isTauri()) return mockBackend.writeBinaryFile(filePath, contentsBase64);
   return await invoke("write_binary_file", { filePath, contentsBase64 });

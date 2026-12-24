@@ -74,6 +74,36 @@ describe("what is typed in a sticky note", () => {
     expect(await mockBackend.readFile(WELCOME)).toMatch(/^precious /);
   });
 
+  it("does not cost what another device wrote, when a key falls into the moment of saving (#199)", async () => {
+    await mockBackend.writeFile(WELCOME, "one\ntwo\nthree\nfour\nfive\n");
+    emitMockEvent("fs-change", { kind: "modify", paths: [WELCOME] });
+    await vi.waitFor(() => expect(editor().state.doc.toString()).toMatch(/^one/));
+    type("A");
+    // Sync pulls another line meanwhile
+    mockBackend.setExternal(WELCOME, "one\ntwo\nthree\nfour\nfive FROM ELSEWHERE\n");
+    const write = mockBackend.writeFile.bind(mockBackend);
+    vi.spyOn(mockBackend, "writeFile").mockImplementationOnce(async (path, text) => {
+      type("B");
+      await write(path, text);
+    });
+    unstick();
+    await vi.waitFor(() => expect(stickyStore.isSticky(WELCOME)).toBe(false));
+    expect(await mockBackend.readFile(WELCOME)).toBe("BAone\ntwo\nthree\nfour\nfive FROM ELSEWHERE\n");
+  });
+
+  it("is saved, after a question, when the page is reloaded", async () => {
+    const reload = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(reload()).toBe(false);
+    type("just now ");
+    expect(reload()).toBe(true);
+    await vi.waitFor(async () => expect(await mockBackend.readFile(WELCOME)).toMatch(/^just now /));
+    await vi.waitFor(() => expect(reload()).toBe(false));
+  });
+
   it("closes all the same if that is what the user wants", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(mockBackend, "writeFile").mockRejectedValue("Path is outside the vault");

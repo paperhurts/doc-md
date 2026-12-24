@@ -823,6 +823,96 @@ describe("which files take part", () => {
     expect(github.text("locked.md")).toBe("important, and edited\n");
   });
 
+  it.each([
+    ["link", "a link; what it leads to is not synced"],
+    ["unreadable", "could not be read"],
+  ] as const)("a folder that is now left out (%s) is left alone on both sides, never taken for deleted (#200)", async (why, reason) => {
+    const { github, phone, mac } = await inStep({
+      "a.md": "alpha\n",
+      "Projects/Plan.md": "the plan\n",
+      "Projects/old/Todo.md": "to do\n",
+      "Projects.md": "a note with nearly the same name\n",
+    });
+    // Moved to another disk, with a link in its place
+    mac.leftOut.set("Projects", why);
+
+    // Nothing else has changed: the short way through a pass
+    const quiet = ok(await sync(mac, "Mac"));
+    expect(quiet.excluded).toEqual([{ path: "Projects", reason }]);
+    expect(github.text("Projects/Plan.md")).toBe("the plan\n");
+
+    // The long way, with changes on both sides, also in that folder
+    phone.write("Projects/Plan.md", "the plan, edited on the phone\n");
+    phone.write("Projects/New.md", "new\n");
+    phone.remove("Projects/old/Todo.md");
+    ok(await sync(phone));
+    mac.write("a.md", "alpha, edited\n");
+    const result = ok(await sync(mac, "Mac"));
+    expect(result.excluded).toEqual([{ path: "Projects", reason }]);
+    expect(result.removed).toEqual([]);
+    expect(mac.applied).toEqual([]);
+    expect(github.paths()).toEqual([".gitattributes", "Projects.md", "Projects/New.md", "Projects/Plan.md", "a.md"]);
+    expect(github.text("a.md")).toBe("alpha, edited\n");
+    ok(await sync(phone));
+    expect(phone.text("Projects/Plan.md")).toBe("the plan, edited on the phone\n");
+
+    // The folder is back: what happened meanwhile arrives
+    mac.leftOut.clear();
+    ok(await sync(mac, "Mac"));
+    expect(mac.text("Projects/Plan.md")).toBe("the plan, edited on the phone\n");
+    expect(mac.text("Projects/New.md")).toBe("new\n");
+    expect(mac.files.has("Projects/old/Todo.md")).toBe(false);
+    expect(github.text("Projects/Plan.md")).toBe("the plan, edited on the phone\n");
+  });
+
+  it("what changed for a note while it could not be read arrives once it can, and costs nothing until then", async () => {
+    const { github, phone, mac } = await inStep({ "a.md": "alpha\n", "locked.md": "important\n" });
+    mac.leftOut.set("locked.md", "unreadable");
+    phone.write("locked.md", "changed on the phone\n", NOON + HOUR);
+    ok(await sync(phone));
+    ok(await sync(mac, "Mac"));
+
+    github.requests = [];
+    ok(await sync(mac, "Mac"));
+    expect(github.requests).toHaveLength(1);
+
+    // Nothing new in the repository, and still there is something to fetch
+    mac.leftOut.clear();
+    ok(await sync(mac, "Mac"));
+    expect(mac.text("locked.md")).toBe("changed on the phone\n");
+    expect(mac.files.get("locked.md")!.modified).toBe(NOON + HOUR);
+    github.requests = [];
+    ok(await sync(mac, "Mac"));
+    expect(github.requests).toHaveLength(1);
+  });
+
+  it("a single note that is now a link stays in the repository (#200)", async () => {
+    const { github, phone } = await inStep({ "a.md": "alpha\n", "b.md": "beta\n" });
+    phone.leftOut.set("b.md", "link");
+    phone.write("a.md", "alpha, edited\n");
+    ok(await sync(phone));
+    expect(github.text("b.md")).toBe("beta\n");
+  });
+
+  it("a folder that is left out is one, however the repository spells it, where capitals do not count", async () => {
+    const { github, phone } = await inStep({ "a.md": "alpha\n", "Projects/Plan.md": "the plan\n" });
+    phone.leftOut.set("projects", "link");
+    phone.write("a.md", "alpha, edited\n");
+    ok(await sync(phone, "iPhone", { caseInsensitive: true }));
+    expect(github.text("Projects/Plan.md")).toBe("the plan\n");
+  });
+
+  it("the preview of a first connect counts nothing in a folder that is left out", async () => {
+    const { github, phone, mac } = devices();
+    phone.write("Projects/Plan.md", "the plan\n");
+    phone.write("a.md", "alpha\n");
+    ok(await sync(phone));
+    mac.leftOut.set("Projects", "link");
+    const preview = await previewSync(mac, config("Mac"));
+    expect(preview.download).toBe(1);
+    expect(github.paths()).toContain("Projects/Plan.md");
+  });
+
   it("an unreadable file is not overwritten by a pull either", async () => {
     const { phone, mac } = await inStep({ "locked.md": "important\n" });
     mac.write("locked.md", "changed on the mac\n");

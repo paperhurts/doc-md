@@ -627,8 +627,8 @@ describe("Disconnect while a pass is running (#182)", () => {
     expect(await exists(`${V}\\Late.md`)).toBe(false);
   });
 
-  // Changes to the vault take turns with the app's own saves, so a slow one
-  // (a picture being downloaded) has others waiting behind it
+  // Changes to notes take turns with the app's own saves, and downloads with
+  // each other, so behind a slow one others are waiting
   it("makes none of the changes that were waiting for their turn", async () => {
     await connected();
     await vaultStore.openFile(IDEAS, "Ideas.md");
@@ -644,9 +644,20 @@ describe("Disconnect while a pass is running (#182)", () => {
       return download(...args);
     });
     const writesHere = vi.spyOn(mockSync, "writeText");
-    const applied = vi.spyOn(vaultStore, "applySynced");
+    // A save of the user's own, to a slow drive, right before the first change comes in
+    const write = mockBackend.writeFile.bind(mockBackend);
+    vi.spyOn(mockBackend, "writeFile").mockImplementationOnce(async (...args) => {
+      await held;
+      return write(...args);
+    });
+    let saved: Promise<unknown> | undefined;
+    const apply = vaultStore.applySynced.bind(vaultStore);
+    const applied = vi.spyOn(vaultStore, "applySynced").mockImplementation((...args) => {
+      saved ??= vaultStore.editNote(`${V}\\Welcome.md`, (text) => `${text}mine\n`);
+      return apply(...args);
+    });
     const pass = syncStore.request();
-    // One is being downloaded, the other three stand behind it
+    // One picture is being downloaded, the other stands behind it, and the notes behind the save
     await vi.waitFor(() => expect(applied).toHaveBeenCalledTimes(4));
     expect(downloads).toHaveBeenCalledTimes(1);
 
@@ -656,6 +667,7 @@ describe("Disconnect while a pass is running (#182)", () => {
     release();
     await pass;
     await syncStore.idle();
+    await saved;
 
     expect(downloads).toHaveBeenCalledTimes(1);
     expect(writesHere).not.toHaveBeenCalled();

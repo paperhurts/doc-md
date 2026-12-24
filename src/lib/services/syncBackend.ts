@@ -7,7 +7,7 @@
  * nothing here may log its arguments.
  */
 import { invoke } from "@tauri-apps/api/core";
-import type { ApiResponse, HttpMethod } from "../sync/types";
+import type { ApiResponse, HttpMethod, LocalScan } from "../sync/types";
 import { isTauri } from "./env";
 import { mockSync } from "./mockSync";
 
@@ -98,13 +98,6 @@ export type DisconnectResult =
   /** The connect to take back was not the last word about the vault. Nothing was done. */
   | { kind: "superseded" };
 
-export interface ScanEntry {
-  /** Vault-relative, `/`-separated. */
-  path: string;
-  size: number;
-  modified: number;
-}
-
 export type UploadResult =
   | { kind: "uploaded"; sha: string }
   | { kind: "missing" }
@@ -173,7 +166,7 @@ export async function githubApi(
   return await invoke("github_api", { vault, method, path, body: body ?? null, etag: etag ?? null });
 }
 
-export async function syncScan(): Promise<ScanEntry[]> {
+export async function syncScan(): Promise<LocalScan> {
   if (!isTauri()) return mockFor(vault).scan();
   return await invoke("sync_scan", { vault });
 }

@@ -13,7 +13,7 @@ import type {
   ApplyResult,
   HttpMethod,
   LocalChange,
-  LocalFile,
+  LocalScan,
   RelPath,
   Sha,
   SyncHost,
@@ -38,6 +38,8 @@ export class MemoryVault implements SyncHost {
   beforeApply: ((change: LocalChange) => void) | null = null;
   /** Files that exist but cannot be read right now (locked by another program, no permission). */
   unreadable = new Set<RelPath>();
+  /** Files or folders that the scan leaves out, with everything in them: a link, or not to be looked at. */
+  leftOut = new Map<RelPath, "link" | "unreadable">();
   /** Sizes to report from the scan instead of the real ones (a "60 MB" file without 60 MB). */
   reportedSize = new Map<RelPath, number>();
   /** Every change made to the vault by sync, in order. */
@@ -90,12 +92,16 @@ export class MemoryVault implements SyncHost {
     }
   }
 
-  async scan(): Promise<LocalFile[]> {
-    return [...this.files].map(([path, file]) => ({
-      path,
-      size: this.reportedSize.get(path) ?? file.bytes.length,
-      modified: file.modified,
-    }));
+  async scan(): Promise<LocalScan> {
+    const left = [...this.leftOut.keys()];
+    const files = [...this.files]
+      .filter(([path]) => !left.some((out) => path === out || path.startsWith(`${out}/`)))
+      .map(([path, file]) => ({
+        path,
+        size: this.reportedSize.get(path) ?? file.bytes.length,
+        modified: file.modified,
+      }));
+    return { files, leftOut: [...this.leftOut].map(([path, why]) => ({ path, why })) };
   }
 
   async hash(paths: RelPath[]): Promise<Record<RelPath, Sha | null>> {

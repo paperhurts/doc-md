@@ -276,6 +276,12 @@ export const mockBackend = {
     mtimes.set(filePath, Date.now());
   },
 
+  async createFile(filePath: string, content: string): Promise<boolean> {
+    if (textFiles.has(filePath) || binaryFiles.has(filePath) || dirs.has(filePath)) return false;
+    await mockBackend.writeFile(filePath, content);
+    return true;
+  },
+
   async writeBinaryFile(filePath: string, contentsBase64: string): Promise<void> {
     const bin = Uint8Array.from(atob(contentsBase64), (c) => c.charCodeAt(0));
     binaryFiles.set(filePath, bin);

@@ -55,6 +55,7 @@ import type {
   ConflictInfo,
   LocalChange,
   LocalFile,
+  LocalScan,
   Manifest,
   PassResult,
   RelPath,
@@ -139,6 +140,12 @@ async function pool<T>(items: T[], limit: number, work: (item: T) => Promise<voi
 
 // ------------------------------------------------------------ reading a side
 
+/** Why a path that the scan left out does not sync, in words for the user. */
+const LEFT_OUT = {
+  link: "a link; what it leads to is not synced",
+  unreadable: "could not be read",
+} as const;
+
 interface LocalSide {
   files: Map<RelPath, LocalFile>;
   manifest: Manifest;
@@ -146,6 +153,38 @@ interface LocalSide {
   hashes: SyncState["hashes"];
   /** Paths this device cannot sync, with the reason. */
   excluded: Map<RelPath, string>;
+  /**
+   * Why a path is in something the scan left out (a linked folder, say), or
+   * undefined if it is not. For paths that only the repository knows.
+   */
+  leftOut: (path: RelPath) => string | undefined;
+}
+
+const cannotSync = (local: LocalSide, path: RelPath) => local.excluded.has(path) || local.leftOut(path) !== undefined;
+
+/**
+ * Answers whether a path is one of `left`, or below one that is a folder.
+ * Spelling is compared as the file system does, or more loosely: leaving out
+ * too much costs a while without sync, too little deletes notes.
+ */
+function insideAny(left: LocalScan["leftOut"]): (path: RelPath) => string | undefined {
+  if (left.length === 0) return () => undefined;
+  const key = (path: RelPath) => path.normalize("NFC").toLowerCase();
+  const reasons = new Map(left.map(({ path, why }) => [key(path), LEFT_OUT[why]]));
+  return (path) => {
+    const parts = key(path).split("/");
+    for (let depth = 1; depth <= parts.length; depth++) {
+      const reason = reasons.get(parts.slice(0, depth).join("/"));
+      if (reason) return reason;
+    }
+    return undefined;
+  };
+}
+
+/** What the user is told was left out: a folder, and not each file in it as well. */
+function toReport(excluded: Map<RelPath, string>, local: LocalSide): PassResult["excluded"] {
+  const inFolder = (path: RelPath) => path.includes("/") && local.leftOut(path.slice(0, path.lastIndexOf("/")));
+  return [...excluded].filter(([path]) => !inFolder(path)).map(([path, reason]) => ({ path, reason }));
 }
 
 /** Scan the vault and work out each file's blob SHA, reusing SHAs of files that did not change. */
@@ -158,8 +197,18 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
   const manifest: Manifest = new Map();
   const toHash: RelPath[] = [];
 
-  for (const file of await host.scan()) {
-    if (isIgnoredPath(file.path)) continue;
+  const found = await host.scan();
+  const leftOut = insideAny(found.leftOut);
+  for (const { path, why } of found.leftOut) excluded.set(path, LEFT_OUT[why]);
+  // In step until now, so without this they would count as deleted (#200)
+  for (const path of Object.keys(state.base)) {
+    const reason = leftOut(path);
+    if (reason) excluded.set(path, reason);
+  }
+
+  for (const file of found.files) {
+    // The second: found before the list of its folder broke off
+    if (isIgnoredPath(file.path) || leftOut(file.path)) continue;
     const problem = pathProblem(file.path, config.windowsPaths);
     if (problem) {
       excluded.set(file.path, problem);
@@ -193,7 +242,7 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
       .filter((f) => scannedAt - f.modified >= RACY_WINDOW_MS)
       .map((f) => [f.path, { size: f.size, modified: f.modified, sha: manifest.get(f.path) as Sha }]),
   );
-  return { files, manifest, hashes, excluded };
+  return { files, manifest, hashes, excluded, leftOut };
 }
 
 interface RemoteSide {
@@ -238,6 +287,10 @@ async function readRemote(host: SyncHost, head: string | null, config: SyncConfi
 /** Every path left out of this pass, on either side. Clashing names count on devices that cannot hold both. */
 function exclusions(local: LocalSide, remote: RemoteSide, config: SyncConfig): Map<RelPath, string> {
   const out = new Map([...remote.excluded, ...local.excluded]);
+  for (const path of remote.manifest.keys()) {
+    const reason = local.leftOut(path);
+    if (reason) out.set(path, reason);
+  }
   if (config.caseInsensitive) {
     const all = new Set([...local.manifest.keys(), ...remote.manifest.keys()]);
     for (const path of caseClashes(all, (p) => local.manifest.has(p))) {
@@ -289,7 +342,7 @@ async function readHistory(
   const edits = new Map<RelPath, EditInfo>();
   // Everything up to the last synced commit is already here, unless an
   // earlier pass left something unfinished
-  const boundary = state.settled ? state.lastCommitSha : null;
+  const boundary = state.settled && !state.waiting?.length ? state.lastCommitSha : null;
   let reachedBoundary = false;
   const consume = (commits: { sha: string; message: string }[]) => {
     for (const commit of commits) {
@@ -455,17 +508,18 @@ async function runAttempt(
   if (
     state.settled &&
     head === state.lastCommitSha &&
+    (state.waiting ?? []).every((path) => cannotSync(local, path)) &&
     sameManifest(without(local.manifest, local.excluded), baseHere)
   ) {
     await host.saveState({ ...state, refEtag, hashes: local.hashes });
-    result.excluded = [...local.excluded].map(([path, reason]) => ({ path, reason }));
+    result.excluded = toReport(local.excluded, local);
     return "done";
   }
 
   // --- what the repo has
   const remote = await readRemote(host, head, config);
   const excluded = exclusions(local, remote, config);
-  result.excluded = [...excluded].map(([path, reason]) => ({ path, reason }));
+  result.excluded = toReport(excluded, local);
 
   const at: Attempt = {
     host,
@@ -525,6 +579,10 @@ async function saveProgress(at: Attempt, base: Manifest): Promise<void> {
     }
   }
 
+  const repo = at.remote.manifest;
+  const known = new Set([...next.keys(), ...repo.keys()]);
+  const waiting = [...known].filter((path) => cannotSync(at.local, path) && repo.get(path) !== next.get(path));
+
   // The scan's hash cache, minus files this pass changed
   const touched = new Set([...at.result.written, ...at.result.removed]);
   const hashes = Object.fromEntries(
@@ -540,6 +598,7 @@ async function saveProgress(at: Attempt, base: Manifest): Promise<void> {
     base: Object.fromEntries(next),
     hashes,
     settled,
+    ...(waiting.length > 0 && { waiting }),
   };
   at.state = state;
   await at.host.saveState(state);

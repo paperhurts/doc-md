@@ -69,14 +69,13 @@
 
   <div class="flex-1 overflow-y-auto px-1 py-1">
     {#if vaultStore.vault && vaultStore.error}
-      {@const { path } = vaultStore.vault}
       <div class="px-3 py-4 text-center" role="alert">
         <p class="mb-2 text-sm" style="color: var(--text-secondary);">{vaultStore.error}</p>
         {#if !vaultStore.listed}
           <button
             class="rounded px-3 py-1 text-sm"
             style="background-color: var(--accent); color: var(--bg-primary);"
-            onclick={() => switchTo(path)}
+            onclick={() => vaultStore.listAgain()}
           >
             Try again
           </button>

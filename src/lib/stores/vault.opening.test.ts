@@ -26,7 +26,7 @@ const names = () => vaultStore.noteNames.map((note) => note.path);
 const releases: (() => void)[] = [];
 
 /** Hold back the next call of a backend command until `release`. */
-function hold(command: "listFiles" | "readFiles" | "writeFile" | "setCurrentVault") {
+function hold(command: "listFiles" | "readFile" | "readFiles" | "writeFile" | "setCurrentVault") {
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));
   releases.push(release);
@@ -116,7 +116,9 @@ describe("text that is not saved yet when a vault is switched (#191)", () => {
     releases.push(() => refuse?.());
     const switching = vaultStore.openVault("C:\\gone");
     await vi.waitFor(() => expect(telling).toHaveBeenCalled());
-    expect(vaultStore.openFiles).toHaveLength(0);
+    // The notes stay, but the editor takes no typing (EditorPane)
+    expect(vaultStore.handingOver).toBe(true);
+    expect(vaultStore.createDraft(V)).toBeNull();
     // Clicked in the list meanwhile
     const clicked = vaultStore.openFile(`${V}\\inbox\\Groceries.md`, "Groceries.md");
     refuse();
@@ -125,6 +127,56 @@ describe("text that is not saved yet when a vault is switched (#191)", () => {
     await clicked;
     expect(opened()).toEqual([WELCOME, IDEAS, `${V}\\inbox\\Groceries.md`]);
     expect(vaultStore.vault?.path).toBe(V);
+    expect(vaultStore.handingOver).toBe(false);
+  });
+
+  /** A switch the backend is thinking about until `answer`. */
+  async function thinking(path: string) {
+    let answer!: (accepted: boolean) => void;
+    const real = mockBackend.setCurrentVault.bind(mockBackend);
+    const telling = vi.spyOn(mockBackend, "setCurrentVault").mockImplementationOnce(
+      (asked) =>
+        new Promise((resolve, reject) => {
+          answer = (accepted) => (accepted ? resolve(real(asked)) : reject("Vault path does not exist"));
+        }),
+    );
+    releases.push(() => answer?.(false));
+    const switching = vaultStore.openVault(path);
+    await vi.waitFor(() => expect(telling).toHaveBeenCalled());
+    return { switching, answer };
+  }
+
+  it.each([true, false])("a note that was just being read (accepted: %s)", async (accepted) => {
+    const reading = hold("readFile");
+    const clicked = vaultStore.openFile(WELCOME, "Welcome.md");
+    await reading.asked();
+    const { switching, answer } = await thinking(OTHER);
+    reading.release();
+    await clicked;
+    answer(accepted);
+    await switching;
+    // Not in the next vault, where it could be neither saved nor closed; and not gone from its own
+    expect(opened()).toEqual(accepted ? [] : [WELCOME]);
+  });
+
+  it("a change by another program meanwhile is not lost when the backend refuses", async () => {
+    await vaultStore.openFile(WELCOME, "Welcome.md");
+    const { switching, answer } = await thinking("C:\\gone");
+    await changedOutside(WELCOME, "newer, from another computer");
+    await vi.waitFor(() => expect(linkIndex.getContent(WELCOME)).toBe("newer, from another computer"), soon);
+    answer(false);
+    await switching;
+    expect(vaultStore.activeFile?.content).toBe("newer, from another computer");
+  });
+
+  it("the remembered tabs stay as they were, whatever ends meanwhile", async () => {
+    await vaultStore.openFile(WELCOME, "Welcome.md");
+    await vaultStore.openFile(IDEAS, "Ideas.md");
+    const { switching, answer } = await thinking(OTHER);
+    await vaultStore.refreshFromDisk();
+    answer(true);
+    await switching;
+    expect(loadSession(V)?.open).toEqual([WELCOME, IDEAS]);
   });
 
   it("a note clicked while the backend is being told does not turn up in the next vault", async () => {
@@ -217,6 +269,56 @@ describe("a vault that cannot be listed (#193)", () => {
     expect(vaultStore.error).toBeNull();
   });
 
+  it("is all there once it can be listed, also when nobody pressed Try again", async () => {
+    await vaultStore.openFile(WELCOME, "Welcome.md");
+    await vaultStore.openVault(OTHER);
+    vi.spyOn(mockBackend, "listFiles").mockRejectedValueOnce("Read dir error: the device is not ready");
+    await vaultStore.openVault(V);
+    // Opened meanwhile, from a link say
+    await vaultStore.openFile(IDEAS, "Ideas.md");
+
+    await changedOutside(`${V}\\Added.md`, "added");
+    await vi.waitFor(() => expect(vaultStore.listed).toBe(true), soon);
+    expect(vaultStore.error).toBeNull();
+    await vi.waitFor(() => expect(names()).toContain(WELCOME), soon);
+    expect(opened().sort()).toEqual([IDEAS, WELCOME].sort());
+    expect(loadSession(V)?.open.slice().sort()).toEqual([IDEAS, WELCOME].sort());
+  });
+
+  it("Try again keeps the notes that were opened meanwhile", async () => {
+    vi.spyOn(mockBackend, "listFiles").mockRejectedValueOnce("Read dir error: the device is not ready");
+    await vaultStore.openVault(V);
+    await vaultStore.openFile(IDEAS, "Ideas.md");
+    await vaultStore.listAgain();
+    expect(vaultStore.listed).toBe(true);
+    expect(opened()).toEqual([IDEAS]);
+  });
+
+  it("listing it again loses neither a note on its way in nor one that could not be saved", async () => {
+    vi.spyOn(mockBackend, "listFiles").mockRejectedValueOnce("Read dir error: the device is not ready");
+    await vaultStore.openVault(V);
+    await vaultStore.openFile(IDEAS, "Ideas.md");
+    type(IDEAS, "typed just now");
+    let fail!: (reason: string) => void;
+    const writing = vi
+      .spyOn(mockBackend, "writeFile")
+      .mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    vi.spyOn(dialogStore, "alert").mockResolvedValue(undefined);
+    vaultStore.closeFile(IDEAS);
+    await vi.waitFor(() => expect(writing).toHaveBeenCalled());
+    const reading = hold("readFile");
+    const opening = vaultStore.openFile(WELCOME, "Welcome.md");
+    await reading.asked();
+
+    const again = vaultStore.listAgain();
+    fail("Write error: the device is not ready");
+    reading.release();
+    await Promise.all([again, opening]);
+    await vi.waitFor(() => expect(opened()).toContain(IDEAS));
+    expect(opened()).toContain(WELCOME);
+    expect(vaultStore.openFiles.find((f) => f.path === IDEAS)).toMatchObject({ content: "typed just now", dirty: true });
+  });
+
   it("keeps its remembered tabs", async () => {
     await vaultStore.openFile(WELCOME, "Welcome.md");
     await vaultStore.openVault(OTHER);
@@ -272,5 +374,29 @@ describe("a note that is gone (#194)", () => {
     await changedOutside(WELCOME, "back again");
     await vi.waitFor(() => expect(linkIndex.getContent(WELCOME)).toBe("back again"), soon);
     expect(names()).toContain(WELCOME);
+  });
+});
+
+describe("a note that cannot be read (#201)", () => {
+  const LOCKED = `${V}\\inbox\\Locked.md`;
+
+  it("says so when it is clicked, and not when the last session's tabs are opened again", async () => {
+    await mockBackend.writeFile(LOCKED, "x");
+    await vaultStore.openFile(LOCKED, "Locked.md");
+    const read = mockBackend.readFile.bind(mockBackend);
+    vi.spyOn(mockBackend, "readFile").mockImplementation(async (path) => {
+      if (path === LOCKED) throw "Read error: Access is denied. (os error 5)";
+      return read(path);
+    });
+    const alert = vi.spyOn(dialogStore, "alert").mockResolvedValue(undefined);
+
+    await vaultStore.openVault(OTHER);
+    await vaultStore.openVault(V);
+    expect(alert).not.toHaveBeenCalled();
+    expect(opened()).not.toContain(LOCKED);
+
+    await vaultStore.openFile(LOCKED, "Locked.md");
+    expect(alert).toHaveBeenCalledOnce();
+    expect(alert.mock.lastCall![0]).toMatch(/Locked\.md.*Access is denied/);
   });
 });

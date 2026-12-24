@@ -6,7 +6,7 @@
   import { isTauri } from "../services/env";
   import { stickyStore, labelForPath } from "../stores/stickies.svelte";
   import { removeSticky } from "../services/stickyWindows";
-  import { answerQuit } from "../services/appWindow";
+  import { answerQuit, askBeforeReload } from "../services/appWindow";
   import { themeStore } from "../stores/theme.svelte";
   import { settingsStore } from "../stores/settings.svelte";
   import { listenEvent } from "../services/events";
@@ -28,7 +28,7 @@
   /** Saves run one after the other. */
   let saving: Promise<void> = Promise.resolve();
   let initialized = false;
-  /** The text this sticky last read from, or wrote to, the file. */
+  /** The text that the file and this sticky last had in common. */
   let lastSeen = "";
 
   const label = labelForPath(path);
@@ -44,9 +44,13 @@
       void trackGeometry();
       void followFile();
       void saveBeforeClosing();
-      void answerQuit(async () => ((await saveAll()) ? [] : [label]));
+      void answerQuit(saveOrName);
     });
   });
+  $effect(() => askBeforeReload(() => unsaved, saveOrName));
+
+  /** Resolves to the note's name if it could not be saved. */
+  const saveOrName = async () => ((await saveAll()) ? [] : [label]);
 
   async function load() {
     try {
@@ -125,9 +129,14 @@
       await writeFile(joinPath(dirname(path), copy), result.other);
     }
     await writeFile(path, result.text);
+    if (content !== typed) {
+      // More was typed meanwhile, and is still to be saved. It continues
+      // `typed`, not the merged text: with that as the common ground, the
+      // next save would take the other side's lines for deleted here (#199)
+      lastSeen = typed;
+      return;
+    }
     lastSeen = result.text;
-    // More was typed while this was being written: that is still to be saved
-    if (content !== typed) return;
     content = result.text;
     unsaved = false;
   }

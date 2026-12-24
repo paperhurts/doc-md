@@ -28,6 +28,22 @@ export async function initCloseToTray(saveAll: SaveAll): Promise<void> {
 }
 
 /**
+ * Ask before the page starts over (F5, or Reload in the right-click menu)
+ * while something typed is not on disk yet. Saving takes more than one trip
+ * to the backend, and a page on its way out gets no answers any more; while
+ * the question is on the screen, it does. Returns an undo.
+ */
+export function askBeforeReload(hasUnsaved: () => boolean, saveAll: SaveAll): () => void {
+  const onBeforeUnload = (event: BeforeUnloadEvent) => {
+    if (!hasUnsaved()) return;
+    event.preventDefault();
+    void saveAll();
+  };
+  window.addEventListener("beforeunload", onBeforeUnload);
+  return () => window.removeEventListener("beforeunload", onBeforeUnload);
+}
+
+/**
  * Take part in Quit: doc-md ends when every window has answered (`quit.rs`).
  * A window that has something it could not save says so, and the user is asked.
  */

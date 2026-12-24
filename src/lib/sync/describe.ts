@@ -149,7 +149,7 @@ export function describeSync(snapshot: SyncSnapshot): SyncSummary {
   const left = lastResult?.excluded.length ?? 0;
   const notes: string[] = [];
   if (waiting > 0) notes.push(`${waiting} ${waiting === 1 ? "file is" : "files are"} waiting for the next sync`);
-  if (left > 0) notes.push(`${left} ${left === 1 ? "file" : "files"} cannot be synced on this device`);
+  if (left > 0) notes.push(`${left} ${left === 1 ? "file or folder" : "files or folders"} cannot be synced on this device`);
   // Files still waiting are part of the headline, wherever only the headline is shown
   const label = waiting > 0 ? `${synced}, ${waiting} waiting` : synced;
   return { label, tone: waiting > 0 ? "warn" : "ok", detail: notes.length ? `${notes.join(". ")}.` : undefined };

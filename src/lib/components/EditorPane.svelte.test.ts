@@ -260,3 +260,25 @@ describe("external refresh of the open note (#91)", () => {
     expect(await mockBackend.readFile(WELCOME)).toBe(external);
   });
 });
+
+describe("while another vault is being opened (#191)", () => {
+  it("is locked, and keeps its cursor and its undo for when it is not opened after all", async () => {
+    await vaultStore.openFile(WELCOME, "Welcome.md");
+    await settle();
+    const view = EditorView.findFromDOM(target.querySelector<HTMLElement>(".cm-editor")!)!;
+    // jsdom does not know `inert`, so it is a plain property there
+    const locked = () => {
+      for (let at = target.querySelector<HTMLElement>(".cm-editor"); at; at = at.parentElement) if (at.inert) return true;
+      return false;
+    };
+    expect(locked()).toBe(false);
+    vaultStore.handingOver = true;
+    await settle();
+    expect(locked()).toBe(true);
+    vaultStore.handingOver = false;
+    await settle();
+    expect(locked()).toBe(false);
+    // The same editor, not a new one
+    expect(EditorView.findFromDOM(target.querySelector<HTMLElement>(".cm-editor")!)).toBe(view);
+  });
+});

@@ -24,6 +24,17 @@ export interface LocalFile {
   modified: number;
 }
 
+/**
+ * What the local scan found. A path from the last sync that is not in `files`
+ * counts as deleted here, and is then deleted everywhere. So whatever the scan
+ * skipped although it is there has to be in `leftOut` (#200).
+ */
+export interface LocalScan {
+  files: LocalFile[];
+  /** A file, or a folder with everything in it: a link, or something that could not be looked at. */
+  leftOut: { path: RelPath; why: "link" | "unreadable" }[];
+}
+
 export type HttpMethod = "GET" | "POST" | "PATCH" | "PUT";
 
 /** A GitHub response. HTTP errors are data here; only a failed transport throws. */
@@ -79,6 +90,12 @@ export interface SyncState {
   hashes: Record<RelPath, { size: number; modified: number; sha: Sha }>;
   /** False when the last pass left a path unresolved: the next pass must look at the remote tree. */
   settled: boolean;
+  /**
+   * Paths that this device left out while the repository had something new for
+   * them. Once one of them can be synced again, the next pass must look, even
+   * if nothing else has moved.
+   */
+  waiting?: RelPath[];
 }
 
 /** Everything the engine needs from outside. */
@@ -89,8 +106,8 @@ export interface SyncHost {
   /** Call the GitHub REST API. `path` is relative to the repo: `git/ref/heads/main`. */
   api(method: HttpMethod, path: string, body?: unknown, etag?: string | null): Promise<ApiResponse>;
 
-  /** Every file in the vault (the tree's own skip rules applied, symlinks left out). */
-  scan(): Promise<LocalFile[]>;
+  /** Every file in the vault (the tree's own skip rules applied), and what is there but left out. */
+  scan(): Promise<LocalScan>;
   /**
    * Git blob SHA of each file. A path that is gone is missing from the
    * result; a file that is there but cannot be read right now (locked by
@@ -171,7 +188,7 @@ export interface PassResult {
   conflicts: ConflictInfo[];
   /** Paths left for the next pass (changed mid-pass, unsaved text, deferred upload). */
   deferred: RelPath[];
-  /** Files that cannot be synced on this device, with the reason. */
+  /** Files and folders that cannot be synced on this device, with the reason. */
   excluded: { path: RelPath; reason: string }[];
   /** Local paths the pass wrote, and ones it deleted: the store refreshes these. */
   written: RelPath[];

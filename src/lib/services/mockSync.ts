@@ -18,14 +18,13 @@
  */
 import { FakeGitHub } from "../sync/fakeGitHub";
 import { base64ToBytes, bytesToBase64, decodeUtf8, gitBlobSha, utf8 } from "../sync/gitBlob";
-import type { ApiResponse, HttpMethod } from "../sync/types";
+import type { ApiResponse, HttpMethod, LocalScan } from "../sync/types";
 import { MOCK_VAULT_PATH, emitMockEvent, mockBackend, onMockReset } from "./mock";
 import { toAbsolute, toRelative } from "./paths";
 import type {
   ConnectInfo,
   DisconnectResult,
   DownloadResult,
-  ScanEntry,
   SyncStatusInfo,
   UploadResult,
 } from "./syncBackend";
@@ -353,14 +352,14 @@ export const mockSync = {
     return github.handle(method, path, body, etag);
   },
 
-  async scan(): Promise<ScanEntry[]> {
-    const out: ScanEntry[] = [];
+  async scan(): Promise<LocalScan> {
+    const files: LocalScan["files"] = [];
     for (const file of mockBackend.allFiles()) {
       const path = toRelative(mockBackend.vaultPath, file.path);
       if (path === null || isSkipped(path)) continue;
-      out.push({ path, size: file.bytes.length, modified: file.modified });
+      files.push({ path, size: file.bytes.length, modified: file.modified });
     }
-    return out;
+    return { files, leftOut: [] };
   },
 
   async hash(paths: string[]): Promise<Record<string, string>> {
@@ -405,6 +404,7 @@ export const mockSync = {
     const response = await mockSync.api("GET", `git/blobs/${sha}`);
     if (response.status !== 200) return { kind: "refused", response };
     const body = JSON.parse(response.body) as { content: string };
+    if (mine().unconfirmed || shaAt(path) !== (expect ?? null)) return { kind: "skipped" };
     mockBackend.putBytes(abs(path), base64ToBytes(body.content), modified ?? Date.now());
     return { kind: "applied" };
   },

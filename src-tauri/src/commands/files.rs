@@ -1,4 +1,5 @@
 use super::vault::{resolve_within, VaultState};
+use crate::sync::files::{write_new, NewFileError};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
@@ -163,6 +164,23 @@ pub async fn write_file(
     fs::write(&validated, content).map_err(|e| format!("Write error: {}", e))
 }
 
+/// Create a file, never replacing anything: false, and nothing is written, if
+/// the name is in use. Asking first and writing then would be two steps, and
+/// "could not be read" is no answer to "is it there?" (#198).
+#[tauri::command]
+pub async fn create_file(
+    file_path: String,
+    content: String,
+    vault_state: tauri::State<'_, VaultState>,
+) -> Result<bool, String> {
+    let validated = vault_state.validate_path(&file_path).await?;
+    match write_new(&validated, content.as_bytes(), None) {
+        Ok(()) => Ok(true),
+        Err(NewFileError::Exists) => Ok(false),
+        Err(NewFileError::Other(e)) => Err(e),
+    }
+}
+
 /// Decode standard base64 (with padding) without pulling in a crate.
 /// Pasted images arrive base64-encoded from the webview.
 pub fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
@@ -277,7 +295,7 @@ pub async fn create_directory(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::{build_tree, decode_base64, read_many, rename_no_clobber, FileRead};
     use std::fs;
 
@@ -289,7 +307,7 @@ mod tests {
     }
 
     /// Let nobody list this folder, or everybody again.
-    fn forbid(dir: &std::path::Path, forbidden: bool) {
+    pub(crate) fn forbid(dir: &std::path::Path, forbidden: bool) {
         #[cfg(windows)]
         {
             let rule = if forbidden { ["/deny", "*S-1-1-0:(RD)"] } else { ["/remove:d", "*S-1-1-0"] };
