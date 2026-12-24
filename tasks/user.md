@@ -1,8 +1,18 @@
-# #174: select several notes on the phone, with Undo and Recently deleted. DONE: your test passed (2026-12-24); it merges on your word
+# #174: select several notes on the phone, with Undo and Recently deleted. Your test passed (2026-12-24); a short repeat with the next build is worth it
 
-You said "174 passed" on 2026-12-24, after the eight steps below on your iPhone (TestFlight build 0.3.0.11). Your phone already has it. After your test, `main` was merged into the branch (#183, Disconnect stops a running sync); that part is not in the build you tried, and the tests cover it.
+You said "174 passed" on 2026-12-24, after the eight steps below on your iPhone (TestFlight build 0.3.0.11). Your phone already has it.
 
-**For the clean-up:** search or tap a label, Select all, look at the number, Delete. For the first real one, choose a small group. Until the next build, a new note on the phone still needs a word below its title (#213).
+**What has changed since.** The fixes for the computer app and sync (pull request #260, further down) were merged the same afternoon. They had rewritten the same saving and deleting code, so I had to bring the two together, and that combination is not what you tried. Tests cover it; your phone does not have it yet. It also brings what you missed in step 2: a new note with only a title is kept (#213).
+
+**The short repeat** (about three minutes), once the new TestFlight build is there (you asked for it on 2026-12-24, "when ready").
+1. In TestFlight, wait until it shows **0.3.0 (0.3.0.12)**, then update and open doc-md. **Expected:** your notes are there as before.
+2. Tap **+**, type `zebra one` as the title and nothing else, and go back. **Expected:** a card "zebra one".
+3. Tap **+**, type `zebra two` as the title, and right away tap **⋮ → Delete**, then OK. **Expected:** "Note deleted" with **Undo**. Tap **Undo**. **Expected:** a card "zebra two".
+4. Search for `zebra`, hold one card, **Select all**, **Labels**, add `testing`. **Expected:** both have it.
+5. Select both again, **Delete**, OK, and let Undo disappear. Then ☰ → **Recently deleted**. **Expected:** both are there. Leave them; they go by themselves after 30 days.
+6. Open one of your own notes, type a word at the end, go back, and open it again. **Expected:** the word is there.
+
+**For the clean-up:** search or tap a label, Select all, look at the number, Delete. For the first real one, choose a small group. Until your phone has the new build, a new note needs a word below its title (#213).
 
 Branch `issue-174-select-several`. You chose: press and hold selects; Recently deleted and Undo; the phone first, the computer later.
 
@@ -12,10 +22,10 @@ Branch `issue-174-select-several`. You chose: press and hold selects; Recently d
 - **Delete** asks once and says how many, then offers **Undo** for about ten seconds.
 - **☰ → Recently deleted** keeps deleted notes for 30 days, also the ones you delete on a computer (once the phone has synced).
 
-**The test you did.** Steps 1 to 5 use three throwaway notes. Your computers follow a delete and keep no copy of their own yet; the phone is the one that does.
+**The test you did** (build 0.3.0.11). Steps 1 to 5 use three throwaway notes. Your computers follow a delete and keep no copy of their own yet; the phone is the one that does.
 
 1. In TestFlight, wait until it shows **0.3.0 (0.3.0.11)**, then update and open doc-md. Before Apple has processed it, TestFlight still offers 0.3.0.10, which has none of this. **Expected:** your notes are there as before.
-2. Make three notes: `zebra one`, `zebra two`, `zebra three`. **Type at least one word in the text below the title** (the title alone is not enough yet: a new note with only a title is thrown away, an older bug you found on 2026-12-24, #213). Go back to the grid. **Expected:** three new cards.
+2. Make three notes: `zebra one`, `zebra two`, `zebra three`. **Type at least one word in the text below the title** (in that build the title alone was not enough: a new note with only a title was thrown away, an older bug you found on 2026-12-24, #213). Go back to the grid. **Expected:** three new cards.
 3. Tap the search bar and type `zebra`. Hold one of the three cards until it gets a check mark, then tap **Select all** at the top. **Expected:** "3 selected", only your three notes, and the grid did not jump.
 4. Tap **Delete**, and confirm. **Expected:** the question says 3 notes; afterwards "3 notes deleted" with **Undo**. Tap **Undo**. **Expected:** all three are back.
 5. Delete the three again, and this time let Undo disappear. Then ☰ → **Recently deleted**, select the three, **Put back**. **Expected:** the three are on the grid again, with their old times. Wait for a sync (or ☰ → Sync now) and look on the Mac: they are there.

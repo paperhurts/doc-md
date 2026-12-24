@@ -278,3 +278,6 @@ A script of mine undid one rule after another and ran the tests with a time limi
 
 ## 2026-12-24 — Look for the guard before reporting that there is none
 I was about to file "a reload leaves a recording running". It was handled already, on the other side, in Rust (`end_session` on page load). **Rule:** before filing a gap, search the whole path, both languages, for whoever may already look after it, and try it.
+
+## 2026-12-24: Two parts that are each right can be wrong together, and only a fresh reader looks there
+The merge of #174 with #260 passed all 1,963 tests of both sides, and I had read every resolved place. A reader who had not written it then found seven faults in an hour, one of which lost a note. All sat where a rule of one side met a habit of the other: #260 lets a new note leave the screen before it is saved, #174 saves it before it is deleted, and in between somebody else can take its name. **Rule:** after a merge of two rewrites of the same code, have it reviewed as if it were new code, with the question "where does a rule of one side meet the other", and do that before anybody is asked to try it on real notes. The tests of both sides cannot answer it: neither knew the other.

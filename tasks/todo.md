@@ -1,6 +1,6 @@
 # Session scratchpad
 
-## 2026-12-24: #174, select several notes, part 1 (the phone). Sid's test passed; the pull request waits for her word
+## 2026-12-24: #174, select several notes, part 1 (the phone). Sid's test passed; the merge waits for her word
 
 Plan approved by Sid 2026-12-24. Her choices: press and hold selects; Recently deleted + Undo; the phone first, the computer as a second pull request. Branch from `main` at `d7ad684`; baseline `npm test` 1151 in 68 files, `cargo test` 149.
 
@@ -26,10 +26,14 @@ Plan approved by Sid 2026-12-24. Her choices: press and hold selects; Recently d
 - [x] `main` merged in (#181); `npm test` 1284 in 73 files
 - [x] Pushed, and TestFlight build 0.3.0.11 started, on her word ("yes, push it and start testflight", 2026-12-24)
 - [x] Sid's test on her iPhone (`tasks/user.md`): "174 passed" (2026-12-24, TestFlight 0.3.0.11)
-- [x] Found by Sid in step 2 of that test: a new note with only a title is thrown away (#213, older than #174). Not fixed here: the Windows session has it on its local branch `issue-212-failed-save-keeps-the-note` (commit `97302fe`, not pushed, not tried on an iPhone; the case "put away while the cursor is still in the title" comes next there)
-- [ ] When this branch and that one meet: `deleteNotes` uses its `isNothing(file)` instead of `note.open?.draft && isBlankNote(…)`, with a test for a new note with only a title that is deleted before its first save. More merge notes in the comment on #174 of 2026-12-24
+- [x] Found by Sid in step 2 of that test: a new note with only a title is thrown away (#213, older than #174). Fixed by pull request #260, which is merged in here
 - [x] `main` merged in again (#183, Disconnect stops a running sync): both sides kept in `runOnePass`; `npm test` 1299 in 73 files
-- [ ] Pull request; merge on her word. Pull request #260 (the Windows stack) changes the same code: the second of the two needs a careful merge
+- [x] `main` merged in once more, with pull request #260 (the Windows stack), which had rewritten the same saving and deleting code. `editNotes` saves only over the text last seen, `deleteNotes` keeps a new note with only a title (#213) and lets a new note leave the screen at once (#255), a kept synced delete holds the same lock as one that is not kept. Tests first for each; one of #260's own tests failed on the way (#255) and showed the gap
+- [x] Independent review of that merge: seven findings, one of which could lose a new note without a word. All fixed, failing tests first (`docs/MOBILE.md`, "A review of the merge with #260"); `npm test` 1745 in 86 files, `cargo test` 233
+- [x] 44 deliberate breakages of the merged and the fixed places: 36 on the page side (7 not caught at first, one of them only because the run had left out its test file), 8 in the backend (1 is only caught where capitals tell names apart: an iPhone, the Linux of the GitHub checks, a disk image made for it here). Tests added, then all caught
+- [x] The iOS simulator, by the steps of the short repeat, on 2026-12-24 with the 3,000 made-up notes (`docs/MOBILE.md`, "In the simulator after that merge"). Seen there: cards that match a search equally well change places after a label change (#268, only looks)
+- [ ] Pull request; merge on her word. Her test covers build 0.3.0.11, not the merge with #260: a new build and the short repeat in `tasks/user.md` first
+- [ ] TestFlight build with the merge in it, now that the review, the deliberate breakages and the simulator are through; her word: "i want it when ready" (2026-12-24)
 - [ ] Part 2: the computer (file list, folders, moving, Recently deleted from the palette)
 
 ## 2026-12-23: #164, the share card says when a share syncs. DONE: passed on Sid's iPhone (TestFlight 0.3.0.10), merges on her word ("automerge after ci") as pull request #177
