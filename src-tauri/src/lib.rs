@@ -1,6 +1,8 @@
 mod background;
 mod commands;
 mod keep_import;
+#[cfg(desktop)]
+mod quit;
 mod screenshot;
 mod share_inbox;
 mod sync;
@@ -41,40 +43,21 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter};
 use tauri::Manager;
 
-/// Held while the main window is being built anew.
-#[cfg(desktop)]
-static REOPENING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 /// Bring the main window forward, out of the tray if need be.
+///
+/// It is there as long as doc-md runs, only hidden at times: its page is
+/// where sync, the tray's sticky toggle and the screenshots are looked after,
+/// so it is never closed while something else keeps doc-md running
+/// (`quit::close_main_window`, #190). The one time it is missing is
+/// while doc-md is starting, and then it is on its way.
 #[cfg(desktop)]
-fn show_main_window(app: &AppHandle) {
+pub(crate) fn show_main_window(app: &AppHandle) {
+    quit::stay(app);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
-        return;
     }
-    // Closed for good ("Close to tray" is off) while a sticky note keeps the
-    // app running: open it anew. On a thread of its own, because a window
-    // cannot be built from inside an event handler on Windows (it would wait
-    // for the very loop it is holding up).
-    let app = app.clone();
-    std::thread::spawn(move || {
-        // One at a time: Tauri looks whether the name is free and takes it
-        // later, so three quick starts would get two main windows, both syncing
-        let _building = REOPENING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if app.get_webview_window("main").is_some() {
-            show_main_window(&app);
-            return;
-        }
-        let Some(config) = app.config().app.windows.iter().find(|window| window.label == "main") else {
-            return;
-        };
-        let opened = tauri::WebviewWindowBuilder::from_config(&app, config).and_then(|window| window.build());
-        if let Err(e) = opened {
-            eprintln!("[window] could not open the main window again: {}", e);
-        }
-    });
 }
 
 #[cfg(desktop)]
@@ -94,7 +77,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 // Frontend owns sticky-note state; it reacts to this event
                 let _ = app.emit("toggle-stickies", ());
             }
-            "quit" => app.exit(0),
+            "quit" => quit::quit(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -170,6 +153,7 @@ pub fn run() {
             #[cfg(desktop)]
             {
                 app.manage(watcher::WatcherState::new());
+                app.manage(quit::QuitState::default());
                 setup_tray(app)?;
                 // Sync's clock: page timers stall in a hidden window (#21)
                 sync::heartbeat::start(&handle);
@@ -195,6 +179,10 @@ pub fn run() {
             cancel_capture,
             show_capture_overlay,
             trigger_capture,
+            #[cfg(desktop)]
+            quit::ready_to_quit,
+            #[cfg(desktop)]
+            quit::close_main_window,
             set_capture_shortcut,
             get_capture_shortcut_error,
             get_transcription_models,
@@ -230,22 +218,31 @@ pub fn run() {
             share_inbox_discard,
         ])
         .on_page_load(|webview, payload| {
-            // A page that starts over has no import in progress: nothing of
-            // an export folder chosen earlier may stay readable for it (#74)
+            // A page that starts over knows nothing of what the one before
+            // had under way, so nothing of it may go on by itself
             if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Started {
+                // An import: the export folder must not stay readable (#74)
                 if let Some(state) = webview.try_state::<keep_import::KeepImportState>() {
                     state.forget();
                 }
+                // A connect that waits for an answer: nobody would hear it (#190)
+                if let Some(host) = webview.try_state::<std::sync::Arc<sync::SyncHost>>() {
+                    host.give_up_connects();
+                }
+                // A recording: the new page could not stop it (#190)
+                #[cfg(all(desktop, feature = "transcription"))]
+                transcription::end_session(webview.app_handle());
             }
         })
         .on_window_event(|window, event| {
             // However the capture overlay dies (finish, Escape, Alt+F4),
             // drop the frozen frame and restore the main window
             #[cfg(desktop)]
-            if window.label() == "capture" {
-                if let tauri::WindowEvent::Destroyed = event {
+            if let tauri::WindowEvent::Destroyed = event {
+                if window.label() == "capture" {
                     screenshot::on_overlay_destroyed(window.app_handle());
                 }
+                quit::window_gone(window.app_handle(), window.label());
             }
             #[cfg(not(desktop))]
             let _ = (window, event);

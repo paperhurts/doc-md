@@ -6,6 +6,7 @@
   import { isTauri } from "../services/env";
   import { stickyStore, labelForPath } from "../stores/stickies.svelte";
   import { removeSticky } from "../services/stickyWindows";
+  import { answerQuit } from "../services/appWindow";
   import { themeStore } from "../stores/theme.svelte";
   import { settingsStore } from "../stores/settings.svelte";
   import { listenEvent } from "../services/events";
@@ -20,6 +21,12 @@
   // Vault root for resolving relative image srcs (own window: no vaultStore)
   let vaultPath = $state("");
   let saveTimeout: ReturnType<typeof setTimeout> | undefined;
+  /** Text was typed that is not in the file yet. */
+  let unsaved = false;
+  /** The last try to save it failed. */
+  let saveFailed = $state(false);
+  /** Saves run one after the other. */
+  let saving: Promise<void> = Promise.resolve();
   let initialized = false;
   /** The text this sticky last read from, or wrote to, the file. */
   let lastSeen = "";
@@ -36,6 +43,8 @@
       void load();
       void trackGeometry();
       void followFile();
+      void saveBeforeClosing();
+      void answerQuit(async () => ((await saveAll()) ? [] : [label]));
     });
   });
 
@@ -66,20 +75,41 @@
   }
 
   async function refresh() {
-    if (saveTimeout !== undefined) return;
+    if (unsaved) return;
     const disk = await readFile(path).catch(() => null);
-    if (disk === null || disk === lastSeen || saveTimeout !== undefined) return;
+    if (disk === null || disk === lastSeen || unsaved) return;
     content = disk;
     lastSeen = disk;
   }
 
   function handleChange(newContent: string) {
     content = newContent;
+    unsaved = true;
     clearTimeout(saveTimeout);
-    saveTimeout = setTimeout(() => {
-      saveTimeout = undefined;
-      save(newContent).catch((e) => console.error("[sticky] save failed:", e));
-    }, settingsStore.settings.autoSaveDelay);
+    saveTimeout = setTimeout(() => void flush(), settingsStore.settings.autoSaveDelay);
+  }
+
+  /** Save what was typed so far, once the save before has ended. */
+  function flush(): Promise<void> {
+    clearTimeout(saveTimeout);
+    saving = saving.then(async () => {
+      if (!unsaved || content === null) return;
+      try {
+        await save(content);
+        saveFailed = false;
+      } catch (e) {
+        console.error("[sticky] save failed:", e);
+        saveFailed = true;
+      }
+    });
+    return saving;
+  }
+
+  /** Save, and again what was typed meanwhile. False if something is left that cannot be saved. */
+  async function saveAll(): Promise<boolean> {
+    do await flush();
+    while (unsaved && !saveFailed);
+    return !unsaved;
   }
 
   /**
@@ -96,8 +126,30 @@
     }
     await writeFile(path, result.text);
     lastSeen = result.text;
-    // Show the merged text, unless more was typed while this was being written
-    if (result.kind === "merged" && content === typed) content = result.text;
+    // More was typed while this was being written: that is still to be saved
+    if (content !== typed) return;
+    content = result.text;
+    unsaved = false;
+  }
+
+  /** Alt+F4 and the like: the window waits until the text is saved (#191). */
+  async function saveBeforeClosing() {
+    if (!isTauri()) return;
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow().onCloseRequested(async (event) => {
+      if (!(await mayClose())) event.preventDefault();
+    });
+  }
+
+  async function mayClose(): Promise<boolean> {
+    if (await saveAll()) return true;
+    const { ask } = await import("@tauri-apps/plugin-dialog");
+    return ask(`Could not save "${label}". If you close it now, what you typed there is lost.`, {
+      title: "Close this sticky note?",
+      kind: "warning",
+      okLabel: "Close anyway",
+      cancelLabel: "Go back",
+    });
   }
 
   async function trackGeometry() {
@@ -136,7 +188,7 @@
   }
 
   async function unstick() {
-    await removeSticky(path);
+    if (await mayClose()) await removeSticky(path);
   }
 </script>
 
@@ -154,7 +206,7 @@
       class="truncate text-xs font-semibold"
       style="color: var(--accent); pointer-events: none;"
     >
-      📌 {label}
+      📌 {label}{saveFailed ? " · not saved" : ""}
     </span>
     <div class="flex items-center gap-1">
       <button

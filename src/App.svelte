@@ -16,7 +16,7 @@
   import { syncStore } from "./lib/stores/sync.svelte";
   import { themeStore } from "./lib/stores/theme.svelte";
   import { settingsStore } from "./lib/stores/settings.svelte";
-  import { initCloseToTray } from "./lib/services/appWindow";
+  import { answerQuit, initCloseToTray } from "./lib/services/appWindow";
   import { initStickies } from "./lib/services/stickyWindows";
   import { initScreenshots } from "./lib/services/screenshot";
   import { applyUiZoom, clampZoom, zoomKeyAction, ZOOM_STEP } from "./lib/services/zoom";
@@ -38,11 +38,19 @@
         // window syncs: sticky notes and the capture overlay never get here.
         syncStore.start();
         vaultStore.init();
-        initCloseToTray();
+        initCloseToTray(() => vaultStore.saveAll());
+        answerQuit(() => vaultStore.saveAll());
         initStickies();
         initScreenshots();
       });
     }
+  });
+
+  // The page starts over (F5): the last moment to save what was just typed (#191)
+  $effect(() => {
+    const onPageHide = () => void vaultStore.flushAll();
+    window.addEventListener("pagehide", onPageHide);
+    return () => window.removeEventListener("pagehide", onPageHide);
   });
 
   // Zoom applies only in this (main-window) code path — the sticky and

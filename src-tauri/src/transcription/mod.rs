@@ -301,6 +301,13 @@ mod real {
         Ok(())
     }
 
+    /// End a recording that nobody can stop any more.
+    pub fn end_session(app: &AppHandle) {
+        if let Some(state) = app.try_state::<TranscriptionState>() {
+            *state.session.lock().unwrap() = None;
+        }
+    }
+
     #[tauri::command]
     pub fn stop_transcription(
         app: AppHandle,
