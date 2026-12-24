@@ -22,9 +22,9 @@ const onDisk = (path: string) => mockBackend.readFile(path);
 const exists = (path: string) => onDisk(path).then(() => true, () => false);
 const modifiedOf = (path: string) => vaultStore.notes.find((n) => n.path === path)?.modified;
 
-/** Something else is being written; call the result when it is done. */
+/** Something else is being written; call the result when it is done. Done at the latest after the test. */
+let done = () => {};
 function busy(): () => void {
-  let done!: () => void;
   const written = new Promise<void>((resolve) => (done = resolve));
   void vaultStore.queued(() => written);
   return done;
@@ -42,6 +42,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  done();
   while (dialogStore.current) dialogStore.cancel();
   vi.useRealTimers();
   vi.restoreAllMocks();
