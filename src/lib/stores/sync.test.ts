@@ -462,6 +462,25 @@ describe("deleting several notes at once, and Undo (#174)", () => {
     expect(remote().text("Ideas.md")).toBe(IDEAS_TEXT);
   });
 
+  it("a pass that fails in between changes nothing about that", async () => {
+    await connected();
+    const { ids } = await vaultStore.deleteNotes([IDEAS]);
+    remote().commitFiles({ "Ideas.md": null }, "deleted on the Mac as well");
+    await vaultStore.restoreNotes(ids);
+    remote().intercept = () => {
+      throw new Error("Could not reach GitHub: connection lost");
+    };
+    await syncStore.request();
+    await syncStore.idle();
+    expect(syncStore.lastResult?.status).not.toBe("ok");
+    remote().intercept = null;
+
+    await syncStore.request();
+    await syncStore.idle();
+    expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
+    expect(remote().text("Ideas.md")).toBe(IDEAS_TEXT);
+  });
+
   it("a delete that a pass had already decided on does not touch a note that was put back since", async () => {
     await connected();
     const { "Ideas.md": sha } = await mockSync.hash(["Ideas.md"]);

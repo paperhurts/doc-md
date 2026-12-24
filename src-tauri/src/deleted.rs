@@ -859,6 +859,20 @@ mod tests {
     }
 
     #[test]
+    fn a_hidden_file_is_never_offered_as_a_note() {
+        let p = place("hidden");
+        let id = p.put(&p.note("A.md", "a")).unwrap();
+        let entry = p.bin.join(&id);
+        fs::write(entry.join(ITEM_DIR).join(".DS_Store"), "junk").unwrap();
+        fs::remove_file(entry.join(ITEM_DIR).join("A.md")).unwrap();
+        // With and without knowing what the note was called
+        assert!(list(&p.bin).is_empty());
+        fs::remove_file(entry.join(INFO_FILE)).unwrap();
+        assert!(list(&p.bin).is_empty());
+        assert!(p.restore(&id).is_err());
+    }
+
+    #[test]
     fn an_entry_that_only_looks_empty_is_not_removed() {
         let p = place("looks-empty");
         let old = p.bin.join(format!("{:013}-000001", NOW - 2 * DAY_MS));
