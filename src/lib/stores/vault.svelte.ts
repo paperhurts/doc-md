@@ -40,6 +40,7 @@ import { loadSession, saveSession } from "../services/session";
 import { syncDelete, syncDownloadBlob, syncWriteText } from "../services/syncBackend";
 import { toAbsolute } from "../services/paths";
 import { toError } from "../sync/github";
+import { isNotePath } from "../sync/plan";
 import type { ApplyResult, LocalChange } from "../sync/types";
 import type { VaultEntry, Backlink, NoteName } from "../types";
 
@@ -779,7 +780,9 @@ class VaultStore {
       if (change.kind === "delete") {
         // Put back here since the pass looked: the next pass sends it
         if (putBackPaths(vault.path).has(change.path)) return "skipped";
-        return (await syncDelete(change.path, change.expect)) ? "applied" : "skipped";
+        // The phone keeps the note for a while; a computer has no list to show it in yet
+        const keep = isMobile() && isNotePath(change.path) && !change.moved;
+        return (await syncDelete(change.path, change.expect, keep)) ? "applied" : "skipped";
       }
 
       if (change.kind === "download") {

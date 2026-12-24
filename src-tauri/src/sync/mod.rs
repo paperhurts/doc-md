@@ -1017,27 +1017,39 @@ pub async fn sync_write_text(
     .await
 }
 
+/// See `sync_delete`. `bin`: the open vault's Recently deleted, to keep the note there.
+fn delete_file(root: &Path, path: &str, expect: &str, bin: Option<&Path>) -> Result<bool, String> {
+    let file = files::inside(root, path)?;
+    if !files::matches_expected(&file, Some(expect)) {
+        return Ok(false);
+    }
+    match bin {
+        Some(bin) => {
+            let name = file.to_str().ok_or("The note's name cannot be read.")?;
+            crate::deleted::put_one(root, bin, name)?;
+        }
+        None => fs::remove_file(&file).map_err(|e| format!("Delete file error: {}", e))?,
+    }
+    Ok(true)
+}
+
 /// Delete a vault file, but only if it is still the version the pass saw.
-/// Resolves to false when it was not (nothing deleted).
+/// Resolves to false when it was not (nothing deleted). With `keep` the file
+/// goes to Recently deleted (#174); if it cannot, it stays where it is.
 #[tauri::command]
 pub async fn sync_delete(
     window: tauri::Window,
+    app: tauri::AppHandle,
     vault_state: tauri::State<'_, VaultState>,
     vault: String,
     path: String,
     expect: String,
+    keep: bool,
 ) -> Result<bool, String> {
     main_window_only(&window)?;
     let vault = bound_vault(&vault_state, &vault).await?;
-    blocking(move || {
-        let file = files::inside(&vault.root, &path)?;
-        if !files::matches_expected(&file, Some(&expect)) {
-            return Ok(false);
-        }
-        fs::remove_file(&file).map_err(|e| format!("Delete file error: {}", e))?;
-        Ok(true)
-    })
-    .await
+    let bin = if keep { Some(crate::deleted::all_deleted(&app)?.join(&vault.id)) } else { None };
+    blocking(move || delete_file(&vault.root, &path, &expect, bin.as_deref())).await
 }
 
 // ---------------------------------------------------------------- sync state
@@ -1084,6 +1096,50 @@ mod tests {
     fn test_host(tag: &str) -> (Arc<SyncHost>, PathBuf) {
         let dir = test_dir(tag);
         (Arc::new(SyncHost::for_tests(dir.clone(), Arc::new(MemoryStore::default()))), dir)
+    }
+
+    #[test]
+    fn a_pulled_delete_can_keep_the_note() {
+        let dir = test_dir("pulled-delete");
+        let (root, bin) = (dir.join("vault"), dir.join("deleted/mobile"));
+        fs::create_dir_all(root.join("inbox")).unwrap();
+        let root = fs::canonicalize(&root).unwrap();
+        let sha = |text: &str| files::git_blob_sha(text.as_bytes());
+        let note = |name: &str| {
+            fs::write(root.join(name), "text").unwrap();
+            root.join(name)
+        };
+        let kept = || {
+            let mut names = Vec::new();
+            for entry in fs::read_dir(&bin).into_iter().flatten().flatten() {
+                for item in fs::read_dir(entry.path().join("item")).unwrap().flatten() {
+                    assert_eq!(fs::read_to_string(item.path()).unwrap(), "text");
+                    names.push(item.file_name().into_string().unwrap());
+                }
+            }
+            names
+        };
+
+        // Not the version the pass saw: nothing happens
+        let a = note("inbox/A.md");
+        assert_eq!(delete_file(&root, "inbox/A.md", &sha("other"), Some(&bin)), Ok(false));
+        assert!(a.exists() && kept().is_empty());
+        // Kept...
+        assert_eq!(delete_file(&root, "inbox/A.md", &sha("text"), Some(&bin)), Ok(true));
+        assert!(!a.exists());
+        assert_eq!(kept(), ["A.md"]);
+        // ...or not
+        let b = note("B.md");
+        assert_eq!(delete_file(&root, "B.md", &sha("text"), None), Ok(true));
+        assert!(!b.exists());
+        assert_eq!(kept(), ["A.md"]);
+        // No place to keep it: it stays in the vault
+        let c = note("C.md");
+        fs::write(dir.join("a file"), "").unwrap();
+        assert!(delete_file(&root, "C.md", &sha("text"), Some(&dir.join("a file/mobile"))).is_err());
+        assert!(c.exists());
+        assert!(delete_file(&root, "../a file", &sha(""), Some(&bin)).is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// What the page was told after a status call had stopped waiting.

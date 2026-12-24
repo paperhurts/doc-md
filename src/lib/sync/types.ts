@@ -59,7 +59,13 @@ export type LocalChange =
       expect: Sha | null;
       modified?: number;
     }
-  | { kind: "delete"; path: RelPath; expect: Sha };
+  | {
+      kind: "delete";
+      path: RelPath;
+      expect: Sha;
+      /** The same content is in the vault under another name: it was moved there, not deleted. */
+      moved: boolean;
+    };
 
 export type ApplyResult = "applied" | "skipped";
 

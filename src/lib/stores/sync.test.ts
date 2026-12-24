@@ -554,7 +554,7 @@ describe("deleting several notes at once, and Undo (#174)", () => {
     const { "Ideas.md": sha } = await mockSync.hash(["Ideas.md"]);
     const { ids } = await vaultStore.deleteNotes([IDEAS]);
     await vaultStore.restoreNotes(ids);
-    expect(await vaultStore.applySynced({ kind: "delete", path: "Ideas.md", expect: sha })).toBe("skipped");
+    expect(await vaultStore.applySynced({ kind: "delete", path: "Ideas.md", expect: sha, moved: false })).toBe("skipped");
     expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
   });
 
@@ -1449,5 +1449,74 @@ describe("commit messages", () => {
     settingsStore.update({ syncDeviceName: "Sid's test phone" });
     await connected();
     expect(remote().log()[0].split("\n")[0]).toBe("Sync from Sid's test phone");
+  });
+});
+
+describe("notes that another device deleted (#174)", () => {
+  const IDEAS = `${MOCK_VAULT_PATH}\\Ideas.md`;
+  const exists = (path: string) => mockBackend.readFile(path).then(() => true, () => false);
+  const kept = async () => (await mockBackend.deletedList()).map((note) => note.path);
+  const pass = async () => {
+    await syncStore.request();
+    await syncStore.idle();
+  };
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  it("the phone keeps them in Recently deleted, and can put them back everywhere", async () => {
+    window.history.replaceState(null, "", "/?mobile=1");
+    await connected();
+    const before = await mockBackend.readFile(IDEAS);
+    remote().commitFiles({ "Ideas.md": null }, "deleted on the Mac");
+    await pass();
+    expect(await exists(IDEAS)).toBe(false);
+    expect(await kept()).toEqual(["Ideas.md"]);
+
+    await vaultStore.restoreNotes((await mockBackend.deletedList()).map((note) => note.id));
+    await pass();
+    expect(await mockBackend.readFile(IDEAS)).toBe(before);
+    expect(remote().text("Ideas.md")).toBe(before);
+    expect(await kept()).toEqual([]);
+  });
+
+  it("a note that was only renamed or moved there is not among them", async () => {
+    window.history.replaceState(null, "", "/?mobile=1");
+    await connected();
+    remote().commitFiles({ "Ideas.md": null, "plans/Ideas.md": await mockBackend.readFile(IDEAS) }, "moved on the Mac");
+    await pass();
+    expect(await exists(IDEAS)).toBe(false);
+    expect(await exists(`${MOCK_VAULT_PATH}\\plans\\Ideas.md`)).toBe(true);
+    expect(await kept()).toEqual([]);
+  });
+
+  it("a note that cannot be kept stays where it is, and the status says so", async () => {
+    window.history.replaceState(null, "", "/?mobile=1");
+    await connected();
+    remote().commitFiles({ "Ideas.md": null }, "deleted on the Mac");
+    const put = vi.spyOn(mockBackend, "deletedPut").mockImplementation(async (paths) =>
+      paths.map(() => ({ done: null, error: "No space left on device" })),
+    );
+    await pass();
+    expect(await exists(IDEAS)).toBe(true);
+    expect(syncStore.lastResult?.deferred).toEqual(["Ideas.md"]);
+    put.mockRestore();
+    await pass();
+    expect(await exists(IDEAS)).toBe(false);
+    expect(await kept()).toEqual(["Ideas.md"]);
+  });
+
+  it("other files are removed as before, and on a computer nothing is kept: it has no list yet", async () => {
+    window.history.replaceState(null, "", "/?mobile=1");
+    await connected();
+    remote().commitFiles({ "table.csv": "a,b\n" }, "from the Mac");
+    await pass();
+    remote().commitFiles({ "table.csv": null }, "deleted on the Mac");
+    await pass();
+    expect(await kept()).toEqual([]);
+
+    window.history.replaceState(null, "", "/");
+    remote().commitFiles({ "Ideas.md": null }, "deleted on the phone");
+    await pass();
+    expect(await exists(IDEAS)).toBe(false);
+    expect(await kept()).toEqual([]);
   });
 });

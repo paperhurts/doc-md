@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * Recently deleted (#174): the notes deleted on this phone in the last 30
-   * days, to put back or to delete for good. Opened from the menu.
+   * Recently deleted (#174): the notes deleted in the last 30 days, here or
+   * on another device, to put back or to delete for good. Opened from the menu.
    */
   import { onMount } from "svelte";
   import { deletedStore } from "../stores/deleted.svelte";
@@ -72,7 +72,7 @@
     {:else if deletedStore.notes === null}
       <!-- Being read: a moment -->
     {:else if rows.length === 0}
-      <p class="deleted-empty">Nothing here. Notes you delete on this phone are kept here for {KEPT_DAYS} days.</p>
+      <p class="deleted-empty">Nothing here. Notes you delete, here or on another device, are kept on this phone for {KEPT_DAYS} days.</p>
     {:else}
       <p class="deleted-note">
         Kept on this phone for {KEPT_DAYS} days, then deleted for good. Tap the ones you want.

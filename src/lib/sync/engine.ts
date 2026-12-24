@@ -581,8 +581,18 @@ async function applyRemoteChanges(at: Attempt, actions: Action[]): Promise<void>
     else at.result.deferred.push(action.path);
   });
 
+  // A note renamed or moved on another device arrives as a new file and a
+  // delete. What was pulled is in `localNow` by now, so this knows whether
+  // the text is really here under its new name
+  const going = new Set(deletes.map((action) => action.path));
+  const staying = new Set([...at.localNow].flatMap(([path, sha]) => (going.has(path) ? [] : [sha])));
   for (const action of deletes) {
-    const outcome = await at.host.applyLocal({ kind: "delete", path: action.path, expect: action.localSha });
+    const outcome = await at.host.applyLocal({
+      kind: "delete",
+      path: action.path,
+      expect: action.localSha,
+      moved: staying.has(action.localSha),
+    });
     if (outcome === "applied") {
       at.localNow.delete(action.path);
       at.result.removed.push(action.path);

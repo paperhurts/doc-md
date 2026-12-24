@@ -504,6 +504,24 @@ describe("a pull never overwrites text the user has not synced", () => {
     expect(github.text("a.md")).toBe("alpha, just edited\n");
   });
 
+  it("a pulled delete says whether the text is still here under another name (#174)", async () => {
+    const { phone, mac } = await inStep({ "a.md": "alpha\n", "b.md": "beta\n", "c.md": "same\n", "d.md": "same\n", "e.md": "epsilon\n" });
+    for (const path of ["a.md", "b.md", "c.md", "d.md", "e.md"]) mac.remove(path);
+    mac.write("trips/a.md", "alpha\n"); // moved
+    mac.write("new.md", "epsilon\n"); // renamed, but this device cannot take the new file now
+    ok(await sync(mac, "Mac"));
+    phone.busy.add("new.md");
+    ok(await sync(phone));
+    const deletes = phone.applied.flatMap((c) => (c.kind === "delete" ? [[c.path, c.moved]] : []));
+    expect(Object.fromEntries(deletes)).toEqual({
+      "a.md": true,
+      "b.md": false,
+      "c.md": false, // the other note with this text goes as well
+      "d.md": false,
+      "e.md": false,
+    });
+  });
+
   it("a note put back is settled only when both sides agree on it, not when it is left for later (#174)", async () => {
     const { phone, mac } = await inStep({ "a.md": "alpha\n", "b.md": "beta\n" });
     mac.write("a.md", "alpha from the mac\n");

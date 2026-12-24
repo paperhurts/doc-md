@@ -1,7 +1,8 @@
 //! Recently deleted, the Rust half (#174, docs/MOBILE.md → Recently deleted).
 //!
 //! A note deleted in the app is moved out of the vault into a folder of the
-//! app's own and kept there for 30 days, so it can be put back:
+//! app's own and kept there for 30 days, so it can be put back. On a phone the
+//! same happens to a note that was deleted on another device (`sync_delete`):
 //!
 //! ```text
 //! <app data>/deleted/<vault id>/<entry id>/info.json      where it was, and when it was deleted
@@ -224,6 +225,11 @@ fn put(root: &Path, bin: &Path, path: &str, now: u64, next: &mut u32) -> Result<
     }
 }
 
+/// `put` for the one note a sync pass is deleting, because another device did.
+pub(crate) fn put_one(root: &Path, bin: &Path, path: &str) -> Result<(), String> {
+    put(root, bin, path, millis(SystemTime::now()), &mut 1).map(|_| ())
+}
+
 /// The first bytes of a file as text. A character cut in half at the end is left out.
 fn start_of(path: &Path) -> String {
     let mut bytes = Vec::new();
@@ -433,7 +439,7 @@ fn main_window_only(window: &tauri::Window) -> Result<(), String> {
     }
 }
 
-fn all_deleted(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn all_deleted(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let data = app.path().app_data_dir().map_err(|e| format!("No app data folder: {}", e))?;
     Ok(data.join(DELETED_DIR))
 }
