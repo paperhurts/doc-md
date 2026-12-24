@@ -1,6 +1,6 @@
-# #185 to #259: the fixes for the computer app, sync and the phone since #182 (2026-12-24). Pull request #260: the merge waits for your word
+# #185 to #259: the fixes for the computer app, sync and the phone since #182 (2026-12-24). Merged as pull request #260; the next step is a build to install
 
-After #182 you said: file everything you find and fix it. Seventy-two faults were found and filed; all are fixed but one (#196, Cmd+Q on a Mac). You had it pushed before the storm; it is not merged, and your installed doc-md is unchanged.
+After #182 you said: file everything you find and fix it. Seventy-two faults were found and filed; all are fixed but one (#196, Cmd+Q on a Mac). Merged on your word (pull request #260). Your installed doc-md is unchanged until you install a new build.
 
 **What is different for you**
 
