@@ -7,7 +7,9 @@ import { mount, unmount, flushSync, type Component } from "svelte";
 import CommandPalette from "./CommandPalette.svelte";
 import SettingsPanel from "./SettingsPanel.svelte";
 import FileExplorer from "./FileExplorer.svelte";
+import MobileSettings from "../mobile/MobileSettings.svelte";
 import { vaultStore } from "../stores/vault.svelte";
+import { settingsStore } from "../stores/settings.svelte";
 
 const DESKTOP_ONLY_COMMANDS = [
   "New transcription note",
@@ -66,6 +68,35 @@ describe("SettingsPanel", () => {
   it("shows zoom, screenshot and transcription sections on desktop", () => {
     const h = headings(render(SettingsPanel, { open: true, onclose: noop }, false));
     expect(h).toEqual(expect.arrayContaining(["Theme", "Display", "Editor", "Screenshot", "Transcription"]));
+  });
+
+  it("says where daily notes go if doc-md hides a folder of that name (#264)", () => {
+    const target = render(SettingsPanel, { open: true, onclose: noop }, false);
+    const folders = () => [...target.querySelectorAll("section")].find((s) => s.querySelector("h3")?.textContent === "Folders")!;
+    for (const [typed, says] of [
+      ["daily", null],
+      ["Work\\daily/", null],
+      [".journal", "“journal”"],
+      ["Work/target", "“Work/target_”"],
+      ["..", "the top level"],
+    ] as const) {
+      settingsStore.update({ dailyNoteFolder: typed });
+      flushSync();
+      const notice = folders().querySelector("[role=status]")?.textContent ?? null;
+      if (says === null) expect(notice, typed).toBeNull();
+      else expect(notice, typed).toContain(says);
+    }
+    settingsStore.reset();
+  });
+
+  it("says the same for new notes on the phone", () => {
+    const target = render(MobileSettings, { onback: noop }, true);
+    const note = () => target.querySelector("input.folder")!.closest("label")!.querySelector(".row-note")!.textContent!;
+    expect(note()).toContain("A folder in your vault");
+    settingsStore.update({ quickNoteFolder: ".inbox" });
+    flushSync();
+    expect(note()).toContain("They go to “inbox”");
+    settingsStore.reset();
   });
 
   it("hides them on mobile", () => {
