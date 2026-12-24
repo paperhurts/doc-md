@@ -239,3 +239,33 @@ Delete closed the note first, "so that no late save brings it back", and then th
 
 ## 2026-12-24 — An explanation is a guess until it is tried
 A check in the real app typed "Journey" and got "ourney". I was sure that slow timers in a hidden window were to blame, made the script wait longer, and got "ourney" again. Reading the box after every letter showed it at once: my simulated Ctrl+A swallowed the next key. **Rule:** before writing a cause down, or working around it, make the one test that would come out differently if it were wrong.
+
+## 2026-12-24 — A hidden test app still puts its questions on the screen
+I ran a test copy of doc-md in the background, its window hidden, with a note that could not be saved on purpose. Sid kept seeing "Could not save Probe.md" and had to think it was about her notes. The question is a window of the system, not of the app, so hiding the app hides nothing. **Rule:** a check that raises a system dialog, or brings a window to the front, runs only when Sid is away or has been told before it starts, with the name of the made-up note. Look for such steps before starting a script, not after the message.
+
+## 2026-12-24 — Green tests and a clean build say nothing about names in a `.svelte` file
+`App.svelte` used `dialogStore` without importing it. The build passed, every test passed, and the message after "Go back" never came. Only the real app showed it (#228). **Rule:** `npm run check` belongs to every change of a component. And parts that are tested one by one need one test in which they are wired together as in the app.
+
+## 2026-12-24 — A step that waits must hand the next one its evidence
+Sync was told not to decide about a note that goes in the middle of a scan, but to let the next pass do it. The next pass no longer knew what this one had seen, and took a moved folder for a deleted one (#200, #234). It took three tries, because each fix kept one more thing and forgot another. **Rule:** when a decision is put off, write down first what it will need, all of it, and store that. Made-up histories by the thousand find what a list of cases does not.
+
+## 2026-12-24 — If the same thing can have two names, settle the names before the rules
+I had begun to teach every rule of the sync plan about `plan.md` and `Plan.md`. Each rule needed its own exception, and every exception opened a new hole. Making both sides spell every name alike before anything is compared needed no exception at all (#230). **Rule:** when a special case shows up in more than two places, look for the step before them where it can be made to go away. And a rule for one device needs its counterpart on the others: ask what the phone does with it.
+
+## 2026-12-24 — Check the boundary before the side effect
+`way_in` renamed an empty folder first and then checked that the way there stayed inside the vault; behind a link it would have renamed a folder somewhere else (found by the automatic security review of #184). **Rule:** first "may I be here at all", then touch something. An expected "not now" (a folder in use) is an answer, not an error that ends everything.
+
+## 2026-12-24 — A stand-in in the tests must refuse what the real thing refuses
+The fake GitHub in the tests took a tree with an executable file in it. The backend, which every real call goes through, does not. So a rename that would have stopped sync for a whole vault passed every test (#250). **Rule:** when new code sends something it did not send before, read the check on the other side and put the same check into the stand-in, first.
+
+## 2026-12-24 — If undoing a rule breaks no test, ask whether the rule is needed
+For #251 I had added a rule about which names count as renamed. Undone, no test failed. The first thought was "a test is missing", but another change of the same day, the order of two steps, had already made the rule unnecessary, and it went. **Rule:** a rule that nothing misses is either untested or superfluous. Try to write the case that needs it; if there is none, take the rule out.
+
+## 2026-12-24 — What a field shows is not what somebody wants
+The phone renamed a note to whatever its title field showed when the user went back, so reading `C# notes` renamed it, and a rename from the computer was undone (#254). **Rule:** act on what was typed, not on a difference between a field and the file. The difference may be the program's own doing, or the field may be old.
+
+## 2026-12-24 — A time limit on a shell does not stop what the shell started
+A script of mine undid one rule after another and ran the tests with a time limit. Where the undone rule made a test run for ever, the limit ended the shell; the test process went on and kept the processor busy, three of them for up to 17 minutes, while other projects were testing on the same PC. **Rule:** on Windows, end the whole tree (`taskkill /T /PID`) when a time limit hits, and look for leftovers after every run that had one. Stop only what is provably your own, by its id. And a run that says "no tests" or nothing at all is not a pass.
+
+## 2026-12-24 — Look for the guard before reporting that there is none
+I was about to file "a reload leaves a recording running". It was handled already, on the other side, in Rust (`end_session` on page load). **Rule:** before filing a gap, search the whole path, both languages, for whoever may already look after it, and try it.
