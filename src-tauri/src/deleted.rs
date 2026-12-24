@@ -6,6 +6,7 @@
 //! ```text
 //! <app data>/deleted/<vault id>/<entry id>/info.json      where it was, and when it was deleted
 //! <app data>/deleted/<vault id>/<entry id>/item/<name>    the note itself
+//! <app data>/deleted/<vault id>/<entry id>/too-old        when it was first found to be over its 30 days
 //! <app data>/deleted/<vault id>/.gone-<entry id>/         an entry on its way out
 //! ```
 //!
@@ -24,7 +25,9 @@
 //!   note moves. If it cannot be read later, the note is still listed and is
 //!   put back at the top of the vault.
 //! - **Nothing goes early.** Only `expire` (30 days, by the time in the entry)
-//!   and `remove` (the person's word) delete anything.
+//!   and `remove` (the person's word) delete anything. `expire` has to find a
+//!   note too old twice, a day apart: a clock that is wrong for a moment must
+//!   not empty the list.
 //! - **Nothing outside is reached.** A path must lie in the open vault. An
 //!   entry is named by its id, which can only be digits and one `-`; the page
 //!   never sees or names a path in here. Links are not followed.
@@ -42,6 +45,7 @@ use tauri::Manager;
 const DELETED_DIR: &str = "deleted";
 const INFO_FILE: &str = "info.json";
 const ITEM_DIR: &str = "item";
+const TOO_OLD_FILE: &str = "too-old";
 /// An entry that is being removed is first renamed to this prefix plus its id.
 const GONE_PREFIX: &str = ".gone-";
 /// How long a deleted note is kept. The page says "30 days"; keep in step
@@ -144,28 +148,34 @@ fn entry_ids(bin: &Path) -> Vec<String> {
     ids
 }
 
-/// The note in an entry: the one plain file in its `item` folder.
+/// The note in an entry: the plain file in its `item` folder that has the
+/// note's name. Another program may have left a file of its own there (Finder's
+/// `.DS_Store`). When `info.json` cannot be read, any file that is not hidden.
 fn item_of(entry: &Path) -> Option<PathBuf> {
     let dir = entry.join(ITEM_DIR);
     if !is_real_dir(&dir) {
         return None;
     }
-    fs::read_dir(&dir)
-        .ok()?
-        .flatten()
-        .map(|file| file.path())
-        .find(|path| fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()))
+    let is_file = |path: &PathBuf| fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file());
+    let named = info_of(entry).and_then(|info| info.path.rsplit('/').next().map(|name| dir.join(name)));
+    named.filter(is_file).or_else(|| {
+        let hidden = |path: &PathBuf| path.file_name().is_none_or(|name| name.to_string_lossy().starts_with('.'));
+        fs::read_dir(&dir).ok()?.flatten().map(|file| file.path()).find(|path| is_file(path) && !hidden(path))
+    })
 }
 
 fn info_of(entry: &Path) -> Option<Info> {
     serde_json::from_str(&fs::read_to_string(entry.join(INFO_FILE)).ok()?).ok()
 }
 
-/// Make a new, empty entry. Its number moves on until the name is free.
-fn new_entry(bin: &Path, now: u64) -> Result<(String, PathBuf), String> {
+/// Make a new, empty entry. Its number moves on from `next` until the name is
+/// free; a batch passes the same `next` along, so it does not start over at 1
+/// for each of its notes.
+fn new_entry(bin: &Path, now: u64, next: &mut u32) -> Result<(String, PathBuf), String> {
     fs::create_dir_all(bin).map_err(|e| format!("Recently deleted cannot be written: {}", e))?;
-    for n in 1..=999_999u32 {
-        let id = format!("{now:013}-{n:06}");
+    while *next <= 999_999 {
+        let id = format!("{now:013}-{next:06}");
+        *next += 1;
         let dir = bin.join(&id);
         // `create_dir` fails if the name is taken, so an entry is never shared
         match fs::create_dir(&dir) {
@@ -179,7 +189,8 @@ fn new_entry(bin: &Path, now: u64) -> Result<(String, PathBuf), String> {
 
 /// Move the note at `path` (absolute, inside the vault `root`) into `bin`.
 /// Returns its entry id. On any error the note is still where it was.
-fn put(root: &Path, bin: &Path, path: &str, now: u64) -> Result<String, String> {
+/// `next`: see `new_entry`.
+fn put(root: &Path, bin: &Path, path: &str, now: u64, next: &mut u32) -> Result<String, String> {
     // A link is looked at before it is resolved: moving what it points to
     // would take away another note than the one that was named
     match fs::symlink_metadata(path) {
@@ -197,7 +208,7 @@ fn put(root: &Path, bin: &Path, path: &str, now: u64) -> Result<String, String> 
         .ok_or("The note's name cannot be read.")?;
     let name = note.file_name().ok_or("The note's name cannot be read.")?;
 
-    let (id, entry) = new_entry(bin, now)?;
+    let (id, entry) = new_entry(bin, now, next)?;
     let moved = serde_json::to_string(&Info { path: rel, deleted_at: now })
         .map_err(|e| e.to_string())
         .and_then(|info| fs::write(entry.join(INFO_FILE), info).map_err(|e| e.to_string()))
@@ -207,10 +218,7 @@ fn put(root: &Path, bin: &Path, path: &str, now: u64) -> Result<String, String> 
     match moved {
         Ok(()) => Ok(id),
         Err(e) => {
-            // Ours, made a moment ago, and without a note in it
-            if item_of(&entry).is_none() {
-                let _ = fs::remove_dir_all(&entry);
-            }
+            remove_empty(&entry);
             Err(format!("The note could not be moved to Recently deleted: {}", e))
         }
     }
@@ -340,6 +348,38 @@ fn take_away(bin: &Path, id: &str) -> bool {
     true
 }
 
+/// Remove an entry that has no note in it. One folder at a time: if there is
+/// something in it after all, it stays.
+fn remove_empty(entry: &Path) {
+    let item = entry.join(ITEM_DIR);
+    if fs::remove_dir(&item).is_err() && fs::symlink_metadata(&item).is_ok() {
+        return;
+    }
+    for file in [INFO_FILE, TOO_OLD_FILE] {
+        let _ = fs::remove_file(entry.join(file));
+    }
+    let _ = fs::remove_dir(entry);
+}
+
+/// Whether an entry goes now. Not when it is first found `too_old`: that is
+/// only noted, and it goes when it is still too old a day or more later. If
+/// it is not too old any more, the clock was wrong, and the note is dropped.
+fn goes_now(entry: &Path, too_old: bool, now: u64) -> bool {
+    let file = entry.join(TOO_OLD_FILE);
+    if !too_old {
+        let _ = fs::remove_file(&file);
+        return false;
+    }
+    let since = fs::read_to_string(&file).ok().and_then(|text| text.parse::<u64>().ok());
+    match since.filter(|since| *since <= now) {
+        Some(since) => now - since >= DAY_MS,
+        None => {
+            let _ = fs::write(&file, now.to_string());
+            false
+        }
+    }
+}
+
 /// Delete entries for good. Returns how many went.
 fn remove(bin: &Path, ids: &[String]) -> usize {
     ids.iter().filter(|id| entry_dir(bin, id).is_ok() && take_away(bin, id)).count()
@@ -361,10 +401,16 @@ fn expire(all: &Path, now: u64) -> usize {
         for id in entry_ids(&bin) {
             let entry = bin.join(&id);
             let age = |since: u64| now.saturating_sub(since);
-            let empty = item_of(&entry).is_none();
+            if item_of(&entry).is_none() {
+                // Not a fresh one: a delete may be under way
+                if age(id_time(&id)) > DAY_MS {
+                    remove_empty(&entry);
+                }
+                continue;
+            }
             let deleted_at = info_of(&entry).map_or(id_time(&id), |info| info.deleted_at);
-            if (empty && age(id_time(&id)) > DAY_MS) || age(deleted_at) > KEPT_DAYS * DAY_MS {
-                expired += usize::from(take_away(&bin, &id) && !empty);
+            if goes_now(&entry, age(deleted_at) > KEPT_DAYS * DAY_MS, now) {
+                expired += usize::from(take_away(&bin, &id));
             }
         }
         for left in fs::read_dir(&bin).into_iter().flatten().flatten() {
@@ -406,7 +452,8 @@ pub async fn deleted_put(
     let bin = all_deleted(&app)?.join(&vault.id);
     blocking(move || {
         let now = millis(SystemTime::now());
-        Ok(paths.iter().map(|path| put(&vault.root, &bin, path, now).into()).collect())
+        let mut next = 1;
+        Ok(paths.iter().map(|path| put(&vault.root, &bin, path, now, &mut next).into()).collect())
     })
     .await
 }
@@ -495,7 +542,7 @@ mod tests {
             path.to_string_lossy().into_owned()
         }
         fn put(&self, path: &str) -> Result<String, String> {
-            put(&self.root, &self.bin, path, NOW)
+            put(&self.root, &self.bin, path, NOW, &mut 1)
         }
         fn restore(&self, id: &str) -> Result<String, String> {
             restore(&self.root, &self.bin, id)
@@ -631,7 +678,7 @@ mod tests {
             let left = longest - 120 - bin.as_os_str().len();
             bin.push("d".repeat(left.clamp(1, 200)));
         }
-        let error = put(&p.root, &bin, &path, NOW).unwrap_err();
+        let error = put(&p.root, &bin, &path, NOW, &mut 1).unwrap_err();
         assert!(error.contains("could not be moved"), "{error}");
         assert_eq!(p.read(&name), "x");
         assert_eq!(fs::read_dir(&bin).unwrap().count(), 0);
@@ -693,7 +740,7 @@ mod tests {
         let id = p.put(&p.note("A.md", "x")).unwrap();
         assert!(is_id(&id), "{id}");
         // A real entry of another vault: the one thing a forged id could reach
-        let theirs = put(&p.root, &p.all.join("other"), &p.note("Theirs.md", "x"), NOW).unwrap();
+        let theirs = put(&p.root, &p.all.join("other"), &p.note("Theirs.md", "x"), NOW, &mut 1).unwrap();
         let reach = format!("../other/{theirs}");
         let forged = [
             reach.as_str(), "", ".", "..", "../other", "../../vault", "/", "info.json", "1798100000000", "1798100000000-",
@@ -756,7 +803,11 @@ mod tests {
         // A clock that was set back does not make a note old
         assert_eq!(expire(&p.all, NOW - 40 * DAY_MS), 0);
         assert_eq!(p.ids(), vec![id]);
-        assert_eq!(expire(&p.all, limit + 1), 1);
+        // Too old: noted at the first look, gone at the first one a day later
+        assert_eq!(expire(&p.all, limit + 1), 0);
+        assert_eq!(expire(&p.all, limit + DAY_MS), 0);
+        assert_eq!(p.ids().len(), 1);
+        assert_eq!(expire(&p.all, limit + 1 + DAY_MS), 1);
         assert!(p.ids().is_empty());
     }
 
@@ -764,7 +815,7 @@ mod tests {
     fn expiry_reaches_every_vault_and_what_was_cut_short() {
         let p = place("expire-all");
         let other = p.all.join("0123456789abcdef");
-        put(&p.root, &other, &p.note("A.md", "a"), NOW - 31 * DAY_MS).unwrap();
+        put(&p.root, &other, &p.note("A.md", "a"), NOW - 31 * DAY_MS, &mut 1).unwrap();
         let kept = p.put(&p.note("B.md", "b")).unwrap();
         // A removal that was cut short, and a delete that was, two days ago and just now
         fs::create_dir_all(p.bin.join(".gone-1798000000000-000001/item")).unwrap();
@@ -773,12 +824,48 @@ mod tests {
         let fresh = format!("{:013}-000009", NOW);
         fs::create_dir(p.bin.join(&fresh)).unwrap();
 
-        assert_eq!(expire(&p.all, NOW), 1, "only notes are counted");
+        assert_eq!(expire(&p.all, NOW), 0);
+        assert_eq!(expire(&p.all, NOW + DAY_MS), 1, "only notes are counted");
         assert_eq!(fs::read_dir(&other).unwrap().count(), 0);
         assert_eq!(p.ids(), vec![kept]);
         assert!(!p.bin.join(".gone-1798000000000-000001").exists());
         assert!(!p.bin.join(&old).exists());
         assert!(p.bin.join(&fresh).exists(), "a delete may be under way");
+    }
+
+    #[test]
+    fn a_clock_that_was_wrong_for_a_moment_deletes_nothing() {
+        let p = place("clock");
+        // Deleted today; the app is opened with the clock two months ahead, then put right
+        let id = p.put(&p.note("A.md", "a")).unwrap();
+        assert_eq!(expire(&p.all, NOW + 60 * DAY_MS), 0);
+        assert_eq!(expire(&p.all, NOW + DAY_MS), 0);
+        // ...and once more, weeks later: the first time does not count any more
+        assert_eq!(expire(&p.all, NOW + 90 * DAY_MS), 0);
+        assert_eq!(expire(&p.all, NOW + 2 * DAY_MS), 0);
+        assert_eq!(p.ids(), vec![id]);
+    }
+
+    #[test]
+    fn another_programs_file_in_an_entry_is_not_taken_for_the_note() {
+        let p = place("stray");
+        let id = p.put(&p.note("lists/A.md", "a")).unwrap();
+        for stray in [".DS_Store", "0.txt"] {
+            fs::write(p.bin.join(&id).join(ITEM_DIR).join(stray), "junk").unwrap();
+        }
+        assert_eq!(list(&p.bin)[0].text, "a");
+        assert_eq!(p.restore(&id).unwrap(), "lists/A.md");
+        assert_eq!(p.read("lists/A.md"), "a");
+    }
+
+    #[test]
+    fn an_entry_that_only_looks_empty_is_not_removed() {
+        let p = place("looks-empty");
+        let old = p.bin.join(format!("{:013}-000001", NOW - 2 * DAY_MS));
+        fs::create_dir_all(old.join(ITEM_DIR).join("a folder")).unwrap();
+        fs::write(old.join(ITEM_DIR).join("a folder/Inside.md"), "x").unwrap();
+        assert_eq!(expire(&p.all, NOW), 0);
+        assert!(old.join(ITEM_DIR).join("a folder/Inside.md").exists());
     }
 
     #[test]

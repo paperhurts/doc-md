@@ -9,7 +9,7 @@
  * deleted or archived it, leaves the selection too.
  */
 import type { NoteCard } from "../services/noteCards";
-import { getTags, setTags } from "../services/frontmatter";
+import { addTag, getTags, removeTag } from "../services/frontmatter";
 import { parseNote } from "../services/parser";
 
 /** `selected` with `path` added, or taken away if it was in. */
@@ -101,13 +101,10 @@ export function labelChoices(notes: { path: string; content: string }[], vaultTa
 
 /** The note with the label; unchanged if it has it, in its list or in its text. */
 export function addLabel(content: string, tag: string): string {
-  const own = getTags(content);
-  if (own.includes(tag) || parseNote(content, "").tags.includes(tag)) return content;
-  return setTags(content, [...own, tag]);
+  return parseNote(content, "").tags.includes(tag) ? content : addTag(content, tag);
 }
 
 /** The note without the label in its list. A `#tag` in the text stays: that is the note's text. */
 export function removeLabel(content: string, tag: string): string {
-  const own = getTags(content);
-  return own.includes(tag) ? setTags(content, own.filter((t) => t !== tag)) : content;
+  return removeTag(content, tag);
 }

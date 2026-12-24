@@ -130,6 +130,11 @@ export interface SyncConfig {
   windowsPaths: boolean;
   /** True where `Note.md` and `note.md` are the same file (Windows, default macOS). */
   caseInsensitive: boolean;
+  /**
+   * Notes put back from Recently deleted since the last pass that ended well.
+   * "Not in the repository" is no reason to delete one of these here.
+   */
+  putBack?: ReadonlySet<RelPath>;
 }
 
 /** A note both devices edited in a way that could not be merged. */

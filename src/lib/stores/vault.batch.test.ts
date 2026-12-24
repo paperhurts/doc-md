@@ -197,6 +197,19 @@ describe("restoreNotes", () => {
     expect(linkIndex.getContent(`${V}\\Ideas 2.md`)).toContain("Linked from");
   });
 
+  it("a note put back while the notes are still being read is in the grid afterwards", async () => {
+    const { ids } = await vaultStore.deleteNotes([IDEAS]);
+    const read = mockBackend.readFiles.bind(mockBackend);
+    vi.spyOn(mockBackend, "readFiles").mockImplementationOnce(async (paths) => {
+      await vaultStore.restoreNotes(ids); // after the vault was listed, before it is indexed
+      return read(paths);
+    });
+    await vaultStore.openVault(V); // as at a start: nothing is ready until this is done
+    expect(await exists(IDEAS)).toBe(true);
+    expect(vaultStore.notes.map((n) => n.path)).toContain(IDEAS);
+    expect(linkIndex.getContent(IDEAS)).toContain("Linked from");
+  });
+
   it("says which could not be put back", async () => {
     const { ids } = await vaultStore.deleteNotes([IDEAS]);
     expect(await vaultStore.restoreNotes([ids[0], "1798100000000-000999"])).toEqual({

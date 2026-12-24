@@ -486,7 +486,7 @@ async function runAttempt(
   };
 
   const base = without(new Map(Object.entries(state.base)), excluded);
-  const actions = plan(base, at.localNow, at.remoteNow);
+  const actions = plan(base, at.localNow, at.remoteNow, config.putBack);
 
   try {
     await applyRemoteChanges(at, actions);

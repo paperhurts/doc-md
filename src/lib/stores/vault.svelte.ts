@@ -34,6 +34,7 @@ import {
 import { sanitizeTitle, timestampName, uniqueFileName } from "../services/noteNames";
 import { compareCards, isBlankNote } from "../services/noteCards";
 import { isMobile } from "../services/platform";
+import { putBackPaths, rememberPutBack } from "../services/putBack";
 import { childNames, collectNotes, findEntry, type NoteFile } from "../services/vaultTree";
 import { loadSession, saveSession } from "../services/session";
 import { syncDelete, syncDownloadBlob, syncWriteText } from "../services/syncBackend";
@@ -104,6 +105,8 @@ class VaultStore {
   private restoringSession = false;
   /** False until the first index build is done; refreshFromDisk waits for it. */
   private ready = false;
+  /** Files were added while the first index build was reading: look again after it. */
+  private addedEarly = false;
   /** Called after anything in the vault changed on this device (sync pushes a while later). */
   private changeListeners = new Set<() => void>();
   /** Called once a vault is open and indexed, at start-up and after a vault switch. */
@@ -139,7 +142,7 @@ class VaultStore {
         // Reopen first: the note you were in shows up while the index builds
         await this.restoreSession();
         await this.buildIndex();
-        this.ready = true;
+        await this.becomeReady();
         this.refreshBacklinks();
         await this.startFileWatcher();
         this.announceReady();
@@ -161,13 +164,20 @@ class VaultStore {
       await this.refreshTree();
       await this.restoreSession();
       await this.buildIndex();
-      this.ready = true;
+      await this.becomeReady();
       this.refreshBacklinks();
       await this.startFileWatcher();
       this.announceReady();
     } catch (e) {
       console.error("Failed to open vault:", e);
     }
+  }
+
+  private async becomeReady() {
+    this.ready = true;
+    if (!this.addedEarly) return;
+    this.addedEarly = false;
+    await this.refreshFromDisk();
   }
 
   // -------------------------------------------------------------- listeners
@@ -527,7 +537,13 @@ class VaultStore {
 
   /** Put notes back from Recently deleted. `failed` names the ones that are still there. */
   async restoreNotes(ids: string[]): Promise<{ failed: string[] }> {
-    const answers = await this.enqueue(() => deletedRestore(ids)).catch((e) => {
+    const vault = this.vault;
+    const answers = await this.enqueue(async () => {
+      const answers = await deletedRestore(ids);
+      // In the same step, so no sync pass can act on the notes before it knows
+      if (vault) rememberPutBack(vault.path, answers.flatMap((answer) => answer.done ?? []));
+      return answers;
+    }).catch((e) => {
       console.error("[vault] putting back failed:", e);
       return [];
     });
@@ -761,6 +777,8 @@ class VaultStore {
       if (open && (open.dirty || this.saveTimers.has(open.path))) return "skipped";
 
       if (change.kind === "delete") {
+        // Put back here since the pass looked: the next pass sends it
+        if (putBackPaths(vault.path).has(change.path)) return "skipped";
         return (await syncDelete(change.path, change.expect)) ? "applied" : "skipped";
       }
 
@@ -815,7 +833,8 @@ class VaultStore {
    * modified times: nothing here counts as an edit made now.
    */
   async filesAdded() {
-    await this.refreshFromDisk();
+    if (this.ready) await this.refreshFromDisk();
+    else this.addedEarly = true;
     this.announceChange();
   }
 

@@ -381,6 +381,96 @@ describe("deleting several notes at once, and Undo (#174)", () => {
     expect(syncStore.conflictCopies.map((c) => c.sourceName)).toEqual(["Groceries.md"]);
   });
 
+  // The next four: the repo has lost the note, but this device does not know
+  // yet that the delete was its own. The note must not be taken for one that
+  // another device deleted (found by the review of #174)
+  it("Undo after a pass whose answer got lost: the notes stay, and go back to the repo", async () => {
+    await connected();
+    const { ids } = await vaultStore.deleteNotes([IDEAS, WELCOME, BOOKS]);
+    remote().intercept = (method, path, body) => {
+      if (method !== "PATCH") return;
+      remote().intercept = null;
+      remote().handle(method, path, body); // GitHub does it...
+      throw new Error("Could not reach GitHub: connection lost"); // ...and nobody hears of it
+    };
+    await syncStore.request();
+    await syncStore.idle();
+    expect(inRepo()).toEqual([]);
+
+    await vaultStore.restoreNotes(ids);
+    await syncStore.request();
+    await syncStore.idle();
+    expect(syncStore.lastResult?.removed).toEqual([]);
+    expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
+    expect((await exists(WELCOME)) && (await exists(BOOKS))).toBe(true);
+    expect(inRepo()).toEqual(THREE);
+  });
+
+  it("the same when the pass could not save what it did", async () => {
+    await connected();
+    const { ids } = await vaultStore.deleteNotes([IDEAS]);
+    const save = mockSync.saveState.bind(mockSync);
+    const spy = vi.spyOn(mockSync, "saveState").mockImplementation(async (state) => {
+      if (!remote().files().has("Ideas.md")) throw new Error("No space left on device");
+      return save(state);
+    });
+    await syncStore.request();
+    await syncStore.idle();
+    expect(syncStore.lastResult?.status).toBe("error");
+    spy.mockRestore();
+
+    await vaultStore.restoreNotes(ids);
+    await syncStore.request();
+    await syncStore.idle();
+    expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
+    expect(remote().text("Ideas.md")).toBe(IDEAS_TEXT);
+  });
+
+  it("the same when another device deleted the note too; and a later delete there counts again", async () => {
+    await connected();
+    const { ids } = await vaultStore.deleteNotes([IDEAS]);
+    remote().commitFiles({ "Ideas.md": null }, "deleted on the Mac as well");
+    await vaultStore.restoreNotes(ids);
+    await syncStore.request();
+    await syncStore.idle();
+    expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
+    expect(remote().text("Ideas.md")).toBe(IDEAS_TEXT);
+
+    remote().commitFiles({ "Ideas.md": null }, "deleted on the Mac, this time after that");
+    await syncStore.request();
+    await syncStore.idle();
+    expect(await exists(IDEAS)).toBe(false);
+  });
+
+  it("the same when the note is put back while a pass is about to delete it here", async () => {
+    await connected();
+    remote().commitFiles({ "Ideas.md": null }, "deleted on the Mac");
+    // The pass has looked at the vault, with the note in it, and at the repo
+    let done = false;
+    remote().intercept = (method, path) => {
+      if (done || method !== "GET" || !path.startsWith("git/trees/")) return;
+      done = true;
+      void vaultStore.deleteNotes([IDEAS]).then(({ ids }) => vaultStore.restoreNotes(ids));
+    };
+    await syncStore.request();
+    await syncStore.idle();
+    remote().intercept = null;
+    expect(done).toBe(true);
+    await syncStore.request();
+    await syncStore.idle();
+    expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
+    expect(remote().text("Ideas.md")).toBe(IDEAS_TEXT);
+  });
+
+  it("a delete that a pass had already decided on does not touch a note that was put back since", async () => {
+    await connected();
+    const { "Ideas.md": sha } = await mockSync.hash(["Ideas.md"]);
+    const { ids } = await vaultStore.deleteNotes([IDEAS]);
+    await vaultStore.restoreNotes(ids);
+    expect(await vaultStore.applySynced({ kind: "delete", path: "Ideas.md", expect: sha })).toBe("skipped");
+    expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
+  });
+
   it("a note edited on another device meanwhile is not lost: that edit comes back", async () => {
     await connected();
     await vaultStore.deleteNotes([IDEAS]);

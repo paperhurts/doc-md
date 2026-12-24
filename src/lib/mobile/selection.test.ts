@@ -111,6 +111,22 @@ describe("labels on several notes", () => {
     expect(getTags(addLabel("plain text", "trip"))).toEqual(["trip"]);
   });
 
+  it("the note's other labels stay as they are written", () => {
+    const list = (tags: string) => `---\ntags: ${tags}\npinned: true\n---\n\nx`;
+    expect(addLabel(list(`["mom's recipes", "a: b", c#]`), "trip")).toBe(list(`["mom's recipes", "a: b", c#, trip]`));
+    expect(removeLabel(list(`["mom's recipes", c#, trip]`), "trip")).toBe(list(`["mom's recipes", c#]`));
+    const block = "---\ntags:\n  - one, two\n  - c#\npinned: true\n---\n\nx";
+    expect(addLabel(block, "trip")).toBe("---\ntags:\n  - one, two\n  - c#\n  - trip\npinned: true\n---\n\nx");
+    expect(removeLabel(block, "c#")).toBe("---\ntags:\n  - one, two\npinned: true\n---\n\nx");
+  });
+
+  it("a label with special characters can be given to other notes", () => {
+    for (const tag of ["mom's recipes", "a: b", "c#", "x [y]"]) {
+      expect(getTags(addLabel("text", tag)), tag).toEqual([tag]);
+      expect(getTags(addLabel("---\ntags: [home]\n---\n\nx", tag)), tag).toEqual(["home", tag]);
+    }
+  });
+
   it("removing takes one label and leaves the text as it is", () => {
     expect(removeLabel(notes[0].content, "home")).toBe("---\ntags: [trip]\n---\n\nx");
     expect(removeLabel(notes[1].content, "garden")).toBe(notes[1].content);

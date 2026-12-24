@@ -26,7 +26,8 @@ interface StoredSession {
   active: string | null;
 }
 
-function vaultKey(vaultPath: string): string {
+/** What a vault is called in localStorage: its path, or one fixed name on a phone. */
+export function vaultKey(vaultPath: string): string {
   return isMobile() ? MOBILE_KEY : vaultPath;
 }
 
