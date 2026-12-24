@@ -198,17 +198,21 @@ class SyncStore {
   private tick = $state(0);
 
   /**
-   * True once the user has agreed to the first-connect preview: until then a
-   * token is stored but nothing syncs, and the app says "Not connected".
+   * True once the user has agreed to the first-connect preview. Until then a
+   * token is stored but nothing syncs, and the app says "Not connected":
+   * while the preview is being worked out (`connecting`) as well as while it
+   * waits for an answer (`pending`). Whatever may start a pass or shows the
+   * connected screen asks this and not `status.connected`, which is already
+   * true when the token has been stored (#180).
    */
-  active: boolean = $derived(this.status.connected && this.pending === null);
+  active: boolean = $derived(this.status.connected && !this.connecting && this.pending === null);
 
   /** The status row's words. */
   summary: SyncSummary = $derived.by(() => {
     void this.tick;
     return describeSync({
       connected: this.active,
-      repo: this.pending ? null : this.status.repo,
+      repo: this.connecting || this.pending ? null : this.status.repo,
       problem: this.status.problem,
       keychain: this.status.keychain,
       syncing: this.syncing,
@@ -226,7 +230,8 @@ class SyncStore {
    * no keychain at all, every vault's keychain is "unread".)
    */
   inTopBar: boolean = $derived(
-    this.pending === null &&
+    !this.connecting &&
+      this.pending === null &&
       (this.status.repo !== null || (this.status.keychain !== "ok" && this.status.hasState)),
   );
 
@@ -610,7 +615,7 @@ class SyncStore {
   // ------------------------------------------------------------------ passes
 
   private scheduleAfterEdit() {
-    if (!this.status.connected || this.pending) return;
+    if (!this.active) return;
     this.changedAt = Date.now();
     clearTimeout(this.editTimer);
     this.editTimer = setTimeout(() => void this.request(), EDIT_DELAY_MS);
@@ -673,7 +678,7 @@ class SyncStore {
     // ask it again first (window focus, the clock, the phone app being
     // shown all come through here). A pass follows by itself if it answers.
     if (this.mayAskAgain()) return this.askAgain(FOCUS_GAP_MS);
-    if (!this.status.connected || this.pending || this.blocked) return Promise.resolve();
+    if (!this.active || this.blocked) return Promise.resolve();
     if (Date.now() < this.notBefore) return Promise.resolve();
     if (this.running) {
       this.again = true;
@@ -692,7 +697,7 @@ class SyncStore {
       do {
         this.again = false;
         await this.runOnePass();
-      } while (this.again && this.status.connected && !this.blocked && Date.now() >= this.notBefore);
+      } while (this.again && this.active && !this.blocked && Date.now() >= this.notBefore);
     } finally {
       this.syncing = false;
     }

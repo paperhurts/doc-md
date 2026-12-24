@@ -333,6 +333,83 @@ describe("after a pull", () => {
   });
 });
 
+// The token is stored before the preview is worked out, so for as long as
+// that takes the backend says "connected" to a repository nobody has agreed
+// to combine with yet.
+describe("between the token and the preview (#180)", () => {
+  /** Connect with the preview stopped half-way; `release` lets it finish. */
+  async function connectAndHold() {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const scan = mockSync.scan.bind(mockSync);
+    // Only the preview's own look at the vault waits. A pass that got through
+    // would do its own, and must be free to run, or this would prove nothing.
+    const spy = vi.spyOn(mockSync, "scan").mockImplementationOnce(async () => {
+      await held;
+      return scan();
+    });
+    const connecting = syncStore.connect(REPO, TOKEN);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(syncStore.status.connected).toBe(true);
+    expect(syncStore.pending).toBeNull();
+    return { release, connecting };
+  }
+
+  const starters: [string, () => unknown][] = [
+    ["Sync now", () => syncStore.syncNow()],
+    ["the window coming to the front", () => window.dispatchEvent(new Event("focus"))],
+    ["the minute clock", () => emitMockEvent(HEARTBEAT_EVENT, null)],
+    ["the phone app being put away", () => syncStore.beforeSuspend()],
+    [
+      "an edit",
+      async () => {
+        vi.useFakeTimers();
+        await vaultStore.editNote(IDEAS, (text) => `${text}more\n`);
+        await vi.advanceTimersByTimeAsync(EDIT_DELAY_MS + 1000);
+        vi.useRealTimers();
+      },
+    ],
+  ];
+
+  it.each(starters)("%s starts no sync", async (_name, start) => {
+    const head = remote().head();
+    const { release, connecting } = await connectAndHold();
+
+    await start();
+    await syncStore.idle();
+
+    expect(remote().requests.filter((r) => r.method !== "GET")).toEqual([]);
+    expect(remote().head()).toBe(head);
+    expect(await exists(`${V}\\From the Mac.md`)).toBe(false);
+
+    // The preview then comes up as always, and agreeing to it syncs
+    release();
+    expect(await connecting).toBe(true);
+    expect(syncStore.pending?.preview.download).toBe(1);
+    await syncStore.confirmConnect();
+    await syncStore.idle();
+    expect(syncStore.lastResult?.status).toBe("ok");
+    expect(await exists(`${V}\\From the Mac.md`)).toBe(true);
+  });
+
+  it("does not look connected yet: not in the summary, not in the top bar", async () => {
+    const { release, connecting } = await connectAndHold();
+    expect(syncStore.active).toBe(false);
+    expect(syncStore.inTopBar).toBe(false);
+    expect(syncStore.summary.label).toBe("Not connected");
+    release();
+    await connecting;
+  });
+
+  it("a preview that fails leaves no connection behind", async () => {
+    vi.spyOn(mockSync, "scan").mockRejectedValueOnce("Vault scan error");
+    expect(await syncStore.connect(REPO, TOKEN)).toBe(false);
+    expect(syncStore.status.connected).toBe(false);
+    expect(syncStore.active).toBe(false);
+    expect((await mockSync.status()).connected).toBe(false);
+  });
+});
+
 describe("when passes run", () => {
   const refReads = () => remote().count("GET", "git/ref/");
 

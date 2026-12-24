@@ -145,6 +145,8 @@ Git keeps no per-file times, and a pull rewrites files, so every pulled note wou
 
 ### First connect
 
+The token is stored before the preview runs, so the backend says "connected" from then on. `syncStore.active` is the question to ask instead: it is true only once the preview has been agreed to, and everything that can start a pass or shows the connected screen goes by it (#180).
+
 Connecting checks the token, then runs a **preview** (`previewSync`: reads both sides, writes nothing) and shows it:
 
 > **Connect to paperhurts/dm-notes** — This phone has 12 notes (9 KB). paperhurts/dm-notes has 340 files. 10 files only on this phone: uploaded. 338 files only in the repository: downloaded. 2 files in both with different content: both versions are kept. **Nothing is deleted or overwritten.** [Cancel] [Combine and sync]
