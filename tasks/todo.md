@@ -18,8 +18,10 @@ Plan approved by Sid 2026-12-24. Her choices: press and hold selects; Recently d
 - [x] 15 more deliberate breakages, of the fixes: 13 caught, 2 not; a test added for each, then all caught
 - [x] 6b. The same reviewer's second look, at the fixes: the losses are closed, two gaps left in how put-back notes are settled with sync; odd label lists; saves on the phone in one step (#93, the phone's part). Fixed, failing tests first; 9 more breakages (7 caught, 2 not, tests added, then all caught)
 - [x] Older bug found on the way, own issue: #184 (a folder renamed only in its capitals never arrives on a Mac)
-- [ ] Sid's decision: should notes deleted on another device go to the phone's Recently deleted too?
-- [ ] iOS simulator with made-up notes
+- [x] Sid's decision: notes deleted on another device go to the phone's Recently deleted too ("yes for recently deleted", 2026-12-24). Built, tests first; 5 breakages of it on the page side and 2 in the backend, all caught
+- [x] iOS simulator with 3,000 made-up notes: quick scroll, hold, Select all in a search (300 of them), Delete, Undo, delete again, app closed and reopened, Put back: every note back with the same text and date. Killed in the middle of pinning 300: no note damaged. Found: a hold opened the note when the page was busy; fixed, failing test first, 3 breakages caught
+- [ ] Not tried in the simulator, which is not connected to sync: a delete that arrives from another device (tests cover it; step 8 of Sid's test)
+- [ ] The reviewer's third look, at these two changes
 - [ ] 7. Docs; the hand-over in `tasks/user.md`
 - [ ] Sid's test on her iPhone, on her word: three throwaway notes first
 - [ ] Pull request after she says it passed; merge on her word

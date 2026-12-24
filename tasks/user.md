@@ -1,3 +1,32 @@
+# #174: select several notes on the phone, with Undo and Recently deleted. BUILT, not on your phone yet; your test comes next (2026-12-24)
+
+Branch `issue-174-select-several`, only on the Mac, nothing pushed. You chose: press and hold selects; Recently deleted and Undo; the phone first, the computer later.
+
+**What is different**
+- **Hold a card** and it is selected (the old menu is gone). Tap others to add them. The buttons are at the bottom: Pin, Labels, Archive, Delete.
+- **Select all** takes what the screen shows. Search for a word or tap a label first, and it takes only those.
+- **Delete** asks once and says how many, then offers **Undo** for about ten seconds.
+- **☰ → Recently deleted** keeps deleted notes for 30 days, also the ones you delete on a computer (once the phone has synced).
+
+**Before the test: nothing real until step 5 has passed.** Steps 1 to 5 use three throwaway notes. Your computers follow a delete and keep no copy of their own yet; the phone is the one that does.
+
+1. Install the new version (see "How it gets onto your phone" below) and open doc-md. **Expected:** your notes are there as before.
+2. Make three notes: `zebra one`, `zebra two`, `zebra three`. Go back to the grid.
+3. Tap the search bar and type `zebra`. Hold one of the three cards until it gets a check mark, then tap **Select all** at the top. **Expected:** "3 selected", only your three notes, and the grid did not jump.
+4. Tap **Delete**, and confirm. **Expected:** the question says 3 notes; afterwards "3 notes deleted" with **Undo**. Tap **Undo**. **Expected:** all three are back.
+5. Delete the three again, and this time let Undo disappear. Then ☰ → **Recently deleted**, select the three, **Put back**. **Expected:** the three are on the grid again, with their old times. Wait for a sync (or ☰ → Sync now) and look on the Mac: they are there.
+6. Hold one card, tap a second one, tap **Labels**, add the label `testing`. **Expected:** both have it. Take it off again the same way.
+7. Scroll the grid with a quick flick, and tap a card to open it. **Expected:** neither of them selects anything.
+8. On a computer that syncs, delete `zebra three` and let it sync. Then open doc-md on the phone and wait for its sync. **Expected:** the note is gone from the grid and is in ☰ → **Recently deleted**. You can leave it there; it goes by itself after 30 days.
+
+If all of it is right, say "174 passed". Then the big clean-up can start: search or tap a label, Select all, look at the number, Delete. For the first real one, choose a small group.
+
+**If something is wrong:** stop there and tell me which step and what you saw. Notes you deleted on the phone are in ☰ → Recently deleted.
+
+**How it gets onto your phone:** on your word, either by TestFlight or with the cable. I will tell you the version number to wait for.
+
+---
+
 # Windows: an installer of the current `main` for your PC (2026-12-23). Built and checked; installing it is yours
 
 You said "Build it". Your installed doc-md is 0.3.0 from August: no sync, no Keep import, none of the keyboard and file-tree fixes of 2026-12-21. This installer holds `main` at `475f380`.

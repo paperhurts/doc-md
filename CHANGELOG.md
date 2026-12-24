@@ -6,6 +6,7 @@
 - **Phone: select several notes at once, and get deleted notes back** (#174) — press and hold a card to select it, tap others to add them, then Pin, Labels, Archive or Delete all of them in one go. This replaces the menu that came up when you held a card.
   - Select all takes what the screen shows: search for a word or tap a label first. In a search, near matches (a word with a letter off) are only added when you tap a second time.
   - Delete asks once, says how many, and offers Undo. Deleted notes stay on the phone for 30 days under ☰ → Recently deleted, where you can put them back or delete them for good. Until now, a deleted note was gone from the phone at once.
+  - Notes deleted on another device are kept there too when the delete reaches the phone. A computer has no such list yet.
   - All of it goes to your other devices as one change, not one per note.
   - The phone now saves a note in one step: if iOS closes the app in the middle, you have the old note or the new one, never half of one (#93).
   - On a computer nothing changes yet; selecting in the file list comes next.
