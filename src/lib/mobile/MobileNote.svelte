@@ -155,12 +155,22 @@
       try {
         await vaultStore.renameToTitle(file.path, title);
       } finally {
-        // Shows the cleaned-up name; an emptied title goes back to what it was
-        title = titleOf(file.path);
+        // Shows the cleaned-up name; an emptied title goes back to what it was.
+        // Not under the hands of whoever is still typing it
+        if (!titleFocused) title = titleOf(file.path);
         titleCommit = null;
       }
     })();
     return titleCommit;
+  }
+
+  /**
+   * The app is put away with the cursor still in the title: iOS may end it at
+   * any moment, and nobody else knows of this text yet (#213). Before the app
+   * saves everything, hence `capture` below.
+   */
+  function handleVisibility() {
+    if (document.hidden && titleFocused) void commitTitle();
   }
 
   // --------------------------------------------------------------- actions
@@ -213,6 +223,8 @@
     editedLabel(vaultStore.notes.find((n) => n.path === file.path)?.modified ?? 0),
   );
 </script>
+
+<svelte:document onvisibilitychangecapture={handleVisibility} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="m-screen m-note" onfocusin={handleFocusIn} onfocusout={handleFocusOut}>

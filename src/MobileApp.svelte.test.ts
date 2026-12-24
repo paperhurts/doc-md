@@ -291,15 +291,26 @@ describe("new notes", () => {
 });
 
 describe("a new note that only has a title (#213)", () => {
+  const typeTitle = async (title: string) => {
+    const input = q<HTMLInputElement>(".m-title")!;
+    input.focus();
+    input.value = title;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+    return input;
+  };
   const giveTitle = async (title: string) => {
     click(q('[aria-label="New note"]'));
     await settle();
-    const input = q<HTMLInputElement>(".m-title")!;
-    input.value = title;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new Event("blur"));
+    (await typeTitle(title)).blur();
     await settle();
   };
+  const putAway = async () => {
+    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle();
+  };
+  afterEach(() => Reflect.deleteProperty(document, "hidden"));
 
   it("is a note, and stays one", async () => {
     await giveTitle("Dentist Thursday 3pm");
@@ -311,6 +322,36 @@ describe("a new note that only has a title (#213)", () => {
     await settle();
     expect(card("Dentist Thursday 3pm")).not.toBeNull();
     expect(await mockBackend.readFile(`${MOCK_VAULT_PATH}\\inbox\\Dentist Thursday 3pm.md`)).toBe("");
+  });
+
+  it("is one, too, if the app is put away with the cursor still in the title: iOS may end it there", async () => {
+    click(q('[aria-label="New note"]'));
+    await settle();
+    const input = await typeTitle("Dentist ");
+    await putAway();
+    expect(await mockBackend.readFile(`${MOCK_VAULT_PATH}\\inbox\\Dentist.md`)).toBe("");
+    // Whoever comes back goes on typing where they were
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe("Dentist ");
+    (await typeTitle("Dentist Thursday")).blur();
+    await settle();
+    expect(vaultStore.notes.map((note) => note.name).filter((name) => name.startsWith("Dentist"))).toEqual(["Dentist Thursday.md"]);
+  });
+
+  it("the same with a new title for an old note, and nothing without a title", async () => {
+    await vaultStore.openFile(GROCERIES, "Groceries.md");
+    await settle();
+    await typeTitle("Shopping");
+    await putAway();
+    expect(await mockBackend.readFile(`${MOCK_VAULT_PATH}\\inbox\\Shopping.md`)).toContain("Oat milk");
+    click(q('[aria-label="Back to notes"]'));
+    await settle();
+    const before = vaultStore.notes.length;
+    click(q('[aria-label="New note"]'));
+    await settle();
+    await typeTitle(" ");
+    await putAway();
+    expect(vaultStore.notes.length).toBe(before);
   });
 
   it("without one, it still leaves nothing behind", async () => {

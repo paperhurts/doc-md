@@ -841,7 +841,8 @@ class SyncStore {
   async beforeSuspend(): Promise<void> {
     // Always, and first: typed text has to be on disk before a freeze
     const heard = this.changes;
-    await vaultStore.flushAll();
+    // `saveAll`: a new note may be getting its title right now (#213)
+    await vaultStore.saveAll();
     // The page's "hidden" event and the system's hook both land here, a
     // moment apart. One pass serves both, unless this save wrote something
     // the pass already under way may not have seen.
