@@ -4,7 +4,9 @@ You saw the "Name of this computer" field flash by after Connect. Behind it: fro
 
 **What is different:** nothing is uploaded or downloaded until you choose Combine and sync. Until then the form stays up and says "Checking…".
 
-**Checked:** nine new tests that stop the preview half-way and try each of those five ways; eight failed before the fix. All 1160 frontend tests and the build pass.
+**Cancel and Disconnect had the same gap,** found by an automatic security check before the merge: if removing the token was slow or failed, doc-md could carry on syncing after you had said no. Now both stop syncing at once. If the token cannot be removed, doc-md says so and tries again the next time it starts.
+
+**Checked:** 22 new tests that try each of those five ways during the preview, during Cancel and after a Cancel that failed; 20 of them failed before the fix. All 1173 frontend tests and the build pass.
 
 **Not checked by hand,** and I would not ask you to: it takes a disconnect and a new connect with your token. If you connect another device some day, the field should no longer flash.
 
