@@ -1,3 +1,22 @@
+# Windows: an installer of the current `main` for your PC (2026-12-23). Built and checked; installing it is yours
+
+You said "Build it". Your installed doc-md is 0.3.0 from August: no sync, no Keep import, none of the keyboard and file-tree fixes of 2026-12-21. This installer holds `main` at `475f380`.
+
+**The file:** `C:\dev\doc-md\src-tauri\target\release\bundle\nsis\doc-md_0.3.1-main.475f380_x64-setup.exe` (6.6 MB, not signed, only on the PC, not a release).
+
+1. Copy the note that you made on 2026-12-23 out of `C:\dev\doc-md\.verify\win-pass-vault` if you want to keep it. That is the test folder, and your installed app still opens it.
+2. Tray icon → right-click → **Quit doc-md** (the X only hides the window).
+3. Run the installer. Windows may warn about an unknown publisher (More info → Run anyway). It goes over 0.3.0; settings, theme and stickies are kept.
+4. Start doc-md and choose **Switch** in the sidebar to open the folder that your notes should live in.
+
+**Expected:** Settings has a Sync part, the palette (Ctrl+K) lists "Import from Google Keep…".
+
+**To go back:** run the 0.3.0 installer from the releases page.
+
+**Checked on the PC:** 1151 frontend and 146 Rust tests on `475f380`; the built program itself, started with its own separate browser data: it lists the test folder, opens a note, the palette and Settings take the keyboard and Esc puts the cursor back where it was, no console errors; no note changed. **Not checked:** running the installer, and sync from the installed app on Windows.
+
+---
+
 # #164: the share card now says when a share syncs. DONE: your look passed, and it merges on your word as pull request #177 (2026-12-23). Nothing left for you
 
 You chose this on 2026-12-23 ("A."), and it passed on your iPhone that evening from TestFlight build 0.3.0.10. Pull request #177, from branch `issue-164-share-card-says-when`, merges by itself once CI has passed, as you asked.
@@ -441,7 +460,7 @@ Also in the second run:
 
 **2. The Windows dialog on the PC** (above).
 
-**3. Things only you can decide to delete** (none urgent): the throwaway repository `paperhurts/dm-notes-wintest`; the scratch vault `.verify\win-pass-vault`; the local branches `test-windows-followups`, `test-windows-followups-2` and `issue-145-windows-reserved-fixture`; now that #151 is merged, the five issue branches and `issue-129-windows-pass-followups` (that one is on GitHub too); the worktrees under `.claude\worktrees\`; and the test token on GitHub (yours to delete).
+**3. Things only you can decide to delete** (none urgent): the throwaway repository `paperhurts/dm-notes-wintest`; the scratch vault `.verify\win-pass-vault` (**it holds a note of yours since 2026-12-23: copy it out first**); the local branches `test-windows-followups`, `test-windows-followups-2` and `issue-145-windows-reserved-fixture`; now that #151 is merged, the five issue branches and `issue-129-windows-pass-followups` (that one is on GitHub too); the worktrees under `.claude\worktrees\`; and the test token on GitHub (yours to delete).
 
 ## Worth knowing
 - Your doc-md folder on the PC is back on `main` (switched after the merge, on your word): `591270e`, level with GitHub. `git pull` works there again, and the 850 tests, the build and `npm audit` (0) pass on it.
