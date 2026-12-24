@@ -37,6 +37,7 @@ import {
   syncStatus,
   syncUploadBlob,
   type ConnectInfo,
+  type DisconnectResult,
   type SyncStatusInfo,
 } from "../services/syncBackend";
 import { readFile } from "../services/tauri";
@@ -268,6 +269,9 @@ class SyncStore {
    */
   active: boolean = $derived(this.status.connected && this.agreed);
 
+  /** The vault is still being listed and read; its connection is looked up after that. */
+  opening: boolean = $derived(!vaultStore.ready);
+
   /** The status row's words. */
   summary: SyncSummary = $derived.by(() => {
     void this.tick;
@@ -276,6 +280,7 @@ class SyncStore {
       repo: this.active ? this.status.repo : null,
       problem: this.status.problem,
       keychain: this.status.keychain,
+      opening: this.opening,
       syncing: this.syncing,
       lastOkAt: this.lastOkAt,
       lastResult: this.lastResult,
@@ -442,9 +447,14 @@ class SyncStore {
    * one. (The backend would not read the keychain twice either, but its
    * answer and the window's focus event arrive in no fixed order, and the
    * focus event must not ask again behind an answer that is on its way.)
+   *
+   * Nobody asks before the vault is ready (`followVault` does then): the
+   * answer can start a pass, and the notes it writes would be missing from
+   * the list that is being made.
    */
   private loadConnection(): Promise<void> {
     if (this.loading) return this.loading;
+    if (this.opening) return Promise.resolve();
     const loading = this.refreshStatus()
       .then((answered) => (answered ? this.followStatus() : undefined))
       .finally(() => {
@@ -460,11 +470,11 @@ class SyncStore {
     // Only a connection that was read leads to a pass. For an unread one,
     // `request()` would ask the keychain again, from inside its own answer.
     if (!connected) {
-      // The token this page was to have removed is gone
+      // The token this page had to remember is gone
       if (keychain === "ok" && this.prefs().unconfirmed) this.savePrefs(null);
       return;
     }
-    if (unconfirmed || this.prefs().unconfirmed) {
+    if (unconfirmed) {
       // Nothing was agreed to: the app closed on the first-connect preview,
       // or a token could not be removed when the user asked for it. Tried
       // once: after this nothing asks the keychain again by itself.
@@ -487,6 +497,9 @@ class SyncStore {
       // carried out: what counts is what the vault is like after that
       const turn = this.turns.get(status.vaultId);
       if (turn) {
+        // Not "carries on by itself" meanwhile, when what is under way is a removal
+        const { vaultId, hasState, unconfirmed } = status;
+        if (this.permit === permit) this.adopt({ ...UNKNOWN, vaultId, hasState, unconfirmed });
         await turn;
         status = await syncStatus();
       }
@@ -514,7 +527,9 @@ class SyncStore {
   }
 
   private adopt(status: SyncStatusInfo) {
-    this.status = status;
+    // A removal that the backend could not note down, or that an earlier
+    // version left here, counts like the backend's own mark
+    this.status = this.prefs().unconfirmed ? { ...status, unconfirmed: true, hasState: false } : status;
     this.statusAt = Date.now();
     // Every command from here on is meant for this vault and no other
     bindSyncVault(status.vaultId);
@@ -647,13 +662,13 @@ class SyncStore {
     const permit = this.permit;
     /** Still the same vault, and nobody pressed Disconnect. */
     const wanted = () => this.permit === permit;
-    let stored = false;
+    let stored: ConnectInfo | null = null;
     try {
       // An earlier token that is still being removed: the removal would take the new one
       await this.turns.get(vaultId);
       if (!wanted()) return false;
       const info = await syncConnect(repo, token);
-      stored = true;
+      stored = info;
       if (wanted()) {
         // From here on the backend keeps track of what was agreed to
         this.savePrefs(null, key);
@@ -683,8 +698,9 @@ class SyncStore {
       if (wanted()) this.connecting = false;
     }
     // Do not leave a half-made connection behind: not here, and not in the
-    // vault this was started in when another one is open by now
-    if (stored) await (wanted() ? this.disconnect() : this.removeToken(vaultId, key));
+    // vault this was started in when another one is open by now. In that case
+    // only this one: the user may have been back and connected anew
+    if (stored) await (wanted() ? this.disconnect() : this.removeToken(vaultId, key, stored));
     return false;
   }
 
@@ -739,18 +755,24 @@ class SyncStore {
     if (this.permit === permit) this.removing = false;
   }
 
-  /** Have the backend forget a vault's token, whichever vault is open by then. `key` is that vault's `prefsKey`. */
-  private removeToken(vaultId: string, key: string | null): Promise<void> {
+  /**
+   * Have the backend forget a vault's token, whichever vault is open by then.
+   * `key` is that vault's `prefsKey`. With `connect`, only if that was the
+   * last word about the vault.
+   */
+  private removeToken(vaultId: string, key: string | null, connect?: ConnectInfo): Promise<void> {
     return this.inTurn(vaultId, async () => {
-      let left: string | null = null;
-      try {
-        await syncDisconnect(vaultId);
-      } catch (e) {
-        left = messageOf(e);
-        console.warn("[sync] the token could not be removed:", left);
-      }
-      this.savePrefs(left === null ? null : { unconfirmed: true, lastOkAt: undefined }, key);
-      if (this.status.vaultId === vaultId) this.tokenLeft = left;
+      const result = await syncDisconnect(vaultId, connect?.decision).catch(
+        (e): DisconnectResult => ({ kind: "left", reason: messageOf(e), marked: false }),
+      );
+      if (result.kind === "superseded") return;
+      const left = result.kind === "left" ? result : null;
+      if (left) console.warn("[sync] the token could not be removed:", left.reason);
+      // The backend keeps the no, next to the token it is about. Only when it
+      // could not does this page: a second record elsewhere would outlive a
+      // yes that is given later, in another build or under another path
+      this.savePrefs(left && !left.marked ? { unconfirmed: true, lastOkAt: undefined } : null, key);
+      if (this.status.vaultId === vaultId) this.tokenLeft = left?.reason ?? null;
     });
   }
 

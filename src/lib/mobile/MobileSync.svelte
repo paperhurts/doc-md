@@ -204,14 +204,16 @@
         <button
           type="button"
           class="sheet-row"
-          disabled={syncStore.asking}
+          disabled={syncStore.asking || syncStore.opening}
           onclick={() => syncStore.retryKeychain()}
         >
           <Icon name="sync" />
           <span class="row-main"><span class="row-name">Try again</span></span>
         </button>
       </div>
-      <p class="hint">{describeUnread(unread, syncStore.status, "phone")}</p>
+      {#if !syncStore.opening}
+        <p class="hint">{describeUnread(unread, syncStore.status, "phone")}</p>
+      {/if}
     {:else}
       <p class="intro">
         Keep your notes in step with your other devices through a private GitHub repository. Notes

@@ -151,6 +151,11 @@ describe("describeSync", () => {
   });
 
   it("before anything is known it is waiting, with nothing more to say", () => {
+    // While the vault itself is still being opened nobody has asked the keychain
+    expect(describeSync(snapshot({ connected: false, repo: null, keychain: "waiting", problem: null, opening: true }))).toEqual({
+      label: "Opening your notes…",
+      tone: "busy",
+    });
     expect(describeSync(snapshot({ connected: false, repo: null, keychain: "waiting", problem: null }))).toEqual({
       label: "Waiting for the keychain",
       tone: "warn",

@@ -39,12 +39,13 @@ async function connected() {
 }
 
 const LOCKED = "Could not remove the token from the keychain: it is locked";
+/** What the page itself remembers about each vault's sync. */
+const records = () => JSON.parse(localStorage.getItem("doc-md-sync") ?? "{}");
 
 /** The next disconnect cannot remove the token. The backend says so, and has marked the vault. */
 function tokenStays() {
   return vi.spyOn(mockSync, "disconnect").mockImplementationOnce(async (vault) => {
-    mockSync.leaveToken(vault);
-    throw LOCKED;
+    return mockSync.leaveToken(vault, LOCKED);
   });
 }
 
@@ -759,7 +760,6 @@ describe("Disconnect while a pass is running (#182)", () => {
 describe("the yes belongs to the connection (#186)", () => {
   const OTHER = "C:\\other-vault";
   const writes = () => remote().requests.filter((r) => r.method !== "GET");
-  const records = () => JSON.parse(localStorage.getItem("doc-md-sync") ?? "{}");
 
   /** Close the window and start the app again. */
   async function restarted() {
@@ -837,6 +837,20 @@ describe("the yes belongs to the connection (#186)", () => {
     expect(records()[V]).toBeUndefined();
   });
 
+  it("a no that the backend has noted down does not outlive it in the page's storage", async () => {
+    await connected();
+    tokenStays();
+    await syncStore.disconnect();
+    expect(records()[V]).toBeUndefined();
+    // Another build of the app, or the same folder under another path, gets
+    // rid of the token; there the user connects again and agrees
+    await mockSync.disconnect();
+    await mockSync.connect(REPO, TOKEN);
+    await mockSync.confirm(REPO, "main");
+    await restarted();
+    expect(syncStore.active).toBe(true);
+  });
+
   it("forgets that mark once there is no token left for it", async () => {
     localStorage.setItem("doc-md-sync", JSON.stringify({ [V]: { unconfirmed: true } }));
     await restarted();
@@ -847,10 +861,14 @@ describe("the yes belongs to the connection (#186)", () => {
     expect(syncStore.active).toBe(true);
   });
 
-  it("holds for a removal that the backend could neither make nor note down", async () => {
+  it.each([
+    ["neither make nor note down", async () => mockSync.leaveToken(undefined, LOCKED, false)],
+    ["not even be asked for", async () => Promise.reject(LOCKED)],
+  ])("holds for a removal that the backend could %s", async (_name, answer) => {
     await connected();
-    vi.spyOn(mockSync, "disconnect").mockRejectedValueOnce(LOCKED);
+    vi.spyOn(mockSync, "disconnect").mockImplementationOnce(answer);
     await syncStore.disconnect();
+    expect(syncStore.tokenLeft).toBe(LOCKED);
     const before = writes().length;
     await mockBackend.writeFile(`${V}\\Welcome.md`, "# Welcome\n\nedited here\n");
     await restarted();
@@ -920,6 +938,46 @@ describe("the yes belongs to the connection (#186)", () => {
     expect(syncStore.connecting).toBe(false);
   });
 
+  it("the late answer to an earlier connect does not touch the connection made since", async () => {
+    const dialog = gate();
+    mockSync.asks(dialog.shut);
+    const first = syncStore.connect("sid/other-notes", TOKEN);
+    // The system's dialog is behind the window, and the vault is opened anew
+    await open(V);
+    expect(syncStore.connecting).toBe(false);
+    await connected();
+    const state = await mockSync.loadState();
+
+    dialog.open();
+    expect(await first).toBe(false);
+    await syncStore.idle();
+    expect(await mockSync.status()).toMatchObject({ connected: true, repo: REPO, unconfirmed: false });
+    expect(await mockSync.loadState()).toBe(state);
+    expect(syncStore.active).toBe(true);
+    await syncStore.syncNow();
+    expect(syncStore.lastResult?.status).toBe("ok");
+  });
+
+  it("nor does an earlier connect whose preview was still being worked out", async () => {
+    const slow = gate();
+    const scan = mockSync.scan.bind(mockSync);
+    const scanning = vi.spyOn(mockSync, "scan").mockImplementationOnce(() => slow.shut.then(() => scan()));
+    const first = syncStore.connect("sid/other-notes", TOKEN);
+    await vi.waitFor(() => expect(scanning).toHaveBeenCalled());
+    await open(V);
+    expect(mockSync.holdsToken("mock")).toBe(false);
+    await connected();
+    const { lastOkAt } = syncStore;
+
+    slow.open();
+    expect(await first).toBe(false);
+    await syncStore.idle();
+    expect(await mockSync.status()).toMatchObject({ connected: true, repo: REPO, unconfirmed: false });
+    expect(syncStore.active).toBe(true);
+    // Nor what is remembered about it
+    expect(records()[V]).toEqual({ lastOkAt });
+  });
+
   it("a connect that was waiting for a removal does not go on in the vault opened meanwhile", async () => {
     await otherIsConnected();
     await connected();
@@ -981,12 +1039,36 @@ describe("the yes belongs to the connection (#186)", () => {
     const status = vi.spyOn(mockSync, "status");
     pass.open();
     await running;
+    // Not on "Try again" or a click on the window either: a pass would write
+    // notes that the list being made does not have
+    expect(syncStore.opening).toBe(true);
+    await syncStore.retryKeychain();
+    window.dispatchEvent(new Event("focus"));
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect(status).not.toHaveBeenCalled();
     files.open();
     await opening;
     await syncStore.idle();
+    expect(syncStore.opening).toBe(false);
     expect(syncStore.active).toBe(true);
+  });
+
+  it("a vault that was given up for another one does not end a connect made in that one", async () => {
+    await mockBackend.writeFile(`${OTHER}\\Elsewhere.md`, "# Elsewhere\n");
+    const files = gate();
+    const list = mockBackend.listFiles.bind(mockBackend);
+    const listing = vi.spyOn(mockBackend, "listFiles").mockImplementationOnce((path) => files.shut.then(() => list(path)));
+    const givenUp = vaultStore.openVault(OTHER);
+    await vi.waitFor(() => expect(listing).toHaveBeenCalled());
+    const opening = vaultStore.openVault(V);
+    files.open();
+    await Promise.all([givenUp, opening]);
+    await syncStore.idle();
+    const status = vi.spyOn(mockSync, "status");
+    expect(await syncStore.connect(REPO, TOKEN)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(status).not.toHaveBeenCalled();
+    expect(syncStore.pending).not.toBeNull();
   });
 
   it("Disconnect before anything is known about the vault does not stop the question about it", async () => {
@@ -1008,13 +1090,19 @@ describe("the yes belongs to the connection (#186)", () => {
     await mockBackend.writeFile(`${V}\\Welcome.md`, "# Welcome\n\nedited here\n");
     const { open: release, shut } = gate();
     const remove = mockSync.disconnect.bind(mockSync);
-    const spy = vi.spyOn(mockSync, "disconnect").mockImplementationOnce((vault) => shut.then(() => remove(vault)));
+    // As the backend does it: the mark first, then the keychain, which takes its time
+    const spy = vi.spyOn(mockSync, "disconnect").mockImplementationOnce((vault) => {
+      mockSync.leaveToken(vault);
+      return shut.then(() => remove(vault));
+    });
     const done = syncStore.disconnect();
     await vi.waitFor(() => expect(spy).toHaveBeenCalled());
     await open(OTHER);
     await vaultStore.openVault(V);
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect(syncStore.active).toBe(false);
+    // Nothing "carries on by itself" here
+    expect(syncStore.status).toMatchObject({ keychain: "waiting", unconfirmed: true, hasState: false });
     release();
     await done;
     await syncStore.idle();
@@ -1037,7 +1125,7 @@ describe("the yes belongs to the connection (#186)", () => {
     // Its files are still being listed
     expect(syncStore.active).toBe(false);
     expect(syncStore.status.repo).toBeNull();
-    expect(syncStore.summary.label).toBe("Waiting for the keychain");
+    expect(syncStore.summary.label).toBe("Opening your notes…");
     release();
     await opening;
     await otherIsUntouched();
@@ -1076,8 +1164,7 @@ describe("the yes belongs to the connection (#186)", () => {
     const { open: release, shut } = gate();
     const spy = vi.spyOn(mockSync, "disconnect").mockImplementationOnce(async (vault) => {
       await shut;
-      mockSync.leaveToken(vault);
-      throw LOCKED;
+      return mockSync.leaveToken(vault, LOCKED);
     });
     const done = syncStore.disconnect();
     await vi.waitFor(() => expect(spy).toHaveBeenCalled());
@@ -1085,6 +1172,8 @@ describe("the yes belongs to the connection (#186)", () => {
     release();
     await done;
     await otherIsUntouched();
+    // Nor remembered about this one
+    expect(records()[OTHER]).not.toHaveProperty("unconfirmed");
 
     const before = writes().length;
     await open(V);
@@ -1261,8 +1350,7 @@ describe("a token that could not be removed (#187)", () => {
   it("is tried again once at the next start, and not over and over", async () => {
     await connected();
     const remove = vi.spyOn(mockSync, "disconnect").mockImplementation(async (vault) => {
-      mockSync.leaveToken(vault);
-      throw LOCKED;
+      return mockSync.leaveToken(vault, LOCKED);
     });
     await syncStore.disconnect();
     expect(remove).toHaveBeenCalledTimes(1);
@@ -1291,6 +1379,21 @@ describe("a token that could not be removed (#187)", () => {
     await restarted();
     expect(syncStore.status).toMatchObject({ keychain: "failed", hasState: false, unconfirmed: true });
     expect(syncStore.inTopBar).toBe(false);
+  });
+
+  it("a removal that only the page knows about has not 'synced before' either", async () => {
+    await connected();
+    vi.spyOn(mockSync, "disconnect").mockImplementationOnce(async () => mockSync.leaveToken(undefined, LOCKED, false));
+    await syncStore.disconnect();
+    mockKeychain.fails(MOCK_ASLEEP);
+    await restarted();
+    expect(syncStore.status).toMatchObject({ keychain: "failed", hasState: false, unconfirmed: true });
+    expect(syncStore.inTopBar).toBe(false);
+    // ...and it goes once the keychain can be read
+    mockKeychain.answers();
+    await syncStore.retryKeychain();
+    expect(mockSync.holdsToken("mock")).toBe(false);
+    expect(records()[V]).toBeUndefined();
   });
 
   it("a new connection ends the report", async () => {

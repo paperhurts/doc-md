@@ -23,6 +23,7 @@ import { MOCK_VAULT_PATH, emitMockEvent, mockBackend, onMockReset } from "./mock
 import { toAbsolute, toRelative } from "./paths";
 import type {
   ConnectInfo,
+  DisconnectResult,
   DownloadResult,
   ScanEntry,
   SyncStatusInfo,
@@ -42,6 +43,15 @@ interface MockVault {
   unconfirmed: boolean;
 }
 let vaults = new Map<string, MockVault>();
+/** vault id → how often somebody pressed Connect or Disconnect for it, as the Rust host counts (`decide`). */
+const decisions = new Map<string, number>();
+function decide(id: string): number {
+  const decision = (decisions.get(id) ?? 0) + 1;
+  decisions.set(id, decision);
+  return decision;
+}
+/** The system's question "Connect this vault to …?" that the next connect waits for (`mockSync.asks`). */
+let question: Promise<void> | null = null;
 
 /** A vault's id: "mock" for the demo vault, derived from the path for any other. */
 export function mockVaultId(path: string): string {
@@ -117,6 +127,8 @@ function forgetReads() {
 
 function reset() {
   vaults = new Map();
+  decisions.clear();
+  question = null;
   keychain = { mood: "ok" };
   forgetReads();
   keychainReads = 0;
@@ -263,12 +275,20 @@ export const mockSync = {
         `${name} is a public repository: notes synced to it could be read by anyone. Make it private on GitHub, or use another repository.`,
       );
     }
+    const decision = decide(vault);
+    const answered = question;
+    question = null;
+    await answered;
+    if (decisions.get(vault) !== decision) {
+      throw new Error("Another Connect or Disconnect for this vault came after this one.");
+    }
     // The mark and the token, as one step here
     vaults.set(vault, { connection: { repo: name, branch: github.defaultBranch }, hasToken: true, state: null, unconfirmed: true });
     known.add(vault);
     return {
       repo: name,
       branch: github.defaultBranch,
+      decision,
       warning: secret.startsWith("github_pat_")
         ? null
         : `This is not a fine-grained token, so it may reach more than this one repository. A fine-grained token limited to ${name} is safer.`,
@@ -284,16 +304,31 @@ export const mockSync = {
     mine().unconfirmed = false;
   },
 
-  /** As the backend: works for any vault, open or not. */
-  async disconnect(vault = openId()): Promise<void> {
-    vaults.delete(vault);
-    known.delete(vault);
+  /** The system's dialog of the next connect stays open until `answered` (tests). */
+  asks(answered: Promise<void>): void {
+    question = answered;
   },
 
-  /** A disconnect that failed, as the backend leaves it: the token stays, the mark says it should not. */
-  leaveToken(vault = openId()): void {
-    vaultOf(vault).unconfirmed = true;
-    vaultOf(vault).state = null;
+  /** As the backend: works for any vault, open or not. */
+  async disconnect(vault = openId(), decision?: number): Promise<DisconnectResult> {
+    if (decision !== undefined && decisions.get(vault) !== decision) return { kind: "superseded" };
+    decide(vault);
+    vaults.delete(vault);
+    known.delete(vault);
+    return { kind: "gone" };
+  },
+
+  /**
+   * A disconnect that failed, as the backend leaves it: the token stays, the
+   * mark says it should not. Without `marked`, the disk refused the mark too.
+   */
+  leaveToken(vault = openId(), reason = "The keychain is locked.", marked = true): DisconnectResult {
+    decide(vault);
+    if (marked) {
+      vaultOf(vault).unconfirmed = true;
+      vaultOf(vault).state = null;
+    }
+    return { kind: "left", reason, marked };
   },
 
   openVaultId: openId,

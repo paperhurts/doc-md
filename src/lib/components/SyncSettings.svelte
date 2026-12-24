@@ -223,15 +223,17 @@
         <button
           class="shrink-0 px-3 py-1 text-xs hover:opacity-80 disabled:opacity-40"
           style={buttonStyle}
-          disabled={syncStore.asking}
+          disabled={syncStore.asking || syncStore.opening}
           onclick={() => syncStore.retryKeychain()}
         >
           Try again
         </button>
       </div>
-      <p class="text-xs" style="color: var(--text-secondary);">
-        {describeUnread(unread, syncStore.status, "computer")}
-      </p>
+      {#if !syncStore.opening}
+        <p class="text-xs" style="color: var(--text-secondary);">
+          {describeUnread(unread, syncStore.status, "computer")}
+        </p>
+      {/if}
     </div>
   {:else}
     <form class="space-y-3" onsubmit={connect}>

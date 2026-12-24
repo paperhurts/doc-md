@@ -47,6 +47,7 @@ use tauri::{Emitter, Manager};
 const NOT_CONNECTED: &str = "This vault is not connected to a repository.";
 
 const NOT_AGREED: &str = "Nothing is sent for this vault: syncing it has not been agreed to.";
+const SUPERSEDED: &str = "Another Connect or Disconnect for this vault came after this one.";
 
 const VAULT_CHANGED: &str = "Another vault was opened in the meantime. Nothing more was done to this one.";
 
@@ -147,6 +148,37 @@ impl Unread {
 
 type ReadAnswer = Result<Option<Stored>, Unread>;
 
+/// A Disconnect that did not get rid of the token.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct TokenLeft {
+    /// Why not, in words for the user.
+    reason: String,
+    /// The vault is marked as one that must not sync, for later runs too.
+    /// False when the disk refused that as well: then the page has to
+    /// remember it.
+    marked: bool,
+}
+
+/// What became of a `sync_disconnect`.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum DisconnectResult {
+    Gone,
+    /// The token is still there. Nothing syncs with it.
+    Left(TokenLeft),
+    /// The connect to take back was not the last word any more: nothing was done.
+    Superseded,
+}
+
+impl From<Result<(), TokenLeft>> for DisconnectResult {
+    fn from(forgotten: Result<(), TokenLeft>) -> Self {
+        match forgotten {
+            Ok(()) => Self::Gone,
+            Err(left) => Self::Left(left),
+        }
+    }
+}
+
 /// What this run of the app has read from the keychain.
 #[derive(Default)]
 struct Known {
@@ -155,10 +187,12 @@ struct Known {
     /// Counts connects and disconnects. A read that was under way during
     /// one of them must not put back what it saw before it.
     changes: u64,
-    /// vault id → how often it was disconnected. Counted as a disconnect
-    /// begins, whatever the keychain makes of it: a download that was under
-    /// way by then must not write its file any more (#182).
-    disconnects: HashMap<String, u64>,
+    /// vault id → how often somebody decided about its connection: pressed
+    /// Connect or Disconnect. Counted as that begins, whatever comes of it.
+    /// What was started before and takes its time (a download, a connect
+    /// whose system dialog is still open) must have no effect any more
+    /// (#182, #186).
+    decisions: HashMap<String, u64>,
 }
 
 /// One read of a vault's keychain entry. Everybody who asks while it is
@@ -457,12 +491,26 @@ impl SyncHost {
     ///
     /// The token goes last: if anything here fails, or the app ends half-way,
     /// there is no token without its mark, and none next to an old state.
-    fn save_connection(&self, vault_id: &str, connection: &Connection, token: &str) -> Result<(), String> {
+    ///
+    /// `decision` is the `decide` this connect began with. If there has been
+    /// another one since, nothing is stored: the system's dialog can stay open
+    /// while the user connects anew, and its late answer would put its token
+    /// in the place of the one that syncs.
+    fn save_connection(
+        &self,
+        vault_id: &str,
+        connection: &Connection,
+        token: &str,
+        decision: u64,
+    ) -> Result<(), String> {
         let stored = Stored { connection: connection.clone(), token: token.to_string() };
         let secret = serde_json::to_string(&stored).map_err(|e| format!("Serialize error: {}", e))?;
         let store = self.store()?;
         let turn = self.turn(vault_id);
         let _held = lock(&turn);
+        if self.decisions(vault_id) != decision {
+            return Err(SUPERSEDED.to_string());
+        }
         self.mark_unconfirmed(vault_id)?;
         remove_if_present(&self.state_path(vault_id))?;
         store.set(vault_id, &secret)?;
@@ -497,13 +545,12 @@ impl SyncHost {
     ///
     /// An error means that the token is still there. The vault is marked
     /// first, so it does not sync then either, in this run or a later one.
-    /// (The page remembers a failed removal too, for a disk that refuses the mark.)
-    fn forget_connection(&self, vault_id: &str) -> Result<(), String> {
+    fn forget_connection(&self, vault_id: &str) -> Result<(), TokenLeft> {
         {
             let mut known = lock(&self.known);
             known.entries.remove(vault_id);
-            *known.disconnects.entry(vault_id.to_string()).or_default() += 1;
         }
+        self.decide(vault_id);
         self.forget_session(vault_id);
         // The lines above do not wait for anybody: they stop what is under way
         let turn = self.turn(vault_id);
@@ -529,15 +576,32 @@ impl SyncHost {
                 }
                 Ok(())
             }
-            (Err(reason), Ok(())) => Err(reason),
-            (Err(reason), Err(unmarked)) => Err(format!("{} {}", reason, unmarked)),
+            (Err(reason), marked) => Err(TokenLeft { reason, marked: marked.is_ok() }),
         }
     }
 
-    /// How often this vault was disconnected during this run. Work that takes
-    /// its time notes it at the start and looks again before it writes.
-    fn disconnects(&self, vault_id: &str) -> u64 {
-        lock(&self.known).disconnects.get(vault_id).copied().unwrap_or(0)
+    /// Take back a connect that nobody waits for any more, but only if it
+    /// (`decision`, its `decide`) was the last word about this vault: the
+    /// token there may be a newer one by now, which syncs.
+    fn take_back(&self, vault_id: &str, decision: u64) -> DisconnectResult {
+        if self.decisions(vault_id) != decision {
+            return DisconnectResult::Superseded;
+        }
+        self.forget_connection(vault_id).into()
+    }
+
+    /// Somebody has decided anew about this vault's connection.
+    fn decide(&self, vault_id: &str) -> u64 {
+        let mut known = lock(&self.known);
+        let decisions = known.decisions.entry(vault_id.to_string()).or_default();
+        *decisions += 1;
+        *decisions
+    }
+
+    /// How often that has happened in this run. Work that takes its time
+    /// notes it at the start and looks again before it has an effect.
+    fn decisions(&self, vault_id: &str) -> u64 {
+        lock(&self.known).decisions.get(vault_id).copied().unwrap_or(0)
     }
 
     fn load_state(&self, vault_id: &str) -> Result<Option<String>, String> {
@@ -562,11 +626,11 @@ impl SyncHost {
         etag: Option<&str>,
         accept: &str,
     ) -> Result<ureq::Response, String> {
-        let disconnects = self.disconnects(vault_id);
+        let decisions = self.decisions(vault_id);
         let stored = self.stored(vault_id, None).map_err(Unread::message)?.ok_or(NOT_CONNECTED)?;
         // The preview only reads. Everything else needs the user's yes, and
         // needs it now: the keychain may have kept us waiting for minutes.
-        if method != "GET" && !(self.agreed(vault_id) && self.disconnects(vault_id) == disconnects) {
+        if method != "GET" && !(self.agreed(vault_id) && self.decisions(vault_id) == decisions) {
             return Err(NOT_AGREED.to_string());
         }
         let (owner, name) = github::parse_repo(&stored.connection.repo)?;
@@ -735,6 +799,8 @@ pub struct ConnectInfo {
     branch: String,
     /// Something the user should know, though the connection works.
     warning: Option<String>,
+    /// Names this connect, for taking it back (`sync_disconnect`).
+    decision: u64,
 }
 
 /// Read GitHub's answer about the repository as the token sees it.
@@ -803,6 +869,7 @@ fn connect(
         return Err("That does not look like a GitHub token. Paste the whole token, with nothing around it.".to_string());
     }
 
+    let decision = host.decide(vault_id);
     let url = github::repo_url(&owner, &name, "");
     let response = github::send(&host.agent, token, "GET", &url, None, None, github::ACCEPT_JSON)?;
     let answer = github::into_api_response(response)?;
@@ -824,7 +891,7 @@ fn connect(
     if !confirm(&connection.repo) {
         return Err("Connecting was cancelled.".to_string());
     }
-    host.save_connection(vault_id, &connection, token)?;
+    host.save_connection(vault_id, &connection, token, decision)?;
 
     let warning = (!token.starts_with("github_pat_")).then(|| {
         format!(
@@ -832,7 +899,7 @@ fn connect(
             connection.repo
         )
     });
-    Ok(ConnectInfo { repo: connection.repo, branch: connection.branch, warning })
+    Ok(ConnectInfo { repo: connection.repo, branch: connection.branch, warning, decision })
 }
 
 /// What is known about a vault's connection, waiting for the keychain for
@@ -891,6 +958,9 @@ pub async fn sync_confirm(
 
 /// Forget a vault's connection and token. Notes stay where they are.
 ///
+/// With `decision` (from `ConnectInfo`) it takes back that one connect and
+/// leaves a later one alone.
+///
 /// The one command that does not ask whether the vault is still open: the
 /// user said no in that vault, and opening another one does not take it back.
 #[tauri::command]
@@ -898,13 +968,20 @@ pub async fn sync_disconnect(
     window: tauri::Window,
     host: tauri::State<'_, Arc<SyncHost>>,
     vault: String,
-) -> Result<(), String> {
+    decision: Option<u64>,
+) -> Result<DisconnectResult, String> {
     main_window_only(&window)?;
     if !is_vault_id(&vault) {
         return Err("Not a vault.".to_string());
     }
     let host = host.inner().clone();
-    blocking(move || host.forget_connection(&vault)).await
+    blocking(move || {
+        Ok(match decision {
+            Some(decision) => host.take_back(&vault, decision),
+            None => host.forget_connection(&vault).into(),
+        })
+    })
+    .await
 }
 
 /// The open vault's connection. Answers within a few seconds whatever the
@@ -1044,7 +1121,7 @@ pub enum DownloadResult {
 /// Write downloaded bytes to a vault file, unless something has happened
 /// while they were on their way: the file is not what the pass saw
 /// (`expect`) any more, or the vault was disconnected (`seen` is
-/// `SyncHost::disconnects` from before the request).
+/// `SyncHost::decisions` from before the request).
 fn finish_download(
     host: &SyncHost,
     vault_id: &str,
@@ -1054,7 +1131,7 @@ fn finish_download(
     modified: Option<u64>,
     expect: Option<&str>,
 ) -> Result<DownloadResult, String> {
-    let stopped = !host.agreed(vault_id) || host.disconnects(vault_id) != seen;
+    let stopped = !host.agreed(vault_id) || host.decisions(vault_id) != seen;
     if stopped || !files::matches_expected(file, expect) {
         return Ok(DownloadResult::Skipped);
     }
@@ -1089,7 +1166,7 @@ pub async fn sync_download_blob(
         if !files::matches_expected(&file, expect.as_deref()) {
             return Ok(DownloadResult::Skipped);
         }
-        let seen = host.disconnects(&vault.id);
+        let seen = host.decisions(&vault.id);
         let response = host.request(
             &vault.id,
             "GET",
@@ -1303,8 +1380,13 @@ mod tests {
 
     /// A connection as it is once the user has agreed to the preview.
     fn agreed_connection(host: &Arc<SyncHost>, vault_id: &str) {
-        host.save_connection(vault_id, &connection(), TOKEN).unwrap();
+        save(host, vault_id, &connection()).unwrap();
         host.confirm_connection(vault_id, &connection().repo, &connection().branch).unwrap();
+    }
+
+    /// A connect whose checks have passed and which the user has allowed.
+    fn save(host: &SyncHost, vault_id: &str, connection: &Connection) -> Result<(), String> {
+        host.save_connection(vault_id, connection, TOKEN, host.decide(vault_id))
     }
 
     /// Why sending something to the vault's repository fails. Never reaches the
@@ -1356,7 +1438,7 @@ mod tests {
     #[test]
     fn a_stored_token_is_not_agreed_to_until_the_user_says_so() {
         let (host, dir) = test_host("unconfirmed");
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        save(&host, "v1", &connection()).unwrap();
         // The preview keeps its hashes; that is not "has synced before"
         host.save_state("v1", "{}").unwrap();
         for _ in 0..2 {
@@ -1383,7 +1465,7 @@ mod tests {
         // Nothing stored: nothing to agree to
         host.confirm_connection("v1", "paperhurts/dm-notes", "main").unwrap_err();
 
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        save(&host, "v1", &connection()).unwrap();
         // A second system dialog, left open from an earlier try, has put another one in its place
         for (repo, branch) in [("paperhurts/other", "main"), ("paperhurts/dm-notes", "old")] {
             host.confirm_connection("v1", repo, branch).unwrap_err();
@@ -1396,7 +1478,7 @@ mod tests {
     fn a_new_token_needs_a_new_yes() {
         let (host, dir) = test_host("second-yes");
         agreed_connection(&host, "v1");
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        save(&host, "v1", &connection()).unwrap();
         assert!(status(&host, "v1").unconfirmed);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1429,7 +1511,7 @@ mod tests {
         let host = Arc::new(SyncHost::for_tests(dir.clone(), store.clone()));
         *store.mark.lock().unwrap() = host.mark_path("v1");
 
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        save(&host, "v1", &connection()).unwrap();
         host.confirm_connection("v1", "paperhurts/dm-notes", "main").unwrap();
         host.forget_connection("v1").unwrap();
 
@@ -1496,7 +1578,7 @@ mod tests {
         let connecting = host.clone();
         *store.after_delete.lock().unwrap() = Some(Box::new(move || {
             std::thread::spawn(move || {
-                connecting.save_connection("v1", &connection(), TOKEN).unwrap();
+                save(&connecting, "v1", &connection()).unwrap();
                 saved.send(()).unwrap();
             });
             // Long enough for a connect that does not wait for its turn
@@ -1509,6 +1591,33 @@ mod tests {
         // The new token is there, and nobody has agreed to it yet
         let status = status(&host, "v1");
         assert!(status.connected && status.unconfirmed);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_late_answer_to_an_earlier_connect_stores_nothing() {
+        let (host, dir) = test_host("late-connect");
+        // The system's dialog of the first connect is still open somewhere
+        // when the user connects again and agrees
+        let first = host.decide("v1");
+        agreed_connection(&host, "v1");
+        host.save_state("v1", "{}").unwrap();
+        let other = Connection { repo: "someone/else".into(), branch: "main".into() };
+        assert_eq!(host.save_connection("v1", &other, TOKEN, first).unwrap_err(), SUPERSEDED);
+        let after = status(&host, "v1");
+        assert_eq!(after.repo, Some(connection().repo));
+        assert!(!after.unconfirmed && after.has_state);
+
+        // Or when the user has disconnected
+        let first = host.decide("v1");
+        host.forget_connection("v1").unwrap();
+        assert_eq!(host.save_connection("v1", &connection(), TOKEN, first).unwrap_err(), SUPERSEDED);
+        assert!(!status(&host, "v1").connected);
+
+        // What happens in another vault is no reason
+        let first = host.decide("v1");
+        host.forget_connection("v2").unwrap();
+        host.save_connection("v1", &connection(), TOKEN, first).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1527,7 +1636,7 @@ mod tests {
     fn a_connect_that_cannot_drop_the_old_sync_state_stores_no_token() {
         let (host, dir) = test_host("state-stuck-connect");
         fs::create_dir_all(host.state_path("v1")).unwrap();
-        host.save_connection("v1", &connection(), TOKEN).unwrap_err();
+        save(&host, "v1", &connection()).unwrap_err();
         assert_eq!(host.store().unwrap().get("v1").unwrap(), None);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1536,7 +1645,7 @@ mod tests {
     fn a_connect_that_cannot_be_marked_stores_no_token() {
         let (host, dir) = test_host("mark-stuck-connect");
         fs::create_dir_all(host.mark_path("v1").join("in the way")).unwrap();
-        host.save_connection("v1", &connection(), TOKEN).unwrap_err();
+        save(&host, "v1", &connection()).unwrap_err();
         assert_eq!(host.store().unwrap().get("v1").unwrap(), None);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1548,7 +1657,14 @@ mod tests {
         host.save_state("v1", "{}").unwrap();
         store.refuse_deletes(Some("The keychain is locked."));
 
-        assert_eq!(host.forget_connection("v1"), Err("The keychain is locked.".to_string()));
+        let left = host.forget_connection("v1").unwrap_err();
+        assert_eq!(left.reason, "The keychain is locked.");
+        assert!(left.marked, "the page need not remember it");
+        // As the page gets it (`DisconnectResult` in syncBackend.ts)
+        assert_eq!(
+            serde_json::to_value(DisconnectResult::from(Err(left))).unwrap(),
+            json!({ "kind": "left", "reason": "The keychain is locked.", "marked": true })
+        );
 
         // Also in a new run of the app, which finds the token again
         host.new_run();
@@ -1561,6 +1677,34 @@ mod tests {
         host.forget_connection("v1").unwrap();
         let gone = status(&host, "v1");
         assert!(!gone.connected && !gone.unconfirmed);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_token_that_stays_without_a_mark_is_said_to() {
+        let (host, store, dir, _) = moody_host("token-stays-unmarked");
+        agreed_connection(&host, "v1");
+        store.refuse_deletes(Some("The keychain is locked."));
+        // And the disk does not take the mark either
+        fs::create_dir_all(host.mark_path("v1").join("in the way")).unwrap();
+        assert!(!host.forget_connection("v1").unwrap_err().marked);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_connect_is_taken_back_only_while_it_is_the_last_word() {
+        let (host, dir) = test_host("take-back");
+        let first = host.decide("v1");
+        host.save_connection("v1", &connection(), TOKEN, first).unwrap();
+        // Its preview takes long; meanwhile the user connects anew and agrees
+        agreed_connection(&host, "v1");
+        assert_eq!(host.take_back("v1", first), DisconnectResult::Superseded);
+        assert!(status(&host, "v1").connected && !status(&host, "v1").unconfirmed);
+
+        let last = host.decide("v1");
+        host.save_connection("v1", &connection(), TOKEN, last).unwrap();
+        assert_eq!(host.take_back("v1", last), DisconnectResult::Gone);
+        assert!(!status(&host, "v1").connected);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1642,7 +1786,7 @@ mod tests {
 
         // Disconnected while the bytes were on their way, and the keychain
         // did not play along: what counts is that it was asked for
-        let (one, two) = (host.disconnects("v1"), host.disconnects("v2"));
+        let (one, two) = (host.decisions("v1"), host.decisions("v2"));
         store.refuse_deletes(Some("The keychain is locked."));
         host.forget_connection("v1").unwrap_err();
         assert!(matches!(finish("v1", one), DownloadResult::Skipped));
@@ -1654,7 +1798,7 @@ mod tests {
         assert!(!file.exists());
 
         // One that starts now is written, and another vault never noticed
-        assert!(matches!(finish("v1", host.disconnects("v1")), DownloadResult::Applied));
+        assert!(matches!(finish("v1", host.decisions("v1")), DownloadResult::Applied));
         assert_eq!(fs::read(&file).unwrap(), b"bytes");
         fs::remove_file(&file).unwrap();
         assert!(matches!(finish("v2", two), DownloadResult::Applied));
@@ -1972,7 +2116,7 @@ mod tests {
         store.wait_until_held();
 
         let other = Connection { repo: "paperhurts/other-notes".to_string(), branch: "main".to_string() };
-        host.save_connection("v1", &other, TOKEN).unwrap();
+        save(&host, "v1", &other).unwrap();
         store.answer();
         eventually(|| lock(&host.readings).is_empty().then_some(()));
 

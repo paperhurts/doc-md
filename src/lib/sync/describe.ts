@@ -29,6 +29,8 @@ export interface SyncSnapshot {
    * same as not connected (#158). See `SyncStatusInfo.keychain`.
    */
   keychain?: Unread | "ok";
+  /** The vault itself is still being listed and read; only then is its connection looked up. */
+  opening?: boolean;
   syncing: boolean;
   /** When the last pass that reached GitHub and finished ended, ms; null if never. */
   lastOkAt: number | null;
@@ -77,6 +79,10 @@ export function describeSync(snapshot: SyncSnapshot): SyncSummary {
   const { lastResult } = snapshot;
 
   if (!snapshot.connected) {
+    // Nobody has asked the keychain yet
+    if (snapshot.keychain === "waiting" && snapshot.opening) {
+      return { label: "Opening your notes…", tone: "busy" };
+    }
     // The keychain was not read: nothing is known about the connection, and
     // a saved one is still there. Never "Not connected".
     if (snapshot.keychain === "waiting") {

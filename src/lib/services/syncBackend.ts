@@ -82,7 +82,21 @@ export interface ConnectInfo {
   branch: string;
   /** Something worth telling the user although the connection works. */
   warning: string | null;
+  /** Names this connect, for taking it back (`syncDisconnect`). */
+  decision: number;
 }
+
+export type DisconnectResult =
+  /** The token is not in the keychain any more. */
+  | { kind: "gone" }
+  /**
+   * The keychain did not let go of it: `reason` says why. Nothing syncs with
+   * it. `marked`: the backend has noted that down for later runs; if not
+   * even that worked, the page has to remember it.
+   */
+  | { kind: "left"; reason: string; marked: boolean }
+  /** The connect to take back was not the last word about the vault. Nothing was done. */
+  | { kind: "superseded" };
 
 export interface ScanEntry {
   /** Vault-relative, `/`-separated. */
@@ -130,10 +144,13 @@ export async function syncConnect(repo: string, token: string): Promise<ConnectI
  * Forget a vault's connection and token. The only command that names its
  * vault itself: a no belongs to the vault it was said in, also when another
  * one is open by the time it is carried out.
+ *
+ * With `decision` (from `ConnectInfo`) it takes back that one connect and
+ * leaves a later one alone.
  */
-export async function syncDisconnect(vaultId: string): Promise<void> {
-  if (!isTauri()) return mockSync.disconnect(vaultId);
-  return await invoke("sync_disconnect", { vault: vaultId });
+export async function syncDisconnect(vaultId: string, decision?: number): Promise<DisconnectResult> {
+  if (!isTauri()) return mockSync.disconnect(vaultId, decision);
+  return await invoke("sync_disconnect", { vault: vaultId, decision: decision ?? null });
 }
 
 /**
