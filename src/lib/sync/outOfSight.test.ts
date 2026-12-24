@@ -108,6 +108,31 @@ describe("a folder that is moved and linked while a pass is looking (#234)", () 
     expect(inWork(phone.paths())).toEqual(NOTES);
   });
 
+  it("listed, already seen as a hidden folder, and gone before its edited notes are read", async () => {
+    const { github, pc, onPc, leaves } = await inStep(WORK);
+    for (const path of NOTES) pc.write(path, "edited\n", NOON);
+    leaves([{ path: "target", why: "hidden" }]);
+    const hash = pc.hash.bind(pc);
+    pc.hash = (paths) => {
+      away(pc);
+      return hash(paths);
+    };
+    await onPc();
+    pc.hash = hash;
+    await onPc();
+    expect(inWork(github.paths())).toEqual(NOTES);
+  });
+
+  it("hidden beside it, and its old name is listed and gone in two scans in a row", async () => {
+    const { github, pc, onPc, leaves } = await inStep(WORK);
+    away(pc);
+    leaves([{ path: "Work", why: "gone" }, { path: "target", why: "hidden" }]);
+    for (let round = 0; round < 2; round++) await onPc();
+    leaves([{ path: "target", why: "hidden" }]);
+    await onPc();
+    expect(inWork(github.paths())).toEqual(NOTES);
+  });
+
   it("gone when the scan gets to it, and hidden beside it; then the folder is back, bit by bit", async () => {
     const { github, pc, onPc, leaves } = await inStep(WORK);
     away(pc);

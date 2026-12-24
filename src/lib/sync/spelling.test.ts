@@ -66,6 +66,15 @@ function rename(vault: MemoryVault, from: string, to: string) {
 }
 
 describe("a rename of only the capitals (#230, #184)", () => {
+  it("a folder, while another one with a hidden name turns up beside it: it is not taken for that one", async () => {
+    const { pc, everywhere, shared, github } = await inStep({ "Work/plan.md": "the plan\n", "a.md": "a\n" });
+    rename(pc, "Work", "work");
+    pc.leftOut.set(".obsidian", "hidden");
+    await everywhere();
+    expect(shared()).toEqual({ "a.md": "a\n", "work/plan.md": "the plan\n" });
+    expect(github.paths()).toEqual([".gitattributes", "a.md", "work/plan.md"]);
+  });
+
   it("a note: everybody has it once, under the new name, with the time it was edited", async () => {
     const { pc, mac, phone, sync, everywhere, shared } = await inStep({ "plan.md": "the plan\n" });
     rename(pc, "plan.md", "Plan.md");
