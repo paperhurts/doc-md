@@ -1,6 +1,10 @@
-# #174: select several notes on the phone, with Undo and Recently deleted. BUILT; your test on the phone comes next (2026-12-24)
+# #174: select several notes on the phone, with Undo and Recently deleted. DONE: your test passed (2026-12-24); it merges on your word
 
-Branch `issue-174-select-several`, pushed on your word for a TestFlight build; not merged. You chose: press and hold selects; Recently deleted and Undo; the phone first, the computer later.
+You said "174 passed" on 2026-12-24, after the eight steps below on your iPhone (TestFlight build 0.3.0.11). Your phone already has it. After your test, `main` was merged into the branch (#183, Disconnect stops a running sync); that part is not in the build you tried, and the tests cover it.
+
+**For the clean-up:** search or tap a label, Select all, look at the number, Delete. For the first real one, choose a small group. Until the next build, a new note on the phone still needs a word below its title (#213).
+
+Branch `issue-174-select-several`. You chose: press and hold selects; Recently deleted and Undo; the phone first, the computer later.
 
 **What is different**
 - **Hold a card** and it is selected (the old menu is gone). Tap others to add them. The buttons are at the bottom: Pin, Labels, Archive, Delete.
@@ -8,7 +12,7 @@ Branch `issue-174-select-several`, pushed on your word for a TestFlight build; n
 - **Delete** asks once and says how many, then offers **Undo** for about ten seconds.
 - **☰ → Recently deleted** keeps deleted notes for 30 days, also the ones you delete on a computer (once the phone has synced).
 
-**Before the test: nothing real until step 5 has passed.** Steps 1 to 5 use three throwaway notes. Your computers follow a delete and keep no copy of their own yet; the phone is the one that does.
+**The test you did.** Steps 1 to 5 use three throwaway notes. Your computers follow a delete and keep no copy of their own yet; the phone is the one that does.
 
 1. In TestFlight, wait until it shows **0.3.0 (0.3.0.11)**, then update and open doc-md. Before Apple has processed it, TestFlight still offers 0.3.0.10, which has none of this. **Expected:** your notes are there as before.
 2. Make three notes: `zebra one`, `zebra two`, `zebra three`. **Type at least one word in the text below the title** (the title alone is not enough yet: a new note with only a title is thrown away, an older bug you found on 2026-12-24, #213). Go back to the grid. **Expected:** three new cards.
@@ -19,9 +23,21 @@ Branch `issue-174-select-several`, pushed on your word for a TestFlight build; n
 7. Scroll the grid with a quick flick, and tap a card to open it. **Expected:** neither of them selects anything.
 8. On a computer that syncs, delete `zebra three` and let it sync. Then open doc-md on the phone and wait for its sync. **Expected:** the note is gone from the grid and is in ☰ → **Recently deleted**. You can leave it there; it goes by itself after 30 days.
 
-If all of it is right, say "174 passed". Then the big clean-up can start: search or tap a label, Select all, look at the number, Delete. For the first real one, choose a small group.
+**If something looks wrong later:** stop there and tell me what you saw. Notes you deleted on the phone are in ☰ → Recently deleted.
 
-**If something is wrong:** stop there and tell me which step and what you saw. Notes you deleted on the phone are in ☰ → Recently deleted.
+---
+
+# #182: Disconnect did not stop a sync that was already running. Fixed, and merged on your word (2026-12-24)
+
+I had told you that Cancel and Disconnect stop syncing the moment you click. That was true for the next sync, not for one already running: it went on until the token was removed, and to its end if the token could not be removed. The automatic security check found it right after #181 had merged.
+
+**What is different:** a running sync stops at its next step. One request that is already on its way to GitHub still arrives; nothing follows it, and nothing more is written into your vault.
+
+**Checked:** fifteen new tests that press Disconnect in the middle of a sync or while the token is being removed; four failed before their fix. All 1188 frontend tests, the 138 Rust tests and the build pass. **Not checked:** the real app with a real token.
+
+**An independent review before the merge** found two gaps in this fix (closed in it) and four other problems, now #185 to #188. The one to know about: **do not put a different folder at the path of a synced vault** (rename the old one and make a new one with its name, for example). doc-md would take the missing notes for deleted ones and delete them from GitHub and your other devices (#188). They could be got back from the repository's history.
+
+**Nothing left for you.** It reaches your PC, phone and Mac with their next build.
 
 ---
 

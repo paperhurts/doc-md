@@ -147,6 +147,10 @@ struct Known {
     /// Counts connects and disconnects. A read that was under way during
     /// one of them must not put back what it saw before it.
     changes: u64,
+    /// vault id → how often it was disconnected. Counted as a disconnect
+    /// begins, whatever the keychain makes of it: a download that was under
+    /// way by then must not write its file any more (#182).
+    disconnects: HashMap<String, u64>,
 }
 
 /// One read of a vault's keychain entry. Everybody who asks while it is
@@ -416,7 +420,11 @@ impl SyncHost {
     /// Forget a vault's connection: the keychain entry and the sync state.
     /// The notes themselves are not touched, here or in the repository.
     fn forget_connection(&self, vault_id: &str) -> Result<(), String> {
-        lock(&self.known).entries.remove(vault_id);
+        {
+            let mut known = lock(&self.known);
+            known.entries.remove(vault_id);
+            *known.disconnects.entry(vault_id.to_string()).or_default() += 1;
+        }
         self.forget_session(vault_id);
         remove_if_present(&self.state_path(vault_id))?;
         let deleted = self.store().and_then(|store| store.delete(vault_id));
@@ -426,6 +434,12 @@ impl SyncHost {
         known.entries.remove(vault_id);
         known.changes += 1;
         deleted
+    }
+
+    /// How often this vault was disconnected during this run. Work that takes
+    /// its time notes it at the start and looks again before it writes.
+    fn disconnects(&self, vault_id: &str) -> u64 {
+        lock(&self.known).disconnects.get(vault_id).copied().unwrap_or(0)
     }
 
     fn load_state(&self, vault_id: &str) -> Result<Option<String>, String> {
@@ -886,9 +900,30 @@ pub async fn sync_upload_blob(
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum DownloadResult {
     Applied,
-    /// The file is not what the pass expected (it was edited since the scan).
+    /// The file is not what the pass expected (it was edited since the scan),
+    /// or the vault was disconnected during the download.
     Skipped,
     Refused { response: ApiResponse },
+}
+
+/// Write downloaded bytes to a vault file, unless something has happened
+/// while they were on their way: the file is not what the pass saw
+/// (`expect`) any more, or the vault was disconnected (`seen` is
+/// `SyncHost::disconnects` from before the request).
+fn finish_download(
+    host: &SyncHost,
+    vault_id: &str,
+    seen: u64,
+    file: &Path,
+    bytes: &[u8],
+    modified: Option<u64>,
+    expect: Option<&str>,
+) -> Result<DownloadResult, String> {
+    if host.disconnects(vault_id) != seen || !files::matches_expected(file, expect) {
+        return Ok(DownloadResult::Skipped);
+    }
+    files::write_atomic(file, bytes, modified)?;
+    Ok(DownloadResult::Applied)
 }
 
 /// Fetch a blob from the repository and write it to a vault file, but only
@@ -918,6 +953,7 @@ pub async fn sync_download_blob(
         if !files::matches_expected(&file, expect.as_deref()) {
             return Ok(DownloadResult::Skipped);
         }
+        let seen = host.disconnects(&vault.id);
         let response = host.request(
             &vault.id,
             "GET",
@@ -933,12 +969,8 @@ pub async fn sync_download_blob(
         if files::git_blob_sha(&bytes) != sha {
             return Err("GitHub sent a different file than was asked for.".to_string());
         }
-        // Again, now that the download has taken its time
-        if !files::matches_expected(&file, expect.as_deref()) {
-            return Ok(DownloadResult::Skipped);
-        }
-        files::write_atomic(&file, &bytes, modified)?;
-        Ok(DownloadResult::Applied)
+        // Looked at again, now that the download has taken its time
+        finish_download(&host, &vault.id, seen, &file, &bytes, modified, expect.as_deref())
     })
     .await
 }
@@ -1261,6 +1293,38 @@ mod tests {
         assert_eq!(host.load_state("v1").unwrap(), None);
         // Doing it twice is fine
         host.forget_connection("v1").unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_download_that_outlasts_a_disconnect_writes_nothing() {
+        let (host, dir) = test_host("late-download");
+        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        host.save_connection("v2", &connection(), TOKEN).unwrap();
+        let file = dir.join("picture.png");
+        let finish = |vault: &str, seen: u64| {
+            finish_download(&host, vault, seen, &file, b"bytes", None, None).unwrap()
+        };
+
+        // Disconnected while the bytes were on their way, and the keychain or
+        // the disk did not play along: what counts is that it was asked for
+        let (one, two) = (host.disconnects("v1"), host.disconnects("v2"));
+        fs::create_dir_all(host.state_path("v1")).unwrap();
+        host.forget_connection("v1").unwrap_err();
+        assert!(matches!(finish("v1", one), DownloadResult::Skipped));
+        assert!(!file.exists());
+
+        // Connected again meanwhile: still not for the old download
+        fs::remove_dir(host.state_path("v1")).unwrap();
+        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        assert!(matches!(finish("v1", one), DownloadResult::Skipped));
+        assert!(!file.exists());
+
+        // One that starts now is written, and another vault never noticed
+        assert!(matches!(finish("v1", host.disconnects("v1")), DownloadResult::Applied));
+        assert_eq!(fs::read(&file).unwrap(), b"bytes");
+        fs::remove_file(&file).unwrap();
+        assert!(matches!(finish("v2", two), DownloadResult::Applied));
         let _ = fs::remove_dir_all(&dir);
     }
 

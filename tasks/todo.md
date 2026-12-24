@@ -1,6 +1,6 @@
 # Session scratchpad
 
-## 2026-12-24: #174, select several notes, part 1 (the phone). IN PROGRESS on `issue-174-select-several`, pushed for TestFlight, not merged
+## 2026-12-24: #174, select several notes, part 1 (the phone). Sid's test passed; the pull request waits for her word
 
 Plan approved by Sid 2026-12-24. Her choices: press and hold selects; Recently deleted + Undo; the phone first, the computer as a second pull request. Branch from `main` at `d7ad684`; baseline `npm test` 1151 in 68 files, `cargo test` 149.
 
@@ -20,15 +20,16 @@ Plan approved by Sid 2026-12-24. Her choices: press and hold selects; Recently d
 - [x] Older bug found on the way, own issue: #184 (a folder renamed only in its capitals never arrives on a Mac)
 - [x] Sid's decision: notes deleted on another device go to the phone's Recently deleted too ("yes for recently deleted", 2026-12-24). Built, tests first; 5 breakages of it on the page side and 2 in the backend, all caught
 - [x] iOS simulator with 3,000 made-up notes: quick scroll, hold, Select all in a search (300 of them), Delete, Undo, delete again, app closed and reopened, Put back: every note back with the same text and date. Killed in the middle of pinning 300: no note damaged. Found: a hold opened the note when the page was busy; fixed, failing test first, 3 breakages caught
-- [ ] Not tried in the simulator, which is not connected to sync: a delete that arrives from another device (tests cover it; step 8 of Sid's test)
+- [x] Not tried in the simulator, which is not connected to sync: a delete that arrives from another device. Step 8 of Sid's test, passed
 - [x] The reviewer's third look, at these two changes: a deleted note was not kept when another note said the same (every note that is only a title); on a busy page a tap or a scroll could count as a hold. Fixed, failing tests first; 7 more breakages: 5 caught, 2 not; a test added for each, then all caught
 - [x] 7. Docs; the hand-over in `tasks/user.md`
 - [x] `main` merged in (#181); `npm test` 1284 in 73 files
 - [x] Pushed, and TestFlight build 0.3.0.11 started, on her word ("yes, push it and start testflight", 2026-12-24)
-- [ ] Sid's test on her iPhone (`tasks/user.md`): three throwaway notes first
+- [x] Sid's test on her iPhone (`tasks/user.md`): "174 passed" (2026-12-24, TestFlight 0.3.0.11)
 - [x] Found by Sid in step 2 of that test: a new note with only a title is thrown away (#213, older than #174). Not fixed here: the Windows session has it on its local branch `issue-212-failed-save-keeps-the-note` (commit `97302fe`, not pushed, not tried on an iPhone; the case "put away while the cursor is still in the title" comes next there)
 - [ ] When this branch and that one meet: `deleteNotes` uses its `isNothing(file)` instead of `note.open?.draft && isBlankNote(…)`, with a test for a new note with only a title that is deleted before its first save. More merge notes in the comment on #174 of 2026-12-24
-- [ ] Pull request after she says it passed; merge on her word
+- [x] `main` merged in again (#183, Disconnect stops a running sync): both sides kept in `runOnePass`; `npm test` 1299 in 73 files
+- [ ] Pull request; merge on her word. Pull request #260 (the Windows stack) changes the same code: the second of the two needs a careful merge
 - [ ] Part 2: the computer (file list, folders, moving, Recently deleted from the palette)
 
 ## 2026-12-23: #164, the share card says when a share syncs. DONE: passed on Sid's iPhone (TestFlight 0.3.0.10), merges on her word ("automerge after ci") as pull request #177

@@ -763,16 +763,20 @@ class VaultStore {
    * - the file is only replaced or deleted if it is still the version the
    *   sync pass saw (checked by the backend, right before it writes);
    * - an open note without unsaved text is given the new text *before* the
-   *   file is written, so anything typed from that moment sits on top of it.
+   *   file is written, so anything typed from that moment sits on top of it;
+   * - `wanted` is asked when the change's turn comes, not when it is handed
+   *   in: it may have stood behind a long download, and the user may have
+   *   disconnected meanwhile (#182).
    *
    * A skipped change is simply looked at again on the next pass.
    */
-  applySynced(change: LocalChange): Promise<ApplyResult> {
+  applySynced(change: LocalChange, wanted: () => boolean = () => true): Promise<ApplyResult> {
     const vault = this.vault;
     if (!vault) return Promise.resolve("skipped");
     const path = toAbsolute(vault.path, change.path);
 
     return this.enqueue(async (): Promise<ApplyResult> => {
+      if (!wanted()) return "skipped";
       // A draft is not on disk; it finds itself a free name when it is saved
       const open = this.openFiles.find((f) => !f.draft && pathKey(f.path) === pathKey(path));
       if (open && (open.dirty || this.saveTimers.has(open.path))) return "skipped";

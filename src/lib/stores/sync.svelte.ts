@@ -147,9 +147,9 @@ function createHost(onWriteProblem: (reason: string) => void): SyncHost {
       if (result.kind === "uploaded") return { sha: result.sha };
       return result.kind === "missing" ? { missing: true } : { error: result.response };
     },
-    applyLocal: async (change) => {
+    applyLocal: async (change, wanted) => {
       try {
-        return await vaultStore.applySynced(change);
+        return await vaultStore.applySynced(change, wanted);
       } catch (e) {
         const error = asSyncError(e);
         if (error instanceof GitHubError || error instanceof NetworkError) throw error;
@@ -173,6 +173,29 @@ function createHost(onWriteProblem: (reason: string) => void): SyncHost {
     saveState: (state) => syncSaveState(JSON.stringify(state)),
     now: () => Date.now(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  };
+}
+
+/**
+ * `host`, for as long as `wanted` says so. After that, every call that talks
+ * to GitHub or saves the sync state is refused, which ends a pass at its next
+ * step, and a change to the vault is skipped, also one that was already
+ * waiting for its turn. (A request already on its way cannot be called back.)
+ * Reading the vault stays allowed: it goes nowhere.
+ */
+function whileWanted(host: SyncHost, wanted: () => boolean): SyncHost {
+  const guard =
+    <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+    async (...args: A): Promise<R> => {
+      if (!wanted()) throw new Error("Sync was stopped.");
+      return call(...args);
+    };
+  return {
+    ...host,
+    api: guard(host.api),
+    uploadBlob: guard(host.uploadBlob),
+    applyLocal: (change) => host.applyLocal(change, wanted),
+    saveState: guard(host.saveState),
   };
 }
 
@@ -205,6 +228,12 @@ class SyncStore {
    * Disconnect, so a token that is slow to go, or does not go, syncs nothing.
    */
   private agreed = $state(false);
+  /**
+   * What a running pass goes by: it holds the permit it started with, and
+   * `disconnect` puts a new one in its place. `active` alone would not do: it
+   * is true again after a reconnect, and the old pass is not to go on then.
+   */
+  private permit = {};
 
   /**
    * Connected, and the user has agreed to it. Until then a token is stored
@@ -602,6 +631,7 @@ class SyncStore {
    */
   async disconnect() {
     this.agreed = false;
+    this.permit = {};
     clearTimeout(this.editTimer);
     clearTimeout(this.retryTimer);
     this.writeProblems = [];
@@ -727,6 +757,8 @@ class SyncStore {
   private async runOnePass() {
     const config = this.config();
     if (!config) return;
+    const permit = this.permit;
+    const wanted = () => this.active && this.permit === permit;
     const started = Date.now();
     this.lastPassAt = started;
     // Changes from here on are for the next pass
@@ -736,15 +768,23 @@ class SyncStore {
     // Everything typed goes to disk first, so the pass compares real files
     await vaultStore.flushAll();
     // Disconnected while that was being written: this pass is no longer wanted
-    if (!this.active) return;
+    if (!wanted()) return;
     const vaultPath = vaultStore.vault?.path ?? "";
     const putBack = putBackPaths(vaultPath);
-    const result = await syncPass(this.host, { ...config, putBack });
+    const result = await syncPass(whileWanted(this.host, wanted), { ...config, putBack });
+    // Also after a Disconnect on the way: these are notes the pass has seen on
+    // both sides and has recorded; a pass that was stopped before that names none
     settlePutBack(vaultPath, new Set(result.putBackSettled));
     try {
       await vaultStore.refreshAfterSync(result.written, result.removed);
     } catch (e) {
       console.error("[sync] refresh after sync failed:", messageOf(e));
+    }
+    if (!wanted()) {
+      // Disconnected on the way: the files it wrote are shown (above), but
+      // its outcome says nothing about a vault that is not connected
+      console.log("[sync] stopped: the vault was disconnected during the pass");
+      return;
     }
 
     this.lastResult = result;
