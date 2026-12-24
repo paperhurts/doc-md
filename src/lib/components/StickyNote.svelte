@@ -10,7 +10,7 @@
   import { themeStore } from "../stores/theme.svelte";
   import { settingsStore } from "../stores/settings.svelte";
   import { listenEvent } from "../services/events";
-  import { pathKey } from "../services/paths";
+  import { basename, pathKey } from "../services/paths";
   import { saveNote } from "../services/noteSave";
 
   let { path }: { path: string } = $props();
@@ -24,6 +24,8 @@
   let unsaved = false;
   /** The last try to save it failed. */
   let saveFailed = $state(false);
+  /** The name of the copy that holds somebody else's version of the same lines, until the user has seen it. */
+  let otherVersion = $state<string | null>(null);
   /** Saves run one after the other. */
   let saving: Promise<void> = Promise.resolve();
   let initialized = false;
@@ -121,7 +123,8 @@
    * changed, the other version is kept beside the note as a copy.
    */
   async function save(typed: string) {
-    const { text } = await saveNote(path, lastSeen, typed);
+    const { text, copy } = await saveNote(path, lastSeen, typed);
+    if (copy) otherVersion = basename(copy);
     if (content !== typed) {
       // More was typed meanwhile, and is still to be saved. It continues
       // `typed`, not the merged text: with that as the common ground, the
@@ -229,6 +232,26 @@
       </button>
     </div>
   </div>
+
+  {#if otherVersion}
+    <!-- In the note, not in a window that pops up over whatever the user is at (#263) -->
+    <div
+      role="status"
+      class="flex shrink-0 items-start gap-1 px-2 py-1 text-xs"
+      style="color: var(--text-primary); background-color: var(--bg-surface); border-bottom: 1px solid var(--border);"
+    >
+      <span class="min-w-0 flex-1 break-words">
+        Changed somewhere else at the same time, in the same lines. This note has your text; the other version is in “{otherVersion}”, next to it.
+      </span>
+      <button
+        class="shrink-0 rounded px-1.5 hover:opacity-80"
+        style="color: var(--accent);"
+        onclick={() => (otherVersion = null)}
+      >
+        OK
+      </button>
+    </div>
+  {/if}
 
   <div class="min-h-0 flex-1">
     {#if error}

@@ -66,6 +66,17 @@ export function folderAsOnDisk(tree: VaultEntry[], relDir: string): string {
 }
 
 /**
+ * The folder that notes really go to, if it is not the one `typed` in
+ * Settings: doc-md uses none that it would hide, or that a disk cannot hold
+ * (#233). Otherwise null. Capitals are no difference worth telling (#264).
+ */
+export function usedInstead(tree: VaultEntry[], typed: string): string | null {
+  const asked = typed.trim().split(/[/\\]/).filter((part) => part && part !== ".").join("/");
+  const used = folderAsOnDisk(tree, asked);
+  return sameOnDisk(used, asked) ? null : used;
+}
+
+/**
  * A folder that somebody typed (a setting, or in front of a note's name), as
  * an absolute path spelled the way the disk spells it. Any other spelling
  * opens the same file as a second note, which neither sync nor a change by

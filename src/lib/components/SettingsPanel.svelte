@@ -11,6 +11,8 @@
   import { isMobile } from "../services/platform";
   import SyncSettings from "./SyncSettings.svelte";
   import { rememberFocus } from "../services/focusReturn";
+  import { usedInstead } from "../services/vaultTree";
+  import { vaultStore } from "../stores/vault.svelte";
   import { untrack } from "svelte";
 
   // Zoom, screenshot capture and transcription are desktop-only features
@@ -32,6 +34,9 @@
     untrack(() => panelEl)?.focus({ preventScroll: true });
     return () => giveFocusBack(panelEl);
   });
+
+  /** Where daily notes go, if not to the folder that is typed here (#264). */
+  const dailyInstead = $derived(usedInstead(vaultStore.tree, settingsStore.settings.dailyNoteFolder));
 
   let hotkeyInput = $state("");
   let hotkeyError = $state<string | null>(null);
@@ -291,6 +296,11 @@
                 style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border); border-radius: var(--radius);"
               />
             </div>
+            {#if dailyInstead !== null}
+              <p role="status" class="text-xs" style="color: var(--text-secondary);">
+                Daily notes go to {dailyInstead ? `“${dailyInstead}”` : "the top level"}: doc-md hides folders with the name above, or cannot use them.
+              </p>
+            {/if}
             <div class="flex items-center justify-between">
               <label class="text-sm" style="color: var(--text-primary);">Template folder</label>
               <input

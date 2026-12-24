@@ -113,6 +113,25 @@ describe("what is typed in a sticky note", () => {
     await vi.waitFor(() => expect(stickyStore.isSticky(WELCOME)).toBe(false));
   });
 
+  it("says where the other version is, if the same line was changed somewhere else (#263)", async () => {
+    type("mine ");
+    const typed = editor().state.doc.toString();
+    mockBackend.setExternal(WELCOME, typed.replace("mine ", "theirs "));
+    await vi.waitFor(async () => expect(await mockBackend.readFile(WELCOME)).toBe(typed), 4000);
+    flushSync();
+
+    const notice = document.querySelector<HTMLElement>("[role=status]")!;
+    const copy = /Welcome \(conflict from elsewhere [^)]+\)\.md/.exec(notice.textContent ?? "")?.[0];
+    expect(copy).toBeTruthy();
+    expect(await mockBackend.readFile(WELCOME.replace("Welcome.md", copy!))).toMatch(/^theirs /);
+    // Said in the note, not in a window that pops up
+    expect(dialog.ask).not.toHaveBeenCalled();
+
+    notice.querySelector("button")!.click();
+    flushSync();
+    expect(document.querySelector("[role=status]")).toBeNull();
+  });
+
   it("still shows what another window saved while nothing was typed here", async () => {
     mockBackend.setExternal(WELCOME, "from the main window\n");
     emitMockEvent("fs-change", { kind: "modify", paths: [WELCOME] });

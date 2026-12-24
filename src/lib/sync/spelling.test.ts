@@ -398,6 +398,42 @@ describe("a rename that does not split the folder (#251)", () => {
   });
 });
 
+describe("the first pass on the record of an older doc-md (#262)", () => {
+  it("brings back a note that was left out for its capitals, although nothing has moved since", async () => {
+    const { pc, sync, phone, shared } = await inStep({ "plan.md": "a plan\n", "b.md": "b\n" });
+    rename(phone, "plan.md", "Plan.md");
+    ok(await sync.phone());
+    // What 0.3.1-main.475f380 made of that: the old name deleted, the new one left out, and all of it "settled"
+    ok(await sync.pc());
+    pc.files.delete("Plan.md");
+    pc.files.delete("plan.md");
+    delete pc.state!.base["Plan.md"];
+    delete pc.state!.hashes["Plan.md"];
+    delete pc.state!.leftOut;
+    expect(pc.state!.settled).toBe(true);
+
+    ok(await sync.pc());
+    expect(pc.text("Plan.md")).toBe("a plan\n");
+
+    // Once is enough: from then on nothing is read again
+    const { base, settled } = pc.state!;
+    ok(await sync.pc());
+    expect(pc.state!).toMatchObject({ base, settled });
+    expect(settled).toBe(true);
+    ok(await sync.mac());
+    expect(shared()).toEqual({ "Plan.md": "a plan\n", "b.md": "b\n" });
+  });
+
+  it("does not delete anything, nor bring back what was deleted here meanwhile", async () => {
+    const { pc, sync, everywhere, shared } = await inStep({ "a.md": "a\n", "b.md": "b\n" });
+    delete pc.state!.leftOut;
+    pc.files.delete("a.md");
+    ok(await sync.pc());
+    await everywhere();
+    expect(shared()).toEqual({ "b.md": "b\n" });
+  });
+});
+
 describe("two notes whose names differ only in capitals", () => {
   it("are left alone in the repository, whichever of them this computer holds", async () => {
     const { github, pc, phone, sync } = await inStep({ "note.md": "lower\n" });

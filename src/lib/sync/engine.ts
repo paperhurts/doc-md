@@ -669,6 +669,10 @@ async function runAttempt(
     }
   }
 
+  // An older doc-md called a pass settled although it had left out a note
+  // renamed only in its capitals. Its record has no `leftOut`: look once (#262)
+  if (state.lastCommitSha && !state.leftOut) state = { ...state, settled: false };
+
   // --- what the vault has
   const local = await readLocal(host, state, config);
 
