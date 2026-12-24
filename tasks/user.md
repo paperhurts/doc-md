@@ -1,4 +1,4 @@
-# #180: sync could start before you had agreed to the preview. Fixed, not pushed yet
+# #180: sync could start before you had agreed to the preview. Fixed, and merged on your word (2026-12-24)
 
 You saw the "Name of this computer" field flash by after Connect. Behind it: from the moment your token was stored until the preview ("Combine and sync") was ready, doc-md already counted as connected. In that gap Sync now, switching back to the window, the once-a-minute check, an edit, or putting the phone app away could start a sync that nobody had agreed to. The phone and the Mac have the same code.
 
@@ -8,7 +8,7 @@ You saw the "Name of this computer" field flash by after Connect. Behind it: fro
 
 **Not checked by hand,** and I would not ask you to: it takes a disconnect and a new connect with your token. If you connect another device some day, the field should no longer flash.
 
-**What I need from you:** the word to push. Your installed app on the PC, the phone and the Mac get it with their next build; you are already connected there, so the gap cannot come up again unless you reconnect.
+**Nothing left for you.** Your installed app on the PC, the phone and the Mac get it with their next build; you are already connected there, so the gap cannot come up again unless you reconnect.
 
 ---
 
