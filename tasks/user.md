@@ -1,11 +1,25 @@
-# #185 to #259: the fixes for the computer app, sync and the phone since #182 (2026-12-24). Merged as pull request #260; the next step is a build to install
+# #185 to #259: the fixes for the computer app, sync and the phone since #182 (2026-12-24). Merged as pull request #260. The installer for your PC is ready; running it is yours
 
-After #182 you said: file everything you find and fix it. Seventy-two faults were found and filed; all are fixed but one (#196, Cmd+Q on a Mac). Merged on your word (pull request #260). Your installed doc-md is unchanged until you install a new build.
+After #182 you said: file everything you find and fix it. Seventy-two faults were found and filed; all are fixed but one (#196, Cmd+Q on a Mac). Merged on your word (pull request #260). Your installed doc-md is unchanged until you run the installer.
+
+**The installer:** `C:\dev\doc-md\src-tauri\target\release\bundle\nsis\doc-md_0.3.1-main.fb81e8b_x64-setup.exe` (6.6 MB, not signed, only on the PC, not a release).
+
+1. In doc-md: Settings → Sync → **Sync now**, and wait until it says "Synced".
+2. Wait five seconds after your last typing. Then tray icon → right-click → **Quit doc-md** (the X only hides the window; the installed version does not save on Quit).
+3. Run the installer. Windows may warn about an unknown publisher (More info → Run anyway). On the page "Already Installed" choose **Do not uninstall**; the other choice is preselected and only takes a detour. If an uninstaller opens all the same, leave "Delete the application data" without a tick.
+4. Start doc-md. **Expected:** your notes and open tabs as before, and Settings → Sync still connected, without a question. Do not rename or delete folders until it has said "Synced" once.
+
+**To go back:** in the new version first Settings → Sync → **Disconnect**, then Quit, then run `doc-md_0.3.1-main.475f380_x64-setup.exe` from the same folder. Connecting again takes your token and deletes nothing.
+
+**This installer is for the PC only.** The phone and the Mac get all of this with their next build. **Until then:**
+- Do not rename a note or folder in its capitals only, on any device, also not by way of another name. An older Mac would lose the note from its disk (it stays on GitHub), and an older phone may start a second folder.
+- On the Mac, do not rename a synced folder to `target`, `node_modules` or a name with a dot in front, and do not replace one with a link. The old version there would delete its notes everywhere.
+- On the phone, a note with `#`, `[`, `]` or `^` in its name is renamed when you open it and go back.
 
 **What is different for you**
 
 *Notes and saving*
-- **The same note open twice** (a sticky note and the main window), or changed by sync while you type: both changes are kept (#203, #204). Until now the main window saved its text over the other. If the same line was changed, your text stays, the other version is a copy next to the note, and doc-md says so.
+- **The same note open twice** (a sticky note and the main window), or changed by sync while you type: both changes are kept (#203, #204). Until now the main window saved its text over the other. If the same line was changed, one text stays and the other is a copy next to the note. The main window says so; a sticky note does with the next build (#263).
 - **Text is not lost when something closes** (#191). Quit, the X, un-sticking a sticky note, closing a tab and opening another vault save first. If a note cannot be saved, doc-md names it and asks. If saving fails while you type, it says so and tries again (#211, #215, #238, #257).
 - **Phone:** a new note that only has a title is kept (#213). Looking at a note called `C# notes` no longer renames it (#254).
 - **A daily note that cannot be read** is left alone instead of being replaced with an empty one (#198), and a note that cannot be opened says why (#201).
@@ -16,7 +30,7 @@ After #182 you said: file everything you find and fix it. Seventy-two faults wer
 - **Folders** (#205, #208): rename or delete one while a note in it is open, and the note goes along or closes. Deleting a link in the list deletes only the link (#218).
 
 *Sync*
-- **A synced folder that you move, replace with a link, or that another program renames** stays on GitHub and on your phone (#200, #217, #234). Until now sync could delete it there.
+- **A synced folder that you replace with a link, or that another program renames to a name doc-md hides** (`target`, say), stays on GitHub and on your phone (#200, #217, #234). Until now sync could delete it there. A folder that you simply move out of your notes folder still counts as deleted, everywhere.
 - Nothing is sent without your yes to exactly that connection, also after a reinstall (#186, #187, #195). You are connected already; you will not be asked again.
 
 *Boards and recordings*
@@ -28,22 +42,25 @@ After #182 you said: file everything you find and fix it. Seventy-two faults wer
 - **doc-md runs once** (#185). Starting it again brings the running window back. And the window always comes back, also with "Close to tray" off and a sticky note open (#190).
 - **Opening a vault** (#189, #192, #193): two vaults no longer mix, and one unreadable folder no longer empties the list.
 
-**Checked:** 1,612 frontend tests and 195 Rust tests pass (Windows), the macOS code passes the type check. Also tried in the real app on this PC, in a separate test copy. (That copy is where the messages "Could not save Probe.md" came from on 2026-12-24. `Probe.md` was a made-up note; it had nothing to do with yours.)
+**Checked:** the installer holds exactly this version. In two hidden test copies with their own data, the version you have now was used, the new one started on what it had left, and then the old one again: settings and open notes are kept, no question comes up, no note is touched. The same run tried the newest fixes in the built program (#244, #246, #249, #256, #257, #258, and what steps 2, 5 and 6 below do). 1,612 frontend tests and 195 Rust tests pass (Windows), the macOS code passes the type check. Also tried in the real app on this PC, in a separate test copy. (That copy is where the messages "Could not save Probe.md" came from on 2026-12-24. `Probe.md` was a made-up note; it had nothing to do with yours.)
 
-**If you want to try it yourself** (about ten minutes, on the PC). It needs a build first; say the word and I make an installer like the last one. Then, with that build:
+**If you want to try it yourself** (about ten minutes, on the PC, after installing). The steps make a few test notes. They sync to GitHub and your other devices like any note; the last step removes them, but GitHub's history keeps them. Use only the test notes, not your own.
 1. Start doc-md twice. **Expected:** one window, in front.
-2. Type a word into a note and at once choose **Quit doc-md** in the tray menu. Start it again. **Expected:** the word is there. (This click is the one thing I could not try myself.)
-3. Settings → turn "Close to tray" off. Pop a note out with 📌 **Stick**, then close the main window with the X. **Expected:** the sticky stays; the tray icon brings the window back.
-4. Close the window again, then the sticky with ✕. **Expected:** doc-md ends, the tray icon goes.
-5. Settings → Sync. **Expected:** still connected to your notes repository, no question.
-6. Pop a note with a few lines out with 📌 **Stick**. Type in its first line in the main window and at once in its last line in the sticky. **Expected:** after two seconds both windows show both changes.
-7. New note, name `Test: one`. **Expected:** a note called `Test one` in the list.
-8. Ctrl+K → "New kanban board". Double-click a card, type a word, and without pressing Enter press Ctrl+D. Open the board again. **Expected:** the word is on the card, and the daily note is an ordinary note.
-9. Open a transcription note, **● Listen**, say a sentence, and press **■ Stop** in the middle of the next one. **Expected:** both are in the note a moment later.
+2. New note, name `Test: one`. **Expected:** `Test one.md` in the list. Type three lines into it.
+3. Type one more word and at once choose **Quit doc-md** in the tray menu. Start it again. **Expected:** the word is there. (This click is the one thing I could not try myself.)
+4. Pop `Test one` out with 📌 **Stick**. Type a word in its first line in the main window and at once one in its last line in the sticky. **Expected:** after two or three seconds both windows show both words.
+5. Ctrl+K → "New kanban board", name it `Test board`. Click **+ Add card**, type a word, press Enter. Double-click the card, type another word, and without pressing Enter press Ctrl+D. Click the tab `Test board.md` again. **Expected:** both words are on the card, and today's daily note has nothing of the board in it.
+6. In `Test one`: Ctrl+Z, then Ctrl+Shift+Z. **Expected:** the last change goes and comes back.
+7. Settings → turn "Close to tray" off, and close the main window with the X. **Expected:** the sticky stays; the tray icon brings the window back. Close the window again, then the sticky with ✕. **Expected:** doc-md ends, the tray icon goes. (With other sticky notes out, or hidden, it goes on. That is right: leave them, and use Quit doc-md.)
+8. Start doc-md again and turn "Close to tray" back **on**. Settings → Sync. **Expected:** still connected, no question.
+9. Only if you want to record: Ctrl+K → "New transcription note", name it `Test recording`. If it offers **⬇ Download**, click it and wait. Take the tick out of **System audio**, or whatever is playing is written down as well. **● Listen**; when the button says **■ Stop**, say a sentence, and press it in the middle of the next one. **Expected:** both are in the note a few seconds later.
+10. Clean up: right-click `Test one.md`, `Test board.md` and `Test recording.md` in the list → **Delete**; today's daily note too, if step 5 made it.
 
-**Not checked:** the Mac, the phone, sync with your real token, and the newest fixes (#244 to #259) in the real app: these have only been through the tests, and the phone's part of them through a browser with demo notes.
+**Not checked:** the Mac, the phone, sync with your real token, a recording that ends in one of the newest ways (#247, #248), and opening another vault with a card still being typed (#245) in the real app. The phone's part has only been through the tests and a browser with demo notes.
 
-**Please keep in mind until #188 is decided:** do not put a different folder at the path of a synced vault. doc-md would delete the missing notes from GitHub and your other devices.
+**Found while checking the installer:** six faults or gaps, none that speaks against installing. #262, #263 and #264 are fixed on `issue-262-after-the-update`, with the docs of #265 and #266; not pushed, so not in this installer. **#261 needs your choice:** the themes' own fonts have never loaded in the installed app, because it asks Google for them and its own safety rule forbids that. Ship the fonts in the app (the themes then look different from what you are used to), or drop them and keep today's look.
+
+**Please keep in mind until #188 is decided:** do not put a different folder at the path of a synced vault. doc-md would delete the missing notes from GitHub and your other devices. **A backup of your notes counts as a different folder:** notes made since would be deleted, and newer texts replaced by the old ones. Disconnect first (Settings → Sync), put it back, then connect again; then nothing is deleted.
 
 ---
 

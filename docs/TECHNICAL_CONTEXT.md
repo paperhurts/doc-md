@@ -20,6 +20,19 @@ cargo build              # Rust backend only (from src-tauri/)
 
 **Type-checking the macOS code on another system.** CI builds no Mac app outside a release, so an error in `cfg(target_os = "macos")` code would only show then. `cargo check` finds it without a Mac: `rustup target add aarch64-apple-darwin`, then from `src-tauri/` `cargo check --target aarch64-apple-darwin --no-default-features --lib`. Some crates call a C compiler for that target; since nothing is linked, any program that does nothing and ends with success will do (`CC_aarch64_apple_darwin`, `AR_aarch64_apple_darwin`, and `SDKROOT` set to any folder). It checks types, not behaviour.
 
+### A local installer
+Between releases, an installer for one's own PC gets a version number that says what is in it:
+
+```bash
+echo "{\"version\":\"0.3.2-main.$(git rev-list --count HEAD).$(git rev-parse --short HEAD)\"}" > version.conf.json
+npx tauri build --bundles nsis --config version.conf.json   # target/release/bundle/nsis/
+rm version.conf.json
+```
+
+- **The number of commits goes first** because the installer compares versions as semver: numbers as numbers, names with letters as text. The first two were called `0.3.1-main.<commit>`, and after `fb81e8b` almost any later commit would count as older ("A newer version of doc-md is already installed"; it installs all the same). Raise the first part once that version is released (#265).
+- **NSIS only:** the MSI takes nothing but numbers as a version.
+- **To try the update itself** without touching the installed app: build the old and the new version with `--no-bundle` and the same other `identifier`, and `visible: false` for the window. The identifier has its own data folder and its own entry in the credential store. Start one after the other and look over DevTools (`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=0`).
+
 ### One running copy
 On a computer a second start of doc-md ends at once and brings the running window forward, out of the tray if need be (`tauri-plugin-single-instance`, the first plugin in `run()`, `src-tauri/src/lib.rs`; #185). "The same app" goes by the identifier, in every build, so:
 - **`npx tauri dev` while the installed doc-md is running** (the tray counts) shows the installed app's window and ends. Quit that one first: tray icon → **Quit doc-md**.

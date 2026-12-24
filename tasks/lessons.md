@@ -269,3 +269,6 @@ A script of mine undid one rule after another and ran the tests with a time limi
 
 ## 2026-12-24 — Look for the guard before reporting that there is none
 I was about to file "a reload leaves a recording running". It was handled already, on the other side, in Rust (`end_session` on page load). **Rule:** before filing a gap, search the whole path, both languages, for whoever may already look after it, and try it.
+
+## 2026-12-24 — Do the hands-on steps in the mind of somebody who only has the text
+The steps I had written for Sid could not all be done: a new board has no card to double-click, a step ended doc-md and the next one needed it, a setting stayed changed, and test words stayed in real, synced notes. One sentence promised more than the code does ("a synced folder that you move stays on GitHub"), and believing it would have cost notes. Four readers with the code beside them found it in ten minutes. **Rule:** before handing over steps, follow each one through the code: what is on the screen then, what is it called, what is left behind, what has to be put back. And check every promise in the text against the code, the limits first.
