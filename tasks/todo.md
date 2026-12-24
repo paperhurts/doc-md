@@ -32,8 +32,9 @@ Plan approved by Sid 2026-12-24. Her choices: press and hold selects; Recently d
 - [x] Independent review of that merge: seven findings, one of which could lose a new note without a word. All fixed, failing tests first (`docs/MOBILE.md`, "A review of the merge with #260"); `npm test` 1745 in 86 files, `cargo test` 233
 - [x] 44 deliberate breakages of the merged and the fixed places: 36 on the page side (7 not caught at first, one of them only because the run had left out its test file), 8 in the backend (1 is only caught where capitals tell names apart: an iPhone, the Linux of the GitHub checks, a disk image made for it here). Tests added, then all caught
 - [x] The iOS simulator, by the steps of the short repeat, on 2026-12-24 with the 3,000 made-up notes (`docs/MOBILE.md`, "In the simulator after that merge"). Seen there: cards that match a search equally well change places after a label change (#268, only looks)
-- [ ] Pull request; merge on her word. Her test covers build 0.3.0.11, not the merge with #260: a new build and the short repeat in `tasks/user.md` first
-- [ ] TestFlight build with the merge in it, now that the review, the deliberate breakages and the simulator are through; her word: "i want it when ready" (2026-12-24)
+- [x] Pull request #269 (2026-12-24)
+- [ ] Merge on her word. Her test covers build 0.3.0.11, not the merge with #260: the short repeat in `tasks/user.md` with build 0.3.0.12 first
+- [x] TestFlight build 0.3.0.12 started from `bcef5f0`, with the merge in it, now that the review, the deliberate breakages and the simulator are through; her word: "i want it when ready" (2026-12-24)
 - [ ] Part 2: the computer (file list, folders, moving, Recently deleted from the palette)
 
 ## 2026-12-23: #164, the share card says when a share syncs. DONE: passed on Sid's iPhone (TestFlight 0.3.0.10), merges on her word ("automerge after ci") as pull request #177
