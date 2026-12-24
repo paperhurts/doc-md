@@ -3,7 +3,7 @@
 // settings and file tree read isMobile() when they mount, driven here by the
 // ?mobile=1 browser override.
 import { describe, it, expect, afterEach } from "vitest";
-import { mount, unmount, flushSync } from "svelte";
+import { mount, unmount, flushSync, type Component } from "svelte";
 import CommandPalette from "./CommandPalette.svelte";
 import SettingsPanel from "./SettingsPanel.svelte";
 import FileExplorer from "./FileExplorer.svelte";
@@ -20,7 +20,7 @@ const DESKTOP_ONLY_COMMANDS = [
 
 let mounted: { app: Record<string, unknown>; target: HTMLElement }[] = [];
 
-function render(component: Parameters<typeof mount>[0], props: Record<string, unknown>, mobile: boolean) {
+function render(component: Component<any>, props: Record<string, unknown>, mobile: boolean) {
   window.history.replaceState(null, "", mobile ? "/?mobile=1" : "/");
   const target = document.createElement("div");
   document.body.appendChild(target);

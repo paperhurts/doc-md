@@ -78,7 +78,7 @@ export class SearchIndex {
   search(query: string, limit = 20): SearchResult[] {
     if (!query.trim()) return [];
 
-    const results = this.index.search(query, { limit });
+    const results = this.index.search(query).slice(0, limit);
 
     return results.map((hit) => {
       const content = this.contentMap.get(hit.id as string) ?? "";
@@ -124,21 +124,20 @@ export class SearchIndex {
       }
     }
 
-    if (bestLine === -1) return content.slice(0, maxLength);
+    if (bestLine === -1) return escapeHtml(content.slice(0, maxLength));
 
     // Build snippet from surrounding lines
     const start = Math.max(0, bestLine - 1);
     const end = Math.min(lines.length, bestLine + 3);
-    let snippet = lines.slice(start, end).join(" ").slice(0, maxLength);
+    const snippet = lines.slice(start, end).join(" ").slice(0, maxLength);
 
-    // Escape HTML first, then highlight terms
-    snippet = escapeHtml(snippet);
-    for (const term of terms) {
-      const re = new RegExp(`(${escapeRegex(term)})`, "gi");
-      snippet = snippet.replace(re, "<mark>$1</mark>");
-    }
-
-    return snippet;
+    // Take the text apart at the terms, then escape each piece: a term must
+    // not match in an "&amp;" or a <mark> that was put in here (#229)
+    const longestFirst = [...terms].sort((a, b) => b.length - a.length);
+    return snippet
+      .split(new RegExp(`(${longestFirst.map(escapeRegex).join("|")})`, "gi"))
+      .map((piece, i) => (i % 2 ? `<mark>${escapeHtml(piece)}</mark>` : escapeHtml(piece)))
+      .join("");
   }
 }
 
