@@ -1,15 +1,15 @@
-# #185 to #259: the fixes for the computer app, sync and the phone since #182 (2026-12-24). Merged as pull request #260. The installer for your PC is ready; running it is yours
+# #185 to #270: the fixes for the computer app, sync and the phone since #182 (2026-12-24). Merged as pull requests #260 and #267. The installer for your PC is ready; running it is yours
 
 After #182 you said: file everything you find and fix it. Seventy-two faults were found and filed; all are fixed but one (#196, Cmd+Q on a Mac). Merged on your word (pull request #260). Your installed doc-md is unchanged until you run the installer.
 
-**The installer:** `C:\dev\doc-md\src-tauri\target\release\bundle\nsis\doc-md_0.3.1-main.fb81e8b_x64-setup.exe` (6.6 MB, not signed, only on the PC, not a release).
+**The installer:** `C:\dev\doc-md\src-tauri\target\release\bundle\nsis\doc-md_0.3.2-main.477.085caf1_x64-setup.exe` (6.6 MB, not signed, only on the PC, not a release). It takes the place of the one ending in `fb81e8b`, which lacks the last fixes; leave that one alone.
 
 1. In doc-md: Settings → Sync → **Sync now**, and wait until it says "Synced".
 2. Wait five seconds after your last typing. Then tray icon → right-click → **Quit doc-md** (the X only hides the window; the installed version does not save on Quit).
 3. Run the installer. Windows may warn about an unknown publisher (More info → Run anyway). On the page "Already Installed" choose **Do not uninstall**; the other choice is preselected and only takes a detour. If an uninstaller opens all the same, leave "Delete the application data" without a tick.
 4. Start doc-md. **Expected:** your notes and open tabs as before, and Settings → Sync still connected, without a question. Do not rename or delete folders until it has said "Synced" once.
 
-**To go back:** in the new version first Settings → Sync → **Disconnect**, then Quit, then run `doc-md_0.3.1-main.475f380_x64-setup.exe` from the same folder. Connecting again takes your token and deletes nothing.
+**To go back:** in the new version first Settings → Sync → **Disconnect**, then Quit, then run `doc-md_0.3.1-main.475f380_x64-setup.exe` from the same folder. It says that a newer version is installed: choose **Do not uninstall** there too. Connecting again takes your token and deletes nothing.
 
 **This installer is for the PC only.** The phone and the Mac get all of this with their next build. **Until then:**
 - Do not rename a note or folder in its capitals only, on any device, also not by way of another name. An older Mac would lose the note from its disk (it stays on GitHub), and an older phone may start a second folder.
@@ -19,7 +19,7 @@ After #182 you said: file everything you find and fix it. Seventy-two faults wer
 **What is different for you**
 
 *Notes and saving*
-- **The same note open twice** (a sticky note and the main window), or changed by sync while you type: both changes are kept (#203, #204). Until now the main window saved its text over the other. If the same line was changed, one text stays and the other is a copy next to the note. The main window says so; a sticky note does with the next build (#263).
+- **The same note open twice** (a sticky note and the main window), or changed by sync while you type: both changes are kept (#203, #204). Until now the main window saved its text over the other. If the same line was changed, one text stays and the other is a copy next to the note. doc-md says so, in the main window and in a sticky note (#263). If the last save before you close a sticky made such a copy, it stays open once to tell you; the next click on ✕ closes it.
 - **Text is not lost when something closes** (#191). Quit, the X, un-sticking a sticky note, closing a tab and opening another vault save first. If a note cannot be saved, doc-md names it and asks. If saving fails while you type, it says so and tries again (#211, #215, #238, #257).
 - **Phone:** a new note that only has a title is kept (#213). Looking at a note called `C# notes` no longer renames it (#254).
 - **A daily note that cannot be read** is left alone instead of being replaced with an empty one (#198), and a note that cannot be opened says why (#201).
@@ -31,6 +31,7 @@ After #182 you said: file everything you find and fix it. Seventy-two faults wer
 
 *Sync*
 - **A synced folder that you replace with a link, or that another program renames to a name doc-md hides** (`target`, say), stays on GitHub and on your phone (#200, #217, #234). Until now sync could delete it there. A folder that you simply move out of your notes folder still counts as deleted, everywhere.
+- **Settings → Sync lists what this computer cannot hold** for as long as that is so (#270); the list used to be empty again after a minute. And Settings says so if your daily notes go to another folder than the one you typed (#264).
 - Nothing is sent without your yes to exactly that connection, also after a reinstall (#186, #187, #195). You are connected already; you will not be asked again.
 
 *Boards and recordings*
@@ -42,7 +43,7 @@ After #182 you said: file everything you find and fix it. Seventy-two faults wer
 - **doc-md runs once** (#185). Starting it again brings the running window back. And the window always comes back, also with "Close to tray" off and a sticky note open (#190).
 - **Opening a vault** (#189, #192, #193): two vaults no longer mix, and one unreadable folder no longer empties the list.
 
-**Checked:** the installer holds exactly this version. In two hidden test copies with their own data, the version you have now was used, the new one started on what it had left, and then the old one again: settings and open notes are kept, no question comes up, no note is touched. The same run tried the newest fixes in the built program (#244, #246, #249, #256, #257, #258, and what steps 2, 5 and 6 below do). 1,612 frontend tests and 195 Rust tests pass (Windows), the macOS code passes the type check. Also tried in the real app on this PC, in a separate test copy. (That copy is where the messages "Could not save Probe.md" came from on 2026-12-24. `Probe.md` was a made-up note; it had nothing to do with yours.)
+**Checked:** the installer holds exactly this version. In two hidden test copies with their own data, the version you have now was used, the new one started on what it had left, and then the old one again: settings and open notes are kept, no question comes up, no note is touched. The same run tried the newest fixes in the built program (#244, #246, #249, #256, #257, #258, #263, #264, and what steps 2, 5 and 6 below do). 1,620 frontend tests and 195 Rust tests pass (Windows), the macOS code passes the type check. Also tried in the real app on this PC, in a separate test copy. (That copy is where the messages "Could not save Probe.md" came from on 2026-12-24. `Probe.md` was a made-up note; it had nothing to do with yours.)
 
 **If you want to try it yourself** (about ten minutes, on the PC, after installing). The steps make a few test notes. They sync to GitHub and your other devices like any note; the last step removes them, but GitHub's history keeps them. Use only the test notes, not your own.
 1. Start doc-md twice. **Expected:** one window, in front.
@@ -56,9 +57,9 @@ After #182 you said: file everything you find and fix it. Seventy-two faults wer
 9. Only if you want to record: Ctrl+K → "New transcription note", name it `Test recording`. If it offers **⬇ Download**, click it and wait. Take the tick out of **System audio**, or whatever is playing is written down as well. **● Listen**; when the button says **■ Stop**, say a sentence, and press it in the middle of the next one. **Expected:** both are in the note a few seconds later. doc-md remembers the tick you took out: put it back before your next real recording, or the other people in a call are not written down.
 10. Clean up: right-click `Test one.md`, `Test board.md` and `Test recording.md` in the list → **Delete**; today's daily note too, if step 5 made it.
 
-**Not checked:** the Mac, the phone, sync with your real token, a recording that ends in one of the newest ways (#247, #248), and opening another vault with a card still being typed (#245) in the real app. The phone's part has only been through the tests and a browser with demo notes.
+**Not checked:** the Mac, the phone, sync with your real token, the two newest sync fixes against a real repository (#262, #270), a recording that ends in one of the newest ways (#247, #248), and opening another vault with a card still being typed (#245) in the real app. The phone's part has only been through the tests and a browser with demo notes.
 
-**Found while checking the installer:** seven faults or gaps, none that speaks against installing. #262, #263, #264 and #270 (the list of what this computer cannot sync was empty again after a minute) are fixed on `issue-262-after-the-update`, with the docs of #265 and #266: pull request #267, merged on your word (2026-12-24), but not in this installer. **#261 needs your choice:** the themes' own fonts have never loaded in the installed app, because it asks Google for them and its own safety rule forbids that. Ship the fonts in the app (the themes then look different from what you are used to), or drop them and keep today's look.
+**Found while checking the first installer:** seven faults or gaps. Six are fixed and in this installer (pull request #267). **#261 needs your choice:** the themes' own fonts have never loaded in the installed app, because it asks two other sites for them and its own safety rule forbids that. Ship the fonts in the app (the themes then look different from what you are used to), or drop them and keep today's look.
 
 **Please keep in mind until #188 is decided:** do not put a different folder at the path of a synced vault. doc-md would delete the missing notes from GitHub and your other devices. **A backup of your notes counts as a different folder:** notes made since would be deleted, and newer texts replaced by the old ones. Disconnect first (Settings → Sync), put it back, then connect again. Then nothing is deleted, but a note that you changed since the backup gets the backup's text, on all devices, and the newer text is next to it as `… (conflict from …)`. Look at these copies before you delete any.
 
