@@ -63,15 +63,17 @@ export interface OpenFile {
   deleted?: boolean;
   /** It could not be saved, and the user has been told (#211). */
   saveFailed?: boolean;
-  /** Text for it is being typed that is not in `content` yet: a card on its board (#239). */
-  typing?: boolean;
+  /** There while text for it is being typed that is not in `content` yet: a card on its board (#239). Puts it there. */
+  typing?: () => void;
 }
 
 /** Lines that are still to come into a note: a recording, which writes down what was said last after it ended (#237). */
 export interface ComingWords {
+  /** The note they go into. It may be closed by now. */
+  note: OpenFile;
   stop(): void;
-  /** Resolves when nothing more comes. */
-  done: Promise<void>;
+  /** Resolves when nothing more comes: to false if any of them could not be written. */
+  done: Promise<boolean>;
 }
 
 /** How long another vault waits for them, in ms. */
@@ -211,14 +213,17 @@ class VaultStore {
    * nothing has happened (#191).
    */
   private async handOver(path: string): Promise<{ loading: Promise<void> }> {
-    const unsaved = await this.finish(WORDS_TIMEOUT);
-    if (this.coming.size > 0) {
-      throw new Error("The last words of a recording are still being written down. Try again in a moment.");
-    }
-    if (unsaved.length > 0) {
+    const refuseFor = (unsaved: string[]) => {
+      if (unsaved.length === 0) return;
       throw new Error(
         `Could not save ${unsaved.join(", ")}, so the other vault was not opened. What you typed is still here.`,
       );
+    };
+    // Before a recording is ended for it (#247)
+    refuseFor(await this.saveAndName());
+    refuseFor(await this.finish(WORDS_TIMEOUT));
+    if (this.coming.size > 0) {
+      throw new Error("The last words of a recording are still being written down. Try again in a moment.");
     }
     this.handingOver = true;
     try {
@@ -469,8 +474,10 @@ class VaultStore {
   /**
    * The same, and again for what was typed, or closed, meanwhile: when this
    * resolves, nothing typed is left unsaved, except in the notes whose names
-   * it resolves to. It does not wait for the write queue to be empty: an
-   * import always has a next note to write.
+   * it resolves to. That includes what is being typed on a board, whether or
+   * not its box has the cursor: WebKit may take that away without a word
+   * (#245). It does not wait for the write queue to be empty: an import always
+   * has a next note to write.
    */
   async saveAll(): Promise<string[]> {
     return (await this.saveEverything()).map((file) => file.name);
@@ -478,10 +485,18 @@ class VaultStore {
 
   private async saveEverything(): Promise<OpenFile[]> {
     for (;;) {
+      for (const file of this.openFiles) file.typing?.();
       const failed = await this.flushAll();
-      const more = this.openFiles.some((file) => this.isUnsaved(file) && !failed.includes(file));
+      const more = this.openFiles.some((file) => file.typing || (this.isUnsaved(file) && !failed.includes(file)));
       if (!more && this.closing.size === 0) return failed;
     }
+  }
+
+  /** `saveAll` for whoever tells the user what could not be saved: the auto-save then does not say it again. */
+  private async saveAndName(): Promise<string[]> {
+    const failed = await this.saveEverything();
+    for (const file of failed) file.saveFailed = true;
+    return failed.map((file) => file.name);
   }
 
   /** Have `finish` wait for these. */
@@ -497,19 +512,19 @@ class VaultStore {
    * Whoever calls this tells the user what could not be saved.
    */
   async finish(patience?: number): Promise<string[]> {
-    const save = async () => {
-      const failed = await this.saveEverything();
-      for (const file of failed) file.saveFailed = true;
-      return failed.map((file) => file.name);
-    };
     // First, so that nobody who does not want to wait for the words loses more
-    await save();
+    await this.saveAndName();
     const coming = [...this.coming];
     for (const words of coming) words.stop();
-    const ended: Promise<unknown>[] = [Promise.all(coming.map((words) => words.done))];
-    if (coming.length > 0 && patience !== undefined) ended.push(new Promise((resolve) => setTimeout(resolve, patience)));
-    await Promise.race(ended);
-    return save();
+    const lost: string[] = [];
+    const ended: Promise<unknown> = Promise.all(
+      coming.map(async ({ note, done }) => {
+        if (!(await done)) lost.push(note.name);
+      }),
+    );
+    const waits = coming.length > 0 && patience !== undefined;
+    await (waits ? Promise.race([ended, new Promise((resolve) => setTimeout(resolve, patience))]) : ended);
+    return [...new Set([...lost, ...(await this.saveAndName())])];
   }
 
   private isUnsaved(file: OpenFile): boolean {
@@ -523,7 +538,14 @@ class VaultStore {
 
   /** Something typed, or said, is not on disk yet. */
   hasUnsaved(): boolean {
-    return this.closing.size > 0 || this.coming.size > 0 || this.openFiles.some((file) => this.isUnsaved(file));
+    if (this.closing.size > 0 || this.coming.size > 0) return true;
+    return this.openFiles.some((file) => file.typing || this.isUnsaved(file));
+  }
+
+  /** Something for the note at `path` is on its way: it is being typed on its board, or was said in a recording (#248). */
+  private isAwaited(path: string): boolean {
+    const key = pathKey(path);
+    return !!this.openAt(path)?.typing || [...this.coming].some(({ note }) => pathKey(note.path) === key);
   }
 
   async saveFile(path: string) {
@@ -620,12 +642,14 @@ class VaultStore {
 
   /**
    * The open notes that go along when `path`, a note or a folder, is moved or
-   * deleted. One that is closed but not saved yet goes along, too: it would be
-   * written to where it was (#208).
+   * deleted. One that is closed goes along, too, if it is not saved yet, or
+   * the last words of a recording are still to come: they would be written to
+   * where it was (#208, #248).
    */
   private openBelow(path: string): OpenFile[] {
     const key = pathKey(path);
-    return [...this.openFiles, ...this.closing].filter((f) => pathKey(f.path) === key || pathKey(f.path).startsWith(`${key}/`));
+    const awaited = [...this.coming].map((words) => words.note);
+    return [...new Set([...this.openFiles, ...this.closing, ...awaited])].filter((f) => pathKey(f.path) === key || pathKey(f.path).startsWith(`${key}/`));
   }
 
   /**
@@ -966,7 +990,7 @@ class VaultStore {
     if (!(await this.followCapitals(vault))) return;
     // Deleted outside the app. Text typed since then is kept (the next save
     // writes the note back); otherwise the note closes
-    for (const file of this.missing()) if (!file.dirty && !file.typing) this.dropOpenFile(file.path);
+    for (const file of this.missing()) if (!file.dirty && !this.isAwaited(file.path)) this.dropOpenFile(file.path);
     await this.showAsOnDisk(
       this.openFiles.filter((f) => (linkIndex.getContent(f.path) ?? f.lastSynced) !== f.lastSynced),
     );
@@ -1056,7 +1080,7 @@ class VaultStore {
       if (open && (open.dirty || this.saveTimers.has(open.path))) return "skipped";
 
       if (change.kind === "delete") {
-        if (open?.typing) return "skipped";
+        if (this.isAwaited(path)) return "skipped";
         return (await syncDelete(change.path, change.expect)) ? "applied" : "skipped";
       }
 

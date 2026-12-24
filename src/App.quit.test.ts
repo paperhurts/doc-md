@@ -26,7 +26,8 @@ afterEach(() => unmount(app));
 it("waits for the last words of a recording (#237)", async () => {
   let done!: () => void;
   const stop = vi.fn();
-  vaultStore.expectWords({ stop, done: new Promise<void>((resolve) => (done = resolve)) });
+  const note = { path: "C:\\vault\\Meeting.md", name: "Meeting.md", content: "", lastSynced: "", dirty: false };
+  vaultStore.expectWords({ note, stop, done: new Promise((resolve) => (done = () => resolve(true))) });
   const saved = vi.fn();
   const saving = quit.saves().then(saved);
   await vi.waitFor(() => expect(stop).toHaveBeenCalled());

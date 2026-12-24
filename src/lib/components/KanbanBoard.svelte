@@ -33,7 +33,13 @@
   const note = untrack(() => file);
 
   let last: KanbanBoard | undefined;
-  const board = $derived.by(() => (last = keepIds(parseKanban(note.content), last)));
+  /**
+   * The board as the note has it now. For whatever comes after a wait: once
+   * this board goes away, the one below no longer follows the note, and
+   * another device's text would be written over (#239, #246).
+   */
+  const read = () => (last = keepIds(parseKanban(note.content), last));
+  const board = $derived.by(read);
 
   /** What is being typed, in the only text box that is open, and what it belongs to. */
   type Draft =
@@ -68,6 +74,7 @@
   function cancel() {
     draft = null;
     typed = "";
+    note.typing = undefined;
   }
 
   /** Put what was typed on the board. Nothing happens the second time: a box that goes away reports `blur` too. */
@@ -76,9 +83,7 @@
     const text = typed.trim();
     cancel();
     if (!done || text === done.was) return;
-    // Read here: once the board goes away, the one above no longer follows the
-    // note, and another device's text would be written over (#239)
-    const board = keepIds(parseKanban(note.content), last);
+    const board = read();
     if (done.kind === "new column") {
       if (text) commit(addColumn(board, text));
       return;
@@ -108,24 +113,26 @@
   });
   // Until it is on the board, nobody else knows of this text
   $effect(() => {
-    note.typing = !!draft && typed.trim() !== draft.was;
+    note.typing = draft && typed.trim() !== draft.was ? settle : undefined;
   });
   // The whole board goes away. Not every browser reports `blur` then. A moment
   // later: while it goes, `note` still shows what it was before
-  onDestroy(() =>
-    queueMicrotask(() => {
-      settle();
-      note.typing = false;
-    }),
-  );
+  onDestroy(() => queueMicrotask(settle));
 
-  async function handleDeleteColumn(col: KanbanColumn) {
-    const n = cardsOf(col).length;
-    if (n > 0 && !(await dialogStore.confirm(`Delete column "${col.title}" and its ${n} card(s)?`))) {
-      return;
+  async function handleDeleteColumn({ id }: KanbanColumn) {
+    let agreed = "";
+    for (;;) {
+      // Read again after each question: the column may have got another place,
+      // or cards that nobody was asked about, or be gone (#246)
+      const board = read();
+      const at = columnAt(id, board);
+      if (at === -1) return;
+      const cards = cardsOf(board.columns[at]);
+      const ids = cards.map((card) => card.id).join();
+      if (ids === agreed) return commit(deleteColumn(board, at));
+      if (!(await dialogStore.confirm(`Delete column "${board.columns[at].title}" and its ${cards.length} card(s)?`))) return;
+      agreed = ids;
     }
-    // It may have got another place while the question was open
-    commit(deleteColumn(board, columnAt(col.id)));
   }
 
   function handleDrop(colIdx: number, cardIdx: number) {

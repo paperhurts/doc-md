@@ -89,6 +89,24 @@ trailing prose
   });
 });
 
+describe("a board with Windows line endings (#249)", () => {
+  const windows = BOARD.replace(/\n/g, "\r\n");
+
+  it("has the same columns and cards, and is written back as it was", () => {
+    const names = (text: string) => parseKanban(text).columns.map((col) => [col.title, cardsOf(col).map((card) => card.text)]);
+    expect(names(windows)).toEqual(names(BOARD));
+    expect(serializeKanban(parseKanban(windows))).toBe(windows);
+  });
+
+  it("keeps them through every change", () => {
+    const board = addCard(addColumn(parseKanban(windows), "Later"), 0, "New");
+    const text = serializeKanban(renameColumn(board, 0, "Soon"));
+    expect(text).toContain("## Soon\r\n");
+    expect(text).toContain("- [ ] New\r\n");
+    expect(text.replace(/\r\n/g, "")).not.toMatch(/[\r\n]/);
+  });
+});
+
 describe("kanban mutations", () => {
   it("adds a card at the end of a column's cards", () => {
     const board = addCard(parseKanban(BOARD), 0, "Third task");

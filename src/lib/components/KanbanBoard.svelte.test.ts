@@ -14,6 +14,7 @@ import { settingsStore } from "../stores/settings.svelte";
 import { mockBackend, resetMock, MOCK_VAULT_PATH } from "../services/mock";
 import { bindSyncVault, syncStatus } from "../services/syncBackend";
 import { gitBlobSha } from "../sync/gitBlob";
+import { askBeforeReload } from "../services/appWindow";
 
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
@@ -214,6 +215,98 @@ describe("another device changes the note while a card is typed (#239)", () => {
     await press(box()!, "Enter");
     await vaultStore.flushAll();
     expect(await mockBackend.readFile(BOARD)).toBe(TEXT.replace("Design", "Design the icon"));
+  });
+});
+
+describe("what is being typed is on the board before nothing can be saved any more (#245)", () => {
+  /** The column gets another place. WebKit, and jsdom, take the cursor out of the box then, and do not say so. */
+  async function loseCursor() {
+    const [pre, todo, done] = TEXT.split(/(?=## )/);
+    await changes(`${pre}${done}\n${todo}`);
+    expect(document.activeElement).toBe(document.body);
+    expect(box()!.value).toBe("Call Ann");
+  }
+  beforeEach(async () => {
+    button("Add card").click();
+    await settle();
+    await type(box()!, "Call Ann");
+  });
+
+  it("Quit, without the cursor in the box", async () => {
+    await loseCursor();
+    expect(await vaultStore.finish()).toEqual([]);
+    expect(await mockBackend.readFile(BOARD)).toContain("- [ ] Call Ann");
+  });
+
+  it("a reload asks first", async () => {
+    await loseCursor();
+    const undo = askBeforeReload(() => vaultStore.hasUnsaved(), () => vaultStore.saveAll());
+    const reload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(reload);
+    undo();
+    expect(reload.defaultPrevented).toBe(true);
+    await settle();
+    expect(await mockBackend.readFile(BOARD)).toContain("- [ ] Call Ann");
+    expect(vaultStore.hasUnsaved()).toBe(false);
+  });
+
+  it("another vault, chosen before the box was opened", async () => {
+    await press(box()!, "Escape");
+    let over = () => {};
+    vaultStore.expectWords({ note: vaultStore.activeFile!, stop() {}, done: new Promise((resolve) => (over = () => resolve(true))) });
+    const opening = vaultStore.openVault("C:\\other-vault");
+    await settle();
+    button("Add card").click();
+    await settle();
+    await type(box()!, "Call Ann");
+    over();
+    expect(await opening).toBeNull();
+    expect(await mockBackend.readFile(BOARD)).toContain("- [ ] Call Ann");
+  });
+
+  it("Escape leaves nothing behind", async () => {
+    await press(box()!, "Escape");
+    expect(vaultStore.hasUnsaved()).toBe(false);
+    await vaultStore.finish();
+    expect(await mockBackend.readFile(BOARD)).toBe(TEXT);
+  });
+});
+
+describe("the note changes while \"Delete column\" is asked (#246)", () => {
+  beforeEach(async () => {
+    bindSyncVault((await syncStatus()).vaultId);
+    target.querySelectorAll<HTMLElement>("[title='Delete column']")[0].click();
+    await settle();
+    expect(dialogStore.current!.title).toContain("2 card(s)");
+  });
+  async function pull(text: string) {
+    expect(await vaultStore.applySynced({ kind: "writeText", path: "Plan.md", text, expect: gitBlobSha(TEXT) })).toBe("applied");
+    await settle();
+  }
+  async function yes() {
+    dialogStore.submit();
+    await settle();
+    await vaultStore.flushAll();
+    return mockBackend.readFile(BOARD);
+  }
+
+  it("it is no board any more: nothing is deleted", async () => {
+    await pull("# Plan\n\nThis is a report now.\n");
+    expect(await yes()).toBe("# Plan\n\nThis is a report now.\n");
+  });
+
+  it("another note is on the screen: only the column goes", async () => {
+    await vaultStore.openFile(WELCOME, "Welcome.md");
+    await settle();
+    await pull(TEXT + "- [ ] From the phone\n");
+    expect(await yes()).toBe("---\nkanban: true\n---\n\n## Done\n\n- [x] Idea\n- [ ] From the phone\n");
+  });
+
+  it("the column has other cards by now: it asks again", async () => {
+    await pull(TEXT.replace("- [ ] Tests", "- [ ] Tests\n- [ ] From the phone"));
+    expect(await yes()).toContain("- [ ] From the phone");
+    expect(dialogStore.current!.title).toContain("3 card(s)");
+    expect(await yes()).toBe("---\nkanban: true\n---\n\n## Done\n\n- [x] Idea\n");
   });
 });
 

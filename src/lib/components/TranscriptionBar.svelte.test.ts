@@ -31,6 +31,8 @@ import { vaultStore } from "../stores/vault.svelte";
 import { dialogStore } from "../stores/dialogs.svelte";
 import { settingsStore } from "../stores/settings.svelte";
 import { emitMockEvent, mockBackend, resetMock, MOCK_VAULT_PATH } from "../services/mock";
+import { bindSyncVault, syncStatus } from "../services/syncBackend";
+import { gitBlobSha } from "../sync/gitBlob";
 
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
@@ -200,6 +202,111 @@ describe("Quit, another vault and a reload wait for the last words (#237)", () =
     expect(vaultStore.hasUnsaved()).toBe(true);
     await status(engine.sessions[0], "stopped");
     expect(vaultStore.hasUnsaved()).toBe(false);
+  });
+});
+
+describe("another vault is chosen, and a note cannot be saved (#247)", () => {
+  beforeEach(async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await vaultStore.openFile(OTHER, "Other.md");
+    await vaultStore.openFile(MEETING, "Meeting.md");
+    await settle();
+    await press("Listen");
+  });
+  /** A program has the file open. */
+  function lock(path: string) {
+    const save = mockBackend.saveFile;
+    vi.spyOn(mockBackend, "saveFile").mockImplementation(async (file, ...rest) => {
+      if (file === path) throw new Error("Access denied");
+      return save(file, ...rest);
+    });
+  }
+
+  it("the recording goes on", async () => {
+    lock(OTHER);
+    vaultStore.updateContent(OTHER, EMPTY + "typed");
+    expect(await vaultStore.openVault("C:\\other-vault")).toMatch(/Could not save Other\.md/);
+    expect(engine.running).toBe(engine.sessions[0]);
+    // It has been said: the auto-save does not say it again
+    await expect(vaultStore.flush(OTHER)).rejects.toThrow();
+    expect(vaultStore.openFiles.find((file) => file.path === OTHER)!.saveFailed).toBe(true);
+  });
+
+  it("only while the last words were waited for: it is named all the same", async () => {
+    await press("Stop");
+    vi.useFakeTimers();
+    try {
+      const opening = vaultStore.openVault("C:\\other-vault");
+      await vi.advanceTimersByTimeAsync(1000);
+      lock(OTHER);
+      vaultStore.updateContent(OTHER, EMPTY + "typed");
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await opening).toMatch(/Could not save Other\.md/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("the note is deleted or renamed while words are still to come (#248)", () => {
+  const renamed = `${MOCK_VAULT_PATH}\\Meeting with Ann.md`;
+
+  it.each([true, false])("sync leaves it alone until they are in (note open: %s)", async (open) => {
+    bindSyncVault((await syncStatus()).vaultId);
+    await press("Listen");
+    const [session] = engine.sessions;
+    await says(session, "Hello");
+    if (!open) vaultStore.closeFile(MEETING);
+    await settle();
+    const wants = async () =>
+      ({ kind: "delete", path: "Meeting.md", expect: gitBlobSha(await mockBackend.readFile(MEETING)) }) as const;
+    expect(await vaultStore.applySynced(await wants())).toBe("skipped");
+    if (open) {
+      expect(engine.running).toBe(session);
+      await press("Stop");
+    }
+    await status(session, "stopped");
+    expect(await vaultStore.applySynced(await wants())).toBe("applied");
+  });
+
+  it("another program deletes it: the recording goes on, and the next line writes the note again", async () => {
+    await press("Listen");
+    const [session] = engine.sessions;
+    await says(session, "Hello");
+    await mockBackend.deleteFile(MEETING);
+    await vaultStore.refreshAfterSync([], ["Meeting.md"]);
+    await settle();
+    expect(engine.running).toBe(session);
+    await says(session, "again");
+    expect(await onDisk(MEETING)).toBe(line("Hello") + line("again"));
+  });
+
+  it("closed, and then renamed: the last words get into it", async () => {
+    await press("Listen");
+    const [session] = engine.sessions;
+    vaultStore.closeFile(MEETING);
+    await settle();
+    await vaultStore.renameNote(MEETING, renamed);
+    await says(session, "and goodbye");
+    await status(session, "stopped");
+    expect(await onDisk(renamed)).toBe(line("and goodbye"));
+    expect(vaultStore.openFiles.map((file) => file.name)).not.toContain("Meeting with Ann.md");
+  });
+
+  it("Quit says so if they could not be saved", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await press("Listen");
+    const [session] = engine.sessions;
+    vaultStore.closeFile(MEETING);
+    await settle();
+    await mockBackend.deleteFile(MEETING);
+    const quit = vaultStore.finish();
+    await settle();
+    // Both at once, as the engine sends them
+    emitMockEvent("transcription-line", { session, source: "mic", tMs: 0, kind: "final", text: "and goodbye" });
+    emitMockEvent("transcription-status", { session, state: "stopped" });
+    expect(await quit).toEqual(["Meeting.md"]);
+    expect(dialogStore.current?.title).toContain("and goodbye");
   });
 });
 

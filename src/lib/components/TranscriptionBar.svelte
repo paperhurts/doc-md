@@ -43,9 +43,14 @@
   let running: string | null = null;
   /**
    * Every recording of this bar from which something may still come: after
-   * Stop, that is the last words. With what to call when that is over.
+   * Stop, that is the last words. With what to call when that is over, and
+   * whether they all got into the note.
    */
-  const mine = new Map<string, () => void>();
+  const mine = new Map<string, (allIn: boolean) => void>();
+  /** Those with a line that is nowhere but in a message: the note was closed, and could not be written. */
+  const lost = new Set<string>();
+  /** Every line so far is in the note, or could not be written. */
+  let written: Promise<unknown> = Promise.resolve();
   /** The note is no longer on the screen. */
   let gone = false;
   let elapsedTimer: ReturnType<typeof setInterval> | undefined;
@@ -79,7 +84,7 @@
     void listenEvent<TranscriptLineEvent>("transcription-line", (line) => {
       if (!mine.has(line.session)) return;
       if (line.session === running) partials[line.source] = line.kind === "partial" ? line.text : null;
-      if (line.kind === "final") void write(line);
+      if (line.kind === "final") written = Promise.all([written, write(line)]);
     }).then(listening);
 
     void listenEvent<TranscriptionStatusEvent>("transcription-status", (s) => {
@@ -113,8 +118,9 @@
   }
 
   function over(session: string) {
-    mine.get(session)?.();
+    const done = mine.get(session);
     mine.delete(session);
+    void written.then(() => done?.(!lost.has(session)));
     release();
   }
 
@@ -135,6 +141,8 @@
       saveError = null;
     } catch (e) {
       console.error("[transcription] saving a line failed:", e);
+      // An open note still has it, and says itself that it is not saved
+      if (!vaultStore.openFiles.includes(note)) lost.add(line.session);
       const message = `"${line.text.trim()}" could not be saved in ${note.name}: ${e instanceof Error ? e.message : e}`;
       if (gone) void dialogStore.alert(message);
       else saveError = message;
@@ -145,7 +153,7 @@
     errorMsg = null;
     saveError = null;
     const session = String(Date.now());
-    const done = new Promise<void>((resolve) => mine.set(session, resolve));
+    const done = new Promise<boolean>((resolve) => mine.set(session, resolve));
     starting = true;
     try {
       await startTranscription(session, micOn, systemOn);
@@ -168,7 +176,7 @@
       return;
     }
     running = session;
-    vaultStore.expectWords({ done, stop: () => void (running === session && stop()) });
+    vaultStore.expectWords({ note, done, stop: () => void (running === session && stop()) });
     status = "listening";
     transcriptFollow.start();
     elapsedS = 0;

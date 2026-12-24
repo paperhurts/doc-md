@@ -5,7 +5,8 @@
  * `## headings` are columns, `- [ ]` / `- [x]` items are cards. Everything
  * else (frontmatter, prose, blank lines) is preserved verbatim, so boards
  * stay diffable, editable as text, and shareable through file sync
- * (see docs/COLLABORATION.md and issue #21).
+ * (see docs/COLLABORATION.md and issue #21). Only a note that mixes both
+ * kinds of line endings gets one of them throughout.
  */
 
 export interface KanbanCard {
@@ -33,6 +34,8 @@ export interface KanbanBoard {
   /** Lines before the first `## ` heading (frontmatter, title, prose). */
   preamble: string[];
   columns: KanbanColumn[];
+  /** How the note's lines end: Windows programs may write "\r\n" (#249). */
+  eol: "\n" | "\r\n";
 }
 
 const CARD_RE = /^- \[( |x|X)\] (.*)$/;
@@ -53,8 +56,8 @@ function freshId(prefix: string): string {
 }
 
 export function parseKanban(content: string): KanbanBoard {
-  const lines = content.split("\n");
-  const board: KanbanBoard = { preamble: [], columns: [] };
+  const lines = content.split(/\r?\n/);
+  const board: KanbanBoard = { preamble: [], columns: [], eol: content.includes("\r\n") ? "\r\n" : "\n" };
   let column: KanbanColumn | null = null;
 
   for (const line of lines) {
@@ -135,7 +138,7 @@ export function serializeKanban(board: KanbanBoard): string {
       out.push(item.kind === "card" ? `- [${item.done ? "x" : " "}] ${item.text}` : item.line);
     }
   }
-  return out.join("\n");
+  return out.join(board.eol);
 }
 
 export function cardsOf(col: KanbanColumn): KanbanCard[] {
@@ -170,6 +173,7 @@ function oneLine(text: string): string {
 
 function cloneBoard(board: KanbanBoard): KanbanBoard {
   return {
+    ...board,
     preamble: [...board.preamble],
     columns: board.columns.map((c) => ({ ...c, items: [...c.items] })),
   };
