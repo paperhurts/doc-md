@@ -1,5 +1,21 @@
 # Session scratchpad
 
+## 2026-12-23: #164, the share card says when a share syncs. DONE: passed on Sid's iPhone (TestFlight 0.3.0.10), merges on her word ("automerge after ci") as pull request #177
+
+Sid chose option A of the options on #164 ("A.", 2026-12-23, 5:59 pm): the card says "Syncs when you open doc-md", nothing else changes. Branch from `main` at `01563f6`.
+
+- [x] Decision recorded on #164; the options not chosen stay there with their costs
+- [x] First try, the sheet's own row under the text box (`configurationItems`): cut in half without the keyboard, out of sight with it (iOS 27.2 simulator). Dropped
+- [x] Second try, `navigationItem.titleView`: the sheet ignores it. The bar shows an item of the sheet's own
+- [x] As built: a two-line title on the item the bar shows, set where "Post" becomes "Save" (`nameTheBar`)
+- [x] iOS 27.2 simulator, Safari's real share sheet: the line is there with the keyboard, without it, and in dark mode; Save writes one whole item. Test share removed, simulator shut down
+- [x] No automated test: the card is drawn by iOS and this repository has no way to test it. `swift test` 12, `npm test` 1151 in 68 files (neither covers the line)
+- [ ] Not checked: a narrow phone (the line is set to shrink to 70 % before it is cut off), and VoiceOver
+- [x] Docs: `README.md`, `CHANGELOG.md`, `docs/MOBILE.md`, `PLAN.md` (40a), `PROJECT_STATUS.md`, `tasks/user.md`
+- [x] Branch pushed and TestFlight build 0.3.0.10 uploaded on her word (2026-12-23, 8:32 pm)
+- [x] Sid's look: "164 passed" (2026-12-23, 11:16 pm). The opening time she read out from the same build: 473 ms (reading 464), one start; the first release-build number for #168, noted there and in the docs
+- [x] Pull request #177 ("Closes #164"), set to merge once CI has passed, on her word
+
 ## 2026-12-22 (late): #170, a shared note on its way; #164, plan only. DONE: Sid's iPhone test passed, merged on her word ("merge both", 2026-12-23) as pull request #175 (2026-12-23)
 
 Plan approved by Sid 2026-12-22 (about 11:20 pm), with the read of her phone's timings. Branch `issue-170-shared-note-on-its-way` from `main` at `a9dab95`; baseline `npm test`: 1114 in 67 files. Worktree `.claude/worktrees/exciting-rosalind-015603`.

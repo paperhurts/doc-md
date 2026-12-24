@@ -1,3 +1,17 @@
+# #164: the share card now says when a share syncs. DONE: your look passed, and it merges on your word as pull request #177 (2026-12-23). Nothing left for you
+
+You chose this on 2026-12-23 ("A."), and it passed on your iPhone that evening from TestFlight build 0.3.0.10. Pull request #177, from branch `issue-164-share-card-says-when`, merges by itself once CI has passed, as you asked.
+
+**What you get:** under the title of the card that comes up when you share something to doc-md, there is a small grey line: **"Syncs when you open doc-md"**. When a share syncs has not changed.
+
+**What was checked:** your iPhone, and the iPhone simulator (with the keyboard, without it, dark mode, and Save). Not checked: a small iPhone, and VoiceOver. No automated test covers the line, because iOS draws the card.
+
+**The opening time you read out:** 473 ms, 464 of it reading the notes. The regular version is no faster than the test builds (458 and 430 ms), and about half of what it was before #168.
+
+**Your phone** has the TestFlight build with all of this, so there is nothing to install after the merge.
+
+---
+
 # #170, a shared note says it is on its way: DONE. Your test passed, and it merged on your word as pull request #175 (2026-12-23). Nothing left for you
 
 Branch `issue-170-shared-note-on-its-way` (2026-12-22, late evening), in the worktree `.claude/worktrees/exciting-rosalind-015603`. Only the app's pages changed; the share sheet and the Rust side are as they were.
@@ -65,7 +79,7 @@ Options, what each costs and risks, and my recommendation are a comment on the i
 
 # #168: the wait on "Opening your notes…". DONE: about half as long on your phone. Your check passed, and it merged on your word as pull request #176 (2026-12-23)
 
-Branch `issue-168-first-read` in your doc-md folder (the main checkout). You approved the plan on 2026-12-22 (about 11:05 pm) and reported "All tests passed" on 2026-12-23. I pushed the branch after that and opened its pull request. **One step left for you: say the word to merge it.**
+Branch `issue-168-first-read` in your doc-md folder (the main checkout). You approved the plan on 2026-12-22 (about 11:05 pm) and reported "All tests passed" on 2026-12-23. It merged the same day. Nothing left for you.
 
 **The result, from your phone's debug log:** 458 and 430 ms, against 665 to 1166 ms on the seven starts before. That is about half, and less of a gain than I had hoped for: almost all of what is left is still the reading itself.
 
