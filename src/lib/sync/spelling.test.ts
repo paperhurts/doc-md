@@ -304,10 +304,14 @@ describe("a folder that holds more than notes (#250, #253)", () => {
     expect(pc.text("area/new.md")).toBe("new\n");
     expect([...pc.leftOut.keys()]).toEqual(["area/Photos"]);
     expect(github.paths()).toEqual([".gitattributes", "area/Photos/x.md", "area/new.md", "b.md"]);
-    github.requests = [];
+    // A folder is not reported as a note
+    rename(mac, "area", "AREA");
+    ok(await sync.mac());
     const { removed, written } = ok(await sync.pc());
+    expect([removed, written]).toEqual([["area/new.md"], ["AREA/new.md"]]);
+    github.requests = [];
+    ok(await sync.pc());
     expect(github.requests).toHaveLength(1);
-    expect([removed, written]).toEqual([[], []]);
   });
 
   it.each([["hidden", ".git"], ["link", "Photos"]] as const)("nothing in it was ever synced (%s): it gets the new notes all the same", async (why, name) => {
@@ -318,6 +322,15 @@ describe("a folder that holds more than notes (#250, #253)", () => {
     expect(pc.paths()).toEqual(["area/deep/new.md", "b.md"]);
     expect([...pc.leftOut.keys()]).toEqual([`area/deep/${name}`]);
     expect(github.paths()).toEqual([".gitattributes", "area/deep/new.md", "b.md"]);
+  });
+
+  it("the same on the phone: its disk can hold both, and they stay two", async () => {
+    const { pc, phone, everywhere } = await inStep({ "b.md": "b\n" });
+    phone.leftOut.set("Area/.git", "hidden");
+    pc.write("area/new.md", "new\n", NOON);
+    await everywhere();
+    expect(phone.paths()).toEqual(["area/new.md", "b.md"]);
+    expect([...phone.leftOut.keys()]).toEqual(["Area/.git"]);
   });
 
   it("a note of its own is in it as well: still two folders, and no one's name is changed", async () => {

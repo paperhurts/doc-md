@@ -354,6 +354,55 @@ describe("a save that fails", () => {
     expect(await vaultStore.openVault("C:\\other-vault")).toContain("Could not save Welcome.md");
   });
 
+  it("when the note is closed: it is said then, and not again by what saves everything (#257)", async () => {
+    settingsStore.update({ autoSaveDelay: 20 });
+    await vaultStore.openFile(WELCOME, "Welcome.md");
+    const write = full();
+    type(WELCOME, "typed last");
+    vaultStore.closeFile(WELCOME);
+    await vi.waitFor(() => expect(dialogStore.current?.title).toContain("Could not save Welcome.md"));
+    dialogStore.cancel();
+    write.mockClear();
+    await vaultStore.flushAll();
+    await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(dialogStore.current).toBeNull();
+  });
+
+  it("is said again if the text was taken back in between (#257)", async () => {
+    settingsStore.update({ autoSaveDelay: 1 });
+    await vaultStore.openFile(WELCOME, "Welcome.md");
+    const before = vaultStore.activeFile!.content;
+    full();
+    for (const text of ["one", before, "two"]) {
+      type(WELCOME, text);
+      vaultStore.scheduleSave(WELCOME);
+      await vi.waitFor(() => expect(dialogStore.current !== null || !vaultStore.activeFile!.dirty).toBe(true));
+      expect(dialogStore.current?.title ?? "", text).toMatch(text === before ? /^$/ : /Welcome\.md could not be saved/);
+      dialogStore.cancel();
+    }
+  });
+
+  it("something is added to the daily note, which is open: it is there, and that is what is said (#257)", async () => {
+    await vaultStore.openDailyNote();
+    const { filePath } = getDailyNotePath(V, settingsStore.settings.dailyNoteFolder);
+    const write = full();
+    await vaultStore.appendToDailyNote("![](shot.png)\n");
+    expect(vaultStore.activeFile).toMatchObject({ path: filePath, dirty: true });
+    expect(vaultStore.activeFile!.content).toContain("shot.png");
+    expect(dialogStore.current?.title).toMatch(/\.md could not be saved: Write error: No space/);
+    dialogStore.cancel();
+    vaultStore.closeFile(filePath);
+    await settle();
+    write.mockRestore();
+    await vaultStore.saveAll();
+    vaultStore.closeFile(filePath);
+    dialogStore.cancel();
+    full();
+    await vaultStore.appendToDailyNote("more");
+    expect(dialogStore.current?.title).toContain("Nothing could be added to today's daily note");
+  });
+
   it("asked for by the user: they are told every time (#215)", async () => {
     await vaultStore.openFile(WELCOME, "Welcome.md");
     full();

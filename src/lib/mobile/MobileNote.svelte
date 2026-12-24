@@ -147,13 +147,30 @@
     return isTimestampName(stem) ? "" : stem;
   };
   let title = $state(titleOf(untrack(() => file.path)));
+  /**
+   * Something was typed in it that the note is not called yet. Only then does
+   * it say how the note should be called: a name from elsewhere may be one
+   * that nobody could type here, or be newer than the field (#254).
+   */
+  let titleTyped = false;
   let titleCommit: Promise<void> | null = null;
+
+  $effect(() => {
+    const now = titleOf(file.path);
+    if (!titleTyped && !titleFocused) title = now;
+  });
 
   /** Rename the note to match the title field. One at a time: blur and Back can both ask. */
   function commitTitle(): Promise<void> {
     titleCommit ??= (async () => {
       try {
-        await vaultStore.renameToTitle(file.path, title);
+        // Once more for what was typed meanwhile, unless the cursor is still
+        // there: then leaving the field asks again
+        while (titleTyped) {
+          titleTyped = false;
+          await vaultStore.renameToTitle(file.path, title);
+          if (titleFocused) break;
+        }
       } finally {
         // Shows the cleaned-up name; an emptied title goes back to what it was.
         // Not under the hands of whoever is still typing it
@@ -241,6 +258,7 @@
       autocapitalize="sentences"
       autocomplete="off"
       enterkeyhint="done"
+      oninput={() => (titleTyped = true)}
       onfocus={() => (titleFocused = true)}
       onblur={() => {
         titleFocused = false;

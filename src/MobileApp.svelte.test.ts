@@ -50,6 +50,16 @@ const click = (el: Element | null | undefined) => {
 const card = (label: string) => q(`.card[aria-label="${label}"]`);
 const editorText = () => q(".m-note .cm-content")?.textContent ?? "";
 
+/** Whatever a failed test left waiting must not hold up the next one. */
+const releases: (() => void)[] = [];
+
+/** Something slow is being written until this is called. */
+function busy(): () => void {
+  const held = new Promise<void>((resolve) => releases.push(resolve));
+  void vaultStore.queued(() => held);
+  return releases[releases.length - 1];
+}
+
 beforeEach(async () => {
   localStorage.clear();
   resetMock();
@@ -67,6 +77,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  releases.splice(0).forEach((release) => release());
   await vaultStore.flushAll();
   await unmount(app);
   target.remove();
@@ -290,15 +301,78 @@ describe("new notes", () => {
   });
 });
 
-describe("a new note that only has a title (#213)", () => {
-  const typeTitle = async (title: string) => {
-    const input = q<HTMLInputElement>(".m-title")!;
-    input.focus();
-    input.value = title;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+const typeTitle = async (title: string) => {
+  const input = q<HTMLInputElement>(".m-title")!;
+  input.focus();
+  input.value = title;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  await settle();
+  return input;
+};
+
+describe("a title that nobody has touched (#254)", () => {
+  it.each(["C# notes", "Plan [draft]", "Two  spaces"])("the note keeps its name when it is only looked at: %s", async (name) => {
+    const path = `${MOCK_VAULT_PATH}\\${name}.md`;
+    mockBackend.setExternal(path, "text\n");
+    await vaultStore.refreshFromDisk();
+    await vaultStore.openOnly(path, `${name}.md`);
     await settle();
-    return input;
-  };
+    q<HTMLInputElement>(".m-title")!.focus();
+    click(q('[aria-label="Back to notes"]'));
+    await settle();
+    expect(await mockBackend.readFile(path)).toBe("text\n");
+  });
+
+  it("follows a rename from elsewhere, and does not take it back", async () => {
+    const [old, now] = [`${MOCK_VAULT_PATH}\\Ideas.md`, `${MOCK_VAULT_PATH}\\IDEAS.md`];
+    await vaultStore.openOnly(old, "Ideas.md");
+    await settle();
+    expect(await vaultStore.renameNote(old, now)).toBe(true);
+    await settle();
+    expect(q<HTMLInputElement>(".m-title")!.value).toBe("IDEAS");
+    click(q('[aria-label="Back to notes"]'));
+    await settle();
+    expect(vaultStore.notes.map((note) => note.path)).toContain(now);
+  });
+
+  it("what is typed in it is not replaced by such a rename, and counts", async () => {
+    const old = `${MOCK_VAULT_PATH}\\Ideas.md`;
+    await vaultStore.openOnly(old, "Ideas.md");
+    await settle();
+    const input = await typeTitle("Better ideas");
+    await vaultStore.renameNote(old, `${MOCK_VAULT_PATH}\\IDEAS.md`);
+    await settle();
+    expect(input.value).toBe("Better ideas");
+    input.blur();
+    await settle();
+    expect(vaultStore.notes.map((note) => note.name)).toContain("Better ideas.md");
+  });
+});
+
+describe("a new note that is deleted while something else is being written (#255)", () => {
+  it("is off the screen at once, and does not take the next one with it", async () => {
+    const written = busy();
+    click(q('[aria-label="New note"]'));
+    await settle();
+    click(q('[aria-label="More"]'));
+    await settle();
+    click([...target.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Delete"));
+    await settle();
+    dialogStore.submit("yes");
+    await settle();
+    expect(q(".m-note")).toBeNull();
+    click(q('[aria-label="New note"]'));
+    await settle();
+    vaultStore.updateContent(vaultStore.activeFilePath!, "a thought");
+    written();
+    await settle();
+    expect(vaultStore.activeFile?.content).toBe("a thought");
+    await vaultStore.saveAll();
+    expect(await mockBackend.readFile(vaultStore.activeFilePath!)).toBe("a thought");
+  });
+});
+
+describe("a new note that only has a title (#213)", () => {
   const giveTitle = async (title: string) => {
     click(q('[aria-label="New note"]'));
     await settle();
@@ -356,6 +430,31 @@ describe("a new note that only has a title (#213)", () => {
     await typeTitle(" ");
     await putAway();
     expect(vaultStore.notes.length).toBe(before);
+  });
+
+  it("one that cannot be a name is refused once, also if the app is put away in between (#254)", async () => {
+    click(q('[aria-label="New note"]'));
+    await settle();
+    const alert = vi.spyOn(dialogStore, "alert").mockResolvedValue();
+    const input = await typeTitle("???");
+    await putAway();
+    input.blur();
+    await settle();
+    expect(alert.mock.calls).toEqual([['A note cannot be called "???".']]);
+    alert.mockRestore();
+  });
+
+  it("what is typed while the name before it is still being given counts (#254)", async () => {
+    await vaultStore.openFile(GROCERIES, "Groceries.md");
+    await settle();
+    const written = busy();
+    await typeTitle("Shop");
+    await putAway();
+    (await typeTitle("Shopping")).blur();
+    await settle();
+    written();
+    await settle();
+    expect(vaultStore.notes.map((note) => note.name).filter((name) => name.startsWith("Shop"))).toEqual(["Shopping.md"]);
   });
 
   it("without one, it still leaves nothing behind", async () => {

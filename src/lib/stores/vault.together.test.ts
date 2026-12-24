@@ -339,6 +339,25 @@ describe("a note that is deleted or renamed while it is being saved (#208)", () 
     expect(exists(IDEAS)).toBe(false);
   });
 
+  it("a new note deleted during its first save, whose file cannot be deleted: it is there again (#255)", async () => {
+    const draft = vaultStore.createDraft(V)!;
+    type(draft.path, "delete me");
+    const writing = hold("writeFile", "before");
+    const saving = vaultStore.flush(draft.path).catch(() => {});
+    await writing.asked();
+    vi.spyOn(mockBackend, "deleteFile").mockRejectedValueOnce(new Error("The file is in use"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const deleting = vaultStore.deleteNote(draft.path);
+    expect(vaultStore.openFiles).toHaveLength(0);
+    writing.release();
+    await saving;
+    expect(await deleting).toBe(false);
+    expect(vaultStore.activeFile).toMatchObject({ content: "delete me", dirty: false });
+    vaultStore.updateContent(vaultStore.activeFilePath!, "and goes on");
+    await vaultStore.saveAll();
+    expect(await onDisk(vaultStore.activeFilePath!)).toBe("and goes on");
+  });
+
   it("a new note deleted during its first save does not come back", async () => {
     const draft = vaultStore.createDraft(V)!;
     type(draft.path, "delete me");

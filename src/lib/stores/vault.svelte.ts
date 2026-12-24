@@ -221,13 +221,16 @@ class VaultStore {
     };
     // Before a recording is ended for it (#247)
     refuseFor(await this.saveAndName());
+    const recording = this.coming.size > 0;
     refuseFor(await this.finish(WORDS_TIMEOUT));
     if (this.coming.size > 0) {
       throw new Error("The last words of a recording are still being written down. Try again in a moment.");
     }
     this.handingOver = true;
     try {
-      const config = await setCurrentVault(path);
+      const config = await setCurrentVault(path).catch((e) => {
+        throw recording ? `${reason(e)}. The recording has ended.` : e;
+      });
       this.openFiles = [];
       this.activeFilePath = null;
       // Not waited for: the next vault may be chosen while this one is read
@@ -572,6 +575,7 @@ class VaultStore {
       // What another program wrote since was not shown while this looked
       // like unsaved text (#223)
       file.dirty = false;
+      file.saveFailed = false;
       await this.showAsOnDisk([file]);
       return;
     } else {
@@ -697,18 +701,26 @@ class VaultStore {
   /**
    * Delete a note (or, from the desktop tree, a folder). Open notes are closed
    * only once their files are gone. If that fails, they stay as they are, the
-   * user is told, and this resolves to false.
+   * user is told, and this resolves to false. A new note that is not on the
+   * disk is closed at once: the next one may get the same name, and must not
+   * be taken for it (#255).
    */
   async deleteNote(path: string): Promise<boolean> {
     const { vault } = this;
     const note = this.openAt(path);
+    const isNew = !!note?.draft;
     const isDir = findEntry(this.tree, path)?.is_dir ?? false;
+    if (note && isNew) {
+      this.cancelSave(path);
+      note.deleted = true;
+      this.dropOpenFile(note.path);
+    }
     try {
       await this.enqueue(async () => {
         // A new note may have been saved, and got its final name, just now
         path = note?.path ?? path;
         if (!note?.draft) await deleteFile(path);
-        for (const file of this.openBelow(path)) {
+        for (const file of isNew ? [] : this.openBelow(path)) {
           this.cancelSave(file.path);
           file.deleted = true;
           this.dropOpenFile(file.path);
@@ -716,6 +728,10 @@ class VaultStore {
       }, path);
     } catch (e) {
       console.error("Failed to delete note:", e);
+      if (note && isNew && this.isOpen(vault)) {
+        note.deleted = false;
+        this.reopen(note);
+      }
       if (!this.hasLeft(vault)) void dialogStore.alert(`${basename(path)} could not be deleted: ${reason(e)}`);
       return false;
     }
@@ -1015,10 +1031,17 @@ class VaultStore {
     for (const file of this.missing()) {
       const key = pathKey(file.path).toLowerCase();
       const now = notes.find((note) => pathKey(note.path).toLowerCase() === key);
-      if (!now || this.openAt(now.path)) continue;
       // Only a disk that does not tell capitals apart still has it under the old name
-      if (await readFile(file.path).then(() => true, () => false)) this.retarget(file, now.path);
+      if (!now || !(await readFile(file.path).then(() => true, () => false))) continue;
+      const other = this.openAt(now.path);
+      if (!other) this.retarget(file, now.path);
+      else if (!file.dirty && !this.isAwaited(file.path)) {
+        // Clicked in the tree under its new name meanwhile: once is enough (#256)
+        if (this.activeFilePath === file.path) this.activeFilePath = other.path;
+        this.dropOpenFile(file.path);
+      }
     }
+    this.persistSession();
     return this.vault === vault;
   }
 
@@ -1296,10 +1319,15 @@ class VaultStore {
   /** Append to today's daily note (auto-created). Never opens or shows UI —
    * used by tray-resident capture with the main window hidden. */
   async appendToDailyNote(text: string) {
+    let open: OpenFile | undefined;
     try {
       const note = await this.ensureDailyNote();
-      if (note) await this.appendToNote(note.filePath, text);
+      if (!note) return;
+      open = this.openAt(note.filePath);
+      await this.appendToNote(note.filePath, text);
     } catch (e) {
+      // It is in the open note, only not on the disk yet (#257)
+      if (open) return this.couldNotSave(open, e, true);
       console.error("Failed to append to daily note:", e);
       void dialogStore.alert(`Nothing could be added to today's daily note: ${reason(e)}`);
     }
@@ -1460,6 +1488,7 @@ class VaultStore {
           console.error("[vault] save on close failed:", e);
           if (!this.isOpen(vault)) return;
           this.reopen(file);
+          file.saveFailed = true;
           void dialogStore.alert(`Could not save ${file.name}: ${reason(e)}. It is open again, with what you typed.`);
         })
         .finally(() => this.closing.delete(file));

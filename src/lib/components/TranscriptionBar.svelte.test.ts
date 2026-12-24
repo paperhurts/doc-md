@@ -232,6 +232,16 @@ describe("another vault is chosen, and a note cannot be saved (#247)", () => {
     expect(vaultStore.openFiles.find((file) => file.path === OTHER)!.saveFailed).toBe(true);
   });
 
+  it("the other folder cannot be opened: the recording has ended by then, and that is said (#257)", async () => {
+    vi.spyOn(mockBackend, "setCurrentVault").mockRejectedValue("Path is not a directory");
+    const opening = vaultStore.openVault("C:\\gone");
+    await settle();
+    await status(engine.sessions[0], "stopped");
+    expect(await opening).toBe("This folder could not be opened: Path is not a directory. The recording has ended.");
+    expect(engine.running).toBeNull();
+    expect(await vaultStore.openVault("C:\\gone")).toBe("This folder could not be opened: Path is not a directory");
+  });
+
   it("only while the last words were waited for: it is named all the same", async () => {
     await press("Stop");
     vi.useFakeTimers();

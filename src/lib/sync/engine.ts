@@ -348,14 +348,11 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
   // Where capitals do not count, a file that was renamed in nothing else is not missing (#230)
   const place = placeOn(config);
   const here = new Set(found.files.map((file) => place(file.path)));
-  // Nor is it elsewhere, if there is no doubt which one it is now (#251)
-  const [recorded, onDisk] = [Object.keys(state.base), found.files.map((file) => file.path)].map(countNames);
-  const renamed = (path: RelPath) => [recorded, onDisk].every((names) => names.get(looseKey(path)) === 1);
   const missing: RelPath[] = [];
   for (const path of Object.keys(state.base)) {
     const reason = leftOut(path);
     if (reason) excluded.set(path, reason);
-    else if (!here.has(place(path)) && !renamed(path)) missing.push(path);
+    else if (!here.has(place(path))) missing.push(path);
   }
   const { lostSight, renamedTo } = outOfSight(missing, found, state, config);
   if (config.caseInsensitive) {
@@ -405,16 +402,9 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
       .map((f) => [f.path, { size: f.size, modified: f.modified, sha: manifest.get(f.path) as Sha }]),
   );
   const seen = found.files.map((file) => file.path).filter((path) => !isIgnoredPath(path));
-  const folders = [...new Set(found.leftOut.filter(({ why }) => why !== "gone").map(({ path }) => folderOf(path)))];
+  const folders = [...new Set(found.leftOut.map(({ path }) => folderOf(path)))];
   const remember = toRemember(found, vanished, state);
   return { seen, folders, files, manifest, hashes, excluded, leftOut, remember, lostSight };
-}
-
-/** How many of `paths` differ in nothing but capitals, for each. */
-function countNames(paths: RelPath[]): Map<string, number> {
-  const out = new Map<string, number>();
-  for (const path of paths) out.set(looseKey(path), (out.get(looseKey(path)) ?? 0) + 1);
-  return out;
 }
 
 interface RemoteSide {

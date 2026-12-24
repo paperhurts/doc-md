@@ -215,6 +215,38 @@ describe("a folder that is hidden or linked while more than that happens (#252)"
     expect(texts(phone)).toEqual(expect.arrayContaining(["x\n", "y\n"]));
   });
 
+  it("the same, and notes that were deleted elsewhere in the vault: those are deleted", async () => {
+    const devices = await inStep({ ...GOALS, "old/o.md": "o\n", "Keep/one.md": "1\n", "Keep/two.md": "2\n" }, WINDOWS);
+    const { github, pc, leaves } = devices;
+    goalsAway(pc);
+    pc.remove("work/b.md");
+    pc.write("Jobs/b.md", "b\n", NOON - HOUR);
+    for (const path of ["a.md", "old/o.md", "Keep/one.md"]) pc.remove(path);
+    leaves([{ path: "Jobs/target", why: "hidden" }]);
+    await lastRounds(devices);
+    expect(github.paths()).toEqual([".gitattributes", "Jobs/b.md", "Keep/two.md", ...goals]);
+  });
+
+  it.each([WINDOWS, LINUX])("a note deleted from a folder in capitals, beside a folder that has just been hidden: deleted", async (system) => {
+    const devices = await inStep({ "Work/Plan.md": "p\n", "Work/Other.md": "o\n", "x/y.md": "y\n" }, system);
+    // Until then, the pass that wrote these notes is the only one that has seen them here
+    await devices.onPc();
+    devices.pc.remove("Work/Plan.md");
+    devices.leaves([{ path: "target", why: "hidden" }]);
+    await lastRounds(devices);
+    expect(devices.github.paths()).toEqual([".gitattributes", "Work/Other.md", "x/y.md"]);
+  });
+
+  it("where capitals count, a folder becomes a hidden one beside another that differs in its capitals", async () => {
+    const devices = await inStep(WORK, LINUX, [{ path: "node_modules", why: "hidden" }]);
+    const { github, pc, onPc, leaves } = devices;
+    await onPc();
+    NOTES.forEach((path) => pc.remove(path));
+    leaves([{ path: "node_modules", why: "hidden" }, { path: "Node_Modules", why: "hidden" }]);
+    await lastRounds(devices);
+    expect(inWork(github.paths())).toEqual(NOTES);
+  });
+
   it.each([
     ["right after the scan", "GET", "git/trees"],
     ["when it sends something", "POST", ""],

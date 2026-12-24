@@ -143,6 +143,75 @@ describe("a rename in capitals, and what the watcher says about it (#232)", () =
     expect(opened()).toEqual([RENAMED]);
   });
 
+  it("clicked under its new name while doc-md looks whether it is the same: open once (#256)", async () => {
+    oneSpelling();
+    await open(PLAN);
+    await mockBackend.renameFile(PLAN, RENAMED);
+    const read = vi.mocked(mockBackend.readFile);
+    const plain = read.getMockImplementation()!;
+    let clicked: Promise<void> | undefined;
+    read.mockImplementation(async (path) => {
+      if (path === PLAN && !clicked) await (clicked = open(RENAMED));
+      return plain(path);
+    });
+    await vaultStore.refreshFromDisk();
+    expect(clicked).toBeDefined();
+    expect(opened()).toEqual([RENAMED]);
+    expect(vaultStore.activeFilePath).toBe(RENAMED);
+  });
+
+  it("the same when the watcher reports it, with text that is not saved yet: it is in the note (#256)", async () => {
+    oneSpelling();
+    await open(PLAN);
+    vaultStore.updateContent(PLAN, "typed just now\n");
+    await mockBackend.renameFile(PLAN, RENAMED);
+    const read = vi.mocked(mockBackend.readFile);
+    const plain = read.getMockImplementation()!;
+    let clicked: Promise<void> | undefined;
+    read.mockImplementation(async (path) => {
+      if (path === PLAN && !clicked) await (clicked = open(RENAMED));
+      return plain(path);
+    });
+    emitMockEvent("fs-change", { kind: "modify", paths: [PLAN, RENAMED] });
+    await vi.waitFor(() => expect(clicked).toBeDefined(), { timeout: 2000 });
+    await vaultStore.queued(async () => {});
+    expect(new Set(opened()).size).toBe(opened().length);
+    expect(vaultStore.openFiles.some((file) => file.content === "typed just now\n")).toBe(true);
+  });
+
+  it.each(["without", "with"])("clicked before doc-md gets to looking, %s unsaved text: one tab in the end (#256)", async (unsaved) => {
+    oneSpelling();
+    // Windows finds the file by either name, also for writing
+    const write = mockBackend.saveFile.bind(mockBackend);
+    vi.spyOn(mockBackend, "saveFile").mockImplementation((path, ...rest) => write(path === PLAN ? RENAMED : path, ...rest));
+    await open(PLAN);
+    if (unsaved === "with") vaultStore.updateContent(PLAN, "typed just now\n");
+    await mockBackend.renameFile(PLAN, RENAMED);
+    const opening = open(RENAMED);
+    vaultStore.activeFilePath = PLAN;
+    await opening;
+    for (let round = 0; round < 2; round++) {
+      emitMockEvent("fs-change", { kind: "modify", paths: [PLAN, RENAMED] });
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect(await vaultStore.saveAll()).toEqual([]);
+    }
+    expect(opened()).toEqual([RENAMED]);
+    expect(vaultStore.activeFile?.content).toBe(unsaved === "with" ? "typed just now\n" : TEXT);
+  });
+
+  it("it is open again when doc-md is started the next time (#256)", async () => {
+    oneSpelling();
+    await open(PLAN);
+    await mockBackend.renameFile(PLAN, RENAMED);
+    emitMockEvent("fs-change", { kind: "modify", paths: [PLAN, RENAMED] });
+    await vi.waitFor(() => expect(opened()).toEqual([RENAMED]), { timeout: 2000 });
+    vaultStore.vault = null;
+    vaultStore.openFiles = [];
+    vaultStore.activeFilePath = null;
+    await vaultStore.init();
+    expect(opened()).toEqual([RENAMED]);
+  });
+
   it("where capitals count, another note is not taken for the one that is open", async () => {
     mockBackend.setExternal(RENAMED, "another note\n");
     await open(PLAN);
