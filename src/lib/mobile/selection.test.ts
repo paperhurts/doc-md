@@ -68,7 +68,7 @@ describe("what counts as a match", () => {
   it("needs every word, in any case, inside words too", () => {
     expect(containsAllWords("Old Receipts, scanned", "receipt old")).toBe(true);
     expect(containsAllWords("Old Receipts, scanned", "old letters")).toBe(false);
-    expect(containsAllWords("a rabbi", "rabbit")).toBe(false);
+    expect(containsAllWords("a carro", "carrot")).toBe(false);
     expect(containsAllWords("Caf\u00e9", "cafe\u0301")).toBe(true);
   });
 });

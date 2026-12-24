@@ -599,6 +599,41 @@ describe("a pull never overwrites text the user has not synced", () => {
     expect(result.putBackSettled).toEqual(["b.md"]);
   });
 
+  it("a note put back stays when its folder gets other capitals in the same pass (#174)", async () => {
+    const { github, phone, mac } = await inStep({ "inbox/a.md": "alpha\n", "inbox/b.md": "beta\n" });
+    const note = phone.files.get("inbox/a.md")!;
+    phone.remove("inbox/a.md");
+    const before = structuredClone(phone.state);
+    ok(await sync(phone));
+    phone.state = before; // cut off after the push, before it was recorded
+    ok(await sync(mac, "Mac"));
+    for (const path of mac.paths().filter((path) => path.startsWith("inbox/"))) {
+      mac.write(path.replace("inbox/", "Inbox/"), mac.text(path)!);
+      mac.remove(path);
+    }
+    ok(await sync(mac, "Mac"));
+
+    phone.files.set("inbox/a.md", note);
+    const result = ok(await syncPass(phone, config("iPhone", { putBack: new Set(["inbox/a.md"]) })));
+    expect(phone.paths()).toEqual(["Inbox/a.md", "Inbox/b.md"]);
+    expect(github.text("Inbox/a.md")).toBe("alpha\n");
+    expect(result.putBackSettled).toEqual(["inbox/a.md"]);
+  });
+
+  it("a note that comes back from out of sight does not make another with the same text a moved one (#174)", async () => {
+    const { phone, mac } = await inStep({ "Work/plan.md": "", "list.md": "", "c.md": "gamma\n" });
+    phone.leftOut.set("Work", "unreadable");
+    ok(await sync(phone));
+    phone.leftOut.clear();
+    phone.remove("Work/plan.md");
+    mac.remove("list.md");
+    ok(await sync(mac, "Mac"));
+    phone.applied = [];
+    ok(await sync(phone));
+    expect(phone.paths()).toEqual(["Work/plan.md", "c.md"]);
+    expect(phone.applied.filter((c) => c.kind === "delete")).toMatchObject([{ path: "list.md", moved: false }]);
+  });
+
   it("a note saved again while its conflict is being handled goes up as it is now", async () => {
     const { github, phone, mac } = await inStep({ "a.md": "one\ntwo\n" });
     mac.write("a.md", "one\nTWO mac\n");

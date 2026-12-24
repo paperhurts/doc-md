@@ -576,6 +576,16 @@ describe("deleting several notes at once, and Undo (#174)", () => {
     expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
   });
 
+  it("nor when its folder got other capitals on the way", async () => {
+    await connected();
+    const { "inbox/Book list.md": sha } = await mockSync.hash(["inbox/Book list.md"]);
+    const { ids } = await vaultStore.deleteNotes([BOOKS]);
+    await vaultStore.restoreNotes(ids);
+    expect(await vaultStore.applySynced({ kind: "respell", path: "inbox", to: "Inbox" })).toBe("applied");
+    const change = { kind: "delete", path: "Inbox/Book list.md", expect: sha, moved: false } as const;
+    expect(await vaultStore.applySynced(change)).toBe("skipped");
+  });
+
   it("a note edited on another device meanwhile is not lost: that edit comes back", async () => {
     await connected();
     await vaultStore.deleteNotes([IDEAS]);

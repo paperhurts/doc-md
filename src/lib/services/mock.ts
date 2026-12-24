@@ -331,7 +331,7 @@ export const mockBackend = {
     return paths.map((path) => {
       const text = textFiles.get(path);
       if (text === undefined || !path.startsWith(`${MOCK_VAULT_PATH}\\`)) {
-        return { done: null, error: "The note is not there any more." };
+        return { done: null, error: "The note is not there any more.", gone: true };
       }
       const id = `${String(deletedAt).padStart(13, "0")}-${String(++deletedCount).padStart(6, "0")}`;
       const rel = path.slice(MOCK_VAULT_PATH.length + 1).replace(/\\/g, "/");

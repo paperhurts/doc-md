@@ -195,9 +195,10 @@ export interface SyncConfig {
   caseInsensitive: boolean;
   /**
    * Notes put back from Recently deleted since the last pass that ended well.
-   * "Not in the repository" is no reason to delete one of these here.
+   * "Not in the repository" is no reason to delete one of these here. Each is
+   * the path's `looseKey`: a pass may rename its folder, in capitals, on the way.
    */
-  putBack?: ReadonlySet<RelPath>;
+  putBack?: ReadonlySet<string>;
 }
 
 /** A note both devices edited in a way that could not be merged. */
@@ -241,7 +242,7 @@ export interface PassResult {
   written: RelPath[];
   removed: RelPath[];
   /** Of `SyncConfig.putBack`: the paths on which both sides agree now, and the state says so. */
-  putBackSettled: RelPath[];
+  putBackSettled: string[];
   /** For "rate-limited": when to try again, ms since the epoch. */
   retryAt?: number;
   /** For "error", "auth", "offline": a line for the status row and the log. Never contains note text. */

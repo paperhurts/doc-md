@@ -13,7 +13,12 @@
  * when a pass has seen both sides agree on it and has recorded that
  * (`putBackSettled`): each path by itself, so one file that can never be
  * synced does not hold the others here.
+ *
+ * The list holds `looseKey`s. Another device may rename the folder a note was
+ * put back into, in nothing but capitals, and sync then does the same here
+ * before it looks at the notes; it is still the same note.
  */
+import { looseKey } from "../sync/plan";
 import { vaultKey } from "./session";
 
 const STORAGE_KEY = "doc-md-put-back";
@@ -37,17 +42,17 @@ function write(vaultPath: string, paths: ReadonlySet<string>): void {
   }
 }
 
-/** Vault-relative, `/`-separated paths, as sync names them. */
+/** Vault-relative, `/`-separated, as sync names them, and each as its `looseKey`. */
 export function putBackPaths(vaultPath: string): ReadonlySet<string> {
   const paths = readAll()[vaultKey(vaultPath)];
-  return new Set(Array.isArray(paths) ? paths : []);
+  return new Set(Array.isArray(paths) ? paths.map(looseKey) : []);
 }
 
-export function rememberPutBack(vaultPath: string, paths: Iterable<string>): void {
-  write(vaultPath, new Set([...putBackPaths(vaultPath), ...paths]));
+export function rememberPutBack(vaultPath: string, paths: string[]): void {
+  write(vaultPath, new Set([...putBackPaths(vaultPath), ...paths.map(looseKey)]));
 }
 
-/** Both sides have these now: from here on, a delete on another device counts again. */
+/** Both sides agree on these (`looseKey`s) now: from here on, a delete on another device counts again. */
 export function settlePutBack(vaultPath: string, paths: ReadonlySet<string>): void {
   if (paths.size === 0) return;
   write(vaultPath, new Set([...putBackPaths(vaultPath)].filter((path) => !paths.has(path))));

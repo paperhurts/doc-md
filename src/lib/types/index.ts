@@ -36,6 +36,8 @@ export interface DeletedNote {
 export interface DeletedOutcome {
   done: string | null;
   error: string | null;
+  /** For a delete, with `error`: there was no note there any more. */
+  gone?: boolean;
 }
 
 export interface GraphNode {

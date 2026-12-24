@@ -187,6 +187,46 @@ describe("deleteNotes", () => {
     expect((await mockBackend.deletedList()).map((n) => n.text)).toEqual(["a thought"]);
   });
 
+  it("nor does it take the next one along, when its name was taken meanwhile", async () => {
+    const written = busy();
+    const draft = vaultStore.createDraft(`${V}\\inbox`)!;
+    vaultStore.updateContent(draft.path, "to be deleted");
+    // From another device, in the same minute, and not listed yet
+    mockBackend.setExternal(draft.path, "from the Mac");
+    const deleting = vaultStore.deleteNotes([draft.path]);
+    const next = vaultStore.createDraft(`${V}\\inbox`)!;
+    vaultStore.updateContent(next.path, "the next thought");
+    written();
+    expect((await deleting).failed).toEqual([]);
+    expect(vaultStore.openFiles.map((f) => f.content)).toEqual(["the next thought"]);
+    await vaultStore.saveAll();
+    const texts = await Promise.all(mockBackend.allFiles().map((f) => onDisk(f.path).catch(() => "a picture")));
+    expect(texts.filter((text) => ["from the Mac", "the next thought", "to be deleted"].includes(text)).sort()).toEqual([
+      "from the Mac",
+      "the next thought",
+    ]);
+    expect((await mockBackend.deletedList()).map((n) => n.text)).toEqual(["to be deleted"]);
+  });
+
+  it("keeps what is being typed on a board, too", async () => {
+    await vaultStore.openFile(IDEAS, "Ideas.md");
+    vaultStore.openFiles[0].typing = () => {
+      vaultStore.openFiles[0].typing = undefined;
+      vaultStore.updateContent(IDEAS, "typed on a card");
+    };
+    await vaultStore.deleteNotes([IDEAS]);
+    expect((await mockBackend.deletedList())[0].text).toBe("typed on a card");
+  });
+
+  it("a note that is gone already is not said to be where it was", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await mockBackend.deleteFile(IDEAS); // by a sync pass that is still running
+    const { ids, failed } = await vaultStore.deleteNotes([IDEAS, BOOKS]);
+    expect({ kept: ids.length, failed }).toEqual({ kept: 1, failed: [] });
+    expect(vaultStore.notes.map((n) => n.path)).not.toContain(IDEAS);
+    expect(linkIndex.getContent(IDEAS)).toBeUndefined();
+  });
+
   it("a new note that cannot be saved comes back with its text, once", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const draft = vaultStore.createDraft(`${V}\\inbox`)!;
@@ -352,14 +392,42 @@ describe("editNotes", () => {
     expect(linkIndex.getContent(IDEAS)).toBe(both);
   });
 
-  it.each([true, false])("leaves it to the caller to say what failed (note open: %s)", async (open) => {
+  it("leaves it to the caller to say which notes were not changed", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    if (open) await vaultStore.openFile(IDEAS, "Ideas.md");
     vi.spyOn(mockBackend, "writeFile").mockRejectedValue(new Error("disk full"));
     expect(await vaultStore.editNotes([IDEAS], pin)).toEqual({ failed: [IDEAS] });
     expect(dialogStore.current).toBeNull();
-    // Said once is enough: the auto-save that tries again does not repeat it
-    expect(vaultStore.openFiles.map((f) => f.saveFailed)).toEqual(open ? [true] : []);
+  });
+
+  it("an open note that cannot be saved is changed on the screen, and the user hears that it is not saved (#257)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await vaultStore.openFile(IDEAS, "Ideas.md");
+    vaultStore.updateContent(IDEAS, "typed just now");
+    vi.spyOn(mockBackend, "writeFile").mockRejectedValue(new Error("disk full"));
+    expect(await vaultStore.editNotes([IDEAS], pin)).toEqual({ failed: [] });
+    expect(isPinned(vaultStore.openFiles[0].content)).toBe(true);
+    expect(dialogStore.current?.title).toMatch(/^Ideas\.md could not be saved: .*What you typed is still here/);
+  });
+
+  it.each([true, false])("a label list that cannot be changed safely does not stop the others (note open: %s)", async (open) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockBackend.setExternal(IDEAS, "---\ntags: [a, b] # mine\n---\n\ntext\n");
+    if (open) await vaultStore.openOnly(IDEAS, "Ideas.md");
+    const label = (content: string) => addLabel(content, "new");
+    expect(await vaultStore.editNotes([IDEAS, BOOKS], label)).toEqual({ failed: [IDEAS] });
+    expect(await onDisk(BOOKS)).toContain("new");
+    expect(linkIndex.getContent(BOOKS)).toContain("new");
+    expect(dialogStore.current).toBeNull();
+  });
+
+  it("a note that is opened before its turn comes shows the change", async () => {
+    const written = busy();
+    const editing = vaultStore.editNotes([IDEAS], pin);
+    const opening = vaultStore.openOnly(IDEAS, "Ideas.md");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    written();
+    await Promise.all([editing, opening]);
+    expect(isPinned(vaultStore.openFiles[0].content)).toBe(true);
   });
 
   it("a note that was opened while this waited its turn is changed as well", async () => {

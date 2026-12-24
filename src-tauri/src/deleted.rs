@@ -21,7 +21,8 @@
 //! - **A note is moved or left alone.** If it cannot be moved here it stays
 //!   in the vault and the caller hears why. It is never removed instead.
 //! - **Putting back replaces nothing.** A name that is in use by now gets a
-//!   number.
+//!   number. Names that differ only in capitals are one name, for folders too,
+//!   on every disk: other devices can hold only one of them (#184, #206).
 //! - **What is kept can always be found.** `info.json` is written before the
 //!   note moves. If it cannot be read later, the note is still listed and is
 //!   put back at the top of the vault.
@@ -34,9 +35,11 @@
 //!   never sees or names a path in here. Links are not followed.
 //! - Main window only.
 
+use crate::commands::files::is_skipped_name;
 use crate::commands::vault::{resolve_within, VaultState};
 use crate::sync::{blocking, current_vault, files};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::fs;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
@@ -87,13 +90,15 @@ pub struct DeletedNote {
 pub struct Outcome {
     done: Option<String>,
     error: Option<String>,
+    /// For a delete, with `error`: there was no note there any more.
+    gone: bool,
 }
 
 impl From<Result<String, String>> for Outcome {
     fn from(result: Result<String, String>) -> Self {
         match result {
-            Ok(done) => Outcome { done: Some(done), error: None },
-            Err(error) => Outcome { done: None, error: Some(error) },
+            Ok(done) => Outcome { done: Some(done), error: None, gone: false },
+            Err(error) => Outcome { done: None, error: Some(error), gone: false },
         }
     }
 }
@@ -225,6 +230,22 @@ fn put(root: &Path, bin: &Path, path: &str, now: u64, next: &mut u32) -> Result<
     }
 }
 
+/// `put` for many notes, each by itself. A note that somebody else took away
+/// before its turn is told from one that is still there and could not be moved.
+fn put_all(root: &Path, bin: &Path, paths: &[String], now: u64) -> Vec<Outcome> {
+    let mut next = 1;
+    let nothing_at = |path: &str| fs::symlink_metadata(path).is_err_and(|e| e.kind() == ErrorKind::NotFound);
+    paths
+        .iter()
+        .map(|path| {
+            let outcome = Outcome::from(put(root, bin, path, now, &mut next));
+            // With the notes folder itself out of reach, nobody knows
+            let gone = outcome.error.is_some() && nothing_at(path) && is_real_dir(root);
+            Outcome { gone, ..outcome }
+        })
+        .collect()
+}
+
 /// `put` for the one note a sync pass is deleting, because another device did.
 pub(crate) fn put_one(root: &Path, bin: &Path, path: &str) -> Result<(), String> {
     put(root, bin, path, millis(SystemTime::now()), &mut 1).map(|_| ())
@@ -320,16 +341,51 @@ fn restore(root: &Path, bin: &Path, id: &str) -> Result<String, String> {
     Err(format!("The note could not be put back: {}", trouble))
 }
 
+/// The names in a folder; none if there is no such folder.
+fn names_in(dir: &Path) -> Vec<String> {
+    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+    entries.filter_map(|entry| entry.file_name().into_string().ok()).collect()
+}
+
+/// The folder `rel` (vault-relative, "" for the top) as the disk spells it
+/// now: another device may have renamed it, in nothing but capitals, while
+/// the note was away. A second folder beside it would never reach a computer.
+fn folder_as_on_disk(root: &Path, rel: &str) -> String {
+    let mut dir = root.to_path_buf();
+    let mut spelled = Vec::new();
+    for part in rel.split('/').filter(|part| !part.is_empty()) {
+        let names = names_in(&dir);
+        let mut alike = names.iter().filter(|name| {
+            name.to_lowercase() == part.to_lowercase() && !is_skipped_name(name) && is_real_dir(&dir.join(name))
+        });
+        let now = match (alike.next(), alike.next()) {
+            (Some(one), None) => one.clone(),
+            // Not there, or more than one of them is: as it was
+            _ => part.to_string(),
+        };
+        dir.push(&now);
+        spelled.push(now);
+    }
+    spelled.join("/")
+}
+
 fn restore_at(root: &Path, item: &Path, home: &str) -> Result<String, String> {
     // A plain path downwards, or it is no place to put a note
     files::resolve(root, home).map_err(|_| "its folder cannot be used".to_string())?;
+    let (folder, name) = home.rsplit_once('/').unwrap_or(("", home));
+    let folder = folder_as_on_disk(root, folder);
+    let home = if folder.is_empty() { name.to_string() } else { format!("{folder}/{name}") };
+    let taken: HashSet<String> = names_in(&root.join(&folder)).iter().map(|name| name.to_lowercase()).collect();
     for n in 1..=9_999u32 {
-        let rel = numbered(home, n);
+        if taken.contains(&numbered(name, n).to_lowercase()) {
+            continue;
+        }
+        let rel = numbered(&home, n);
         // Refuses `..`, links, and anything that is not inside the vault
         let target = match files::inside(root, &rel) {
             Ok(target) => target,
-            // On a disk where capitals do not tell names apart, "note.md" is
-            // reported as spelled differently when "Note.md" is there: taken
+            // The disk takes it for another name that is there (they may
+            // differ in more than capitals): taken
             Err(_) if fs::symlink_metadata(root.join(&rel)).is_ok() => continue,
             Err(_) => return Err("its folder cannot be used".to_string()),
         };
@@ -456,12 +512,7 @@ pub async fn deleted_put(
     main_window_only(&window)?;
     let vault = current_vault(&vault_state).await?;
     let bin = all_deleted(&app)?.join(&vault.id);
-    blocking(move || {
-        let now = millis(SystemTime::now());
-        let mut next = 1;
-        Ok(paths.iter().map(|path| put(&vault.root, &bin, path, now, &mut next).into()).collect())
-    })
-    .await
+    blocking(move || Ok(put_all(&vault.root, &bin, &paths, millis(SystemTime::now())))).await
 }
 
 /// What is in Recently deleted for the open vault, the last deleted first.
@@ -614,13 +665,50 @@ mod tests {
     }
 
     #[test]
-    fn a_name_that_differs_only_in_capitals_is_taken_where_the_disk_says_so() {
+    fn a_name_that_differs_only_in_capitals_is_taken() {
+        // On every disk: a computer could not hold both, and would leave one out
         let p = place("capitals");
         let id = p.put(&p.note("ideas.md", "old")).unwrap();
         p.note("Ideas.md", "new");
-        let same = p.root.join("IDEAS.MD").exists();
-        assert_eq!(p.restore(&id).unwrap(), if same { "ideas 2.md" } else { "ideas.md" });
+        assert_eq!(p.restore(&id).unwrap(), "ideas 2.md");
         assert_eq!(p.read("Ideas.md"), "new");
+    }
+
+    #[test]
+    fn a_folder_that_has_other_capitals_by_now_is_the_same_folder() {
+        let p = place("folder-capitals");
+        let id = p.put(&p.note("inbox/lists/a.md", "old")).unwrap();
+        fs::remove_dir_all(p.root.join("inbox")).unwrap();
+        p.note("Inbox/Lists/b.md", "other");
+        assert_eq!(p.restore(&id).unwrap(), "Inbox/Lists/a.md");
+        assert_eq!(names_in(&p.root), ["Inbox"]);
+        assert_eq!(p.read("Inbox/Lists/a.md"), "old");
+    }
+
+    #[test]
+    fn a_folder_that_doc_md_never_shows_is_no_place_for_a_note() {
+        let p = place("folder-hidden");
+        let id = p.put(&p.note("Target/a.md", "old")).unwrap();
+        fs::remove_dir_all(p.root.join("Target")).unwrap();
+        fs::create_dir(p.root.join("target")).unwrap();
+        let path = p.restore(&id).unwrap();
+        assert!(!path.starts_with("target/"), "{path}");
+        assert_eq!(p.read(&path), "old");
+    }
+
+    #[test]
+    fn a_note_that_is_not_there_any_more_is_told_from_one_that_could_not_be_moved() {
+        let p = place("gone");
+        let path = p.note("a.md", "x");
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(p.root.join("folder")).unwrap();
+        let folder = p.root.join("folder").to_string_lossy().into_owned();
+        let outcomes = put_all(&p.root, &p.bin, &[path, folder], NOW);
+        assert_eq!(outcomes.iter().map(|o| (o.done.is_some(), o.gone)).collect::<Vec<_>>(), [(false, true), (false, false)]);
+        // The notes folder itself out of reach says nothing about the note
+        let elsewhere = p.root.join("not-here");
+        let outcomes = put_all(&elsewhere, &p.bin, &[elsewhere.join("a.md").to_string_lossy().into_owned()], NOW);
+        assert!(!outcomes[0].gone);
     }
 
     #[test]

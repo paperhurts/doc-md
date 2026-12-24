@@ -752,9 +752,13 @@ async function runAttempt(
   await saveProgress(at, base);
   // One by one, and only what was compared: a note that could not be read, or
   // that is left for the next pass, still has its old base
-  result.putBackSettled = [...(config.putBack ?? [])].filter(
-    (path) => !at.excluded.has(path) && at.localNow.get(path) === at.remoteNow.get(path),
-  );
+  if (config.putBack?.size) {
+    const differs = [...at.localNow.keys(), ...at.remoteNow.keys()].filter(
+      (path) => at.localNow.get(path) !== at.remoteNow.get(path),
+    );
+    const open = new Set([...at.excluded.keys(), ...differs].map(looseKey));
+    result.putBackSettled = [...config.putBack].filter((key) => !open.has(key));
+  }
   return "done";
 }
 
@@ -926,11 +930,16 @@ async function applyRemoteChanges(at: Attempt, actions: Action[]): Promise<void>
   // A note renamed or moved on another device arrives as a new file and a
   // delete. So: did a note with this text arrive since the last sync, and is
   // it on both sides now? A note that was here all along is another note,
-  // also when it says the same (many are only a title). Each arrival accounts
-  // for one delete; when there are too few, none of them counts as moved
+  // also when it says the same (many are only a title), and one that was out
+  // of sight for a while was here all along. Each arrival accounts for one
+  // delete; when there are too few, none of them counts as moved
+  const back = new Set(at.local.lostSight);
   const arrived = tally(
     [...at.localNow]
-      .filter(([path, sha]) => isNotePath(path) && at.state.base[path] !== sha && at.remoteNow.get(path) === sha)
+      .filter(
+        ([path, sha]) =>
+          isNotePath(path) && !back.has(path) && at.state.base[path] !== sha && at.remoteNow.get(path) === sha,
+      )
       .map(([, sha]) => sha),
   );
   const going = tally(deletes.map((action) => action.localSha));

@@ -208,7 +208,7 @@ export type Action =
  * Decide what to do with every path, given what both sides had at the last
  * sync (`base`) and what each has now. Paths where nothing changed produce
  * no action. An edit always beats a delete: the edited file comes back. So
- * does a file the user put back after deleting it (`putBack`): the delete
+ * does a file the user put back after deleting it (`putBack`, `looseKey`s): the delete
  * that is missing it in the repo may well be our own, from a pass that was
  * cut off before it could update the base.
  */
@@ -216,7 +216,7 @@ export function plan(
   base: Manifest,
   local: Manifest,
   remote: Manifest,
-  putBack: ReadonlySet<RelPath> = new Set(),
+  putBack: ReadonlySet<string> = new Set(),
 ): Action[] {
   const paths = new Set<RelPath>([...base.keys(), ...local.keys(), ...remote.keys()]);
   const actions: Action[] = [];
@@ -232,7 +232,7 @@ export function plan(
     } else if (l === b) {
       // Only the repo changed
       if (r !== undefined) actions.push({ kind: "pull", path, sha: r, localSha: l ?? null });
-      else if (putBack.has(path)) actions.push({ kind: "push", path, sha: l as Sha });
+      else if (putBack.has(looseKey(path))) actions.push({ kind: "push", path, sha: l as Sha });
       else actions.push({ kind: "pullDelete", path, localSha: l as Sha });
     } else if (r === b) {
       // Only this device changed
