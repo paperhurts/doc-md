@@ -1,4 +1,20 @@
-# Windows: an installer of the current `main` for your PC (2026-12-23). Built and checked; installing it is yours
+# #180: sync could start before you had agreed to the preview. Fixed, and merged on your word (2026-12-24)
+
+You saw the "Name of this computer" field flash by after Connect. Behind it: from the moment your token was stored until the preview ("Combine and sync") was ready, doc-md already counted as connected. In that gap Sync now, switching back to the window, the once-a-minute check, an edit, or putting the phone app away could start a sync that nobody had agreed to. The phone and the Mac have the same code.
+
+**What is different:** nothing is uploaded or downloaded until you choose Combine and sync. Until then the form stays up and says "Checking…".
+
+**Cancel and Disconnect had the same gap,** found by an automatic security check before the merge: if removing the token was slow or failed, doc-md could carry on syncing after you had said no. Now both stop syncing at once. If the token cannot be removed, doc-md says so and tries again the next time it starts.
+
+**Checked:** 22 new tests that try each of those five ways during the preview, during Cancel and after a Cancel that failed; 20 of them failed before the fix. All 1173 frontend tests and the build pass.
+
+**Not checked by hand,** and I would not ask you to: it takes a disconnect and a new connect with your token. If you connect another device some day, the field should no longer flash.
+
+**Nothing left for you.** Your installed app on the PC, the phone and the Mac get it with their next build; you are already connected there, so the gap cannot come up again unless you reconnect.
+
+---
+
+# Windows: an installer of the current `main` for your PC (2026-12-23). DONE: you installed it and connected sync on 2026-12-24
 
 You said "Build it". Your installed doc-md is 0.3.0 from August: no sync, no Keep import, none of the keyboard and file-tree fixes of 2026-12-21. This installer holds `main` at `475f380`.
 
@@ -13,7 +29,7 @@ You said "Build it". Your installed doc-md is 0.3.0 from August: no sync, no Kee
 
 **To go back:** run the 0.3.0 installer from the releases page.
 
-**Checked on the PC:** 1151 frontend and 146 Rust tests on `475f380`; the built program itself, started with its own separate browser data: it lists the test folder, opens a note, the palette and Settings take the keyboard and Esc puts the cursor back where it was, no console errors; no note changed. **Not checked:** running the installer, and sync from the installed app on Windows.
+**Checked on the PC:** 1151 frontend and 146 Rust tests on `475f380`; the built program itself, started with its own separate browser data: it lists the test folder, opens a note, the palette and Settings take the keyboard and Esc puts the cursor back where it was, no console errors; no note changed. **You did the rest on 2026-12-24:** the installer ran over 0.3.0, the app opened, and the first sync from Windows went through.
 
 ---
 

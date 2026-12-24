@@ -27,7 +27,8 @@
   let token = $state("");
 
   const pending = $derived(syncStore.pending);
-  const connected = $derived(syncStore.status.connected);
+  /** Connected and agreed to; not yet while "Checking…" is up (#180). */
+  const connected = $derived(syncStore.active);
   /** Set when the keychain was not read, so the connection is not known: how it went. */
   const unread = $derived(syncStore.status.keychain === "ok" ? null : syncStore.status.keychain);
   const summary = $derived(syncStore.summary);

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Settings → Sync on desktop (#21), against the mock backend.
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount, unmount, flushSync, tick } from "svelte";
 import SyncSettings from "./SyncSettings.svelte";
 import SyncNotice from "./SyncNotice.svelte";
@@ -9,7 +9,7 @@ import { vaultStore } from "../stores/vault.svelte";
 import { settingsStore } from "../stores/settings.svelte";
 import { dialogStore } from "../stores/dialogs.svelte";
 import { resetMock } from "../services/mock";
-import { MOCK_ASLEEP, MOCK_DENIED, mockKeychain } from "../services/mockSync";
+import { MOCK_ASLEEP, MOCK_DENIED, mockKeychain, mockSync } from "../services/mockSync";
 
 const TOKEN = "github_pat_TESTONLY_not_a_real_token_1234567890";
 
@@ -89,6 +89,25 @@ describe("Settings → Sync (desktop)", () => {
     expect(text()).toContain("This computer has");
     expect(text()).toContain("Nothing is deleted or overwritten.");
     expect(target.innerHTML).not.toContain(TOKEN);
+  });
+
+  it("keeps the form up while the preview is worked out; the connected screen does not flash by (#180)", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const scan = mockSync.scan.bind(mockSync);
+    const spy = vi.spyOn(mockSync, "scan").mockImplementationOnce(() => held.then(scan));
+    await connect();
+    expect(spy).toHaveBeenCalled();
+
+    expect(q("#sync-device")).toBeNull();
+    expect(button("Sync now")).toBeUndefined();
+    expect(q("#sync-repo")).not.toBeNull();
+    expect(button("Checking…")?.disabled).toBe(true);
+
+    release();
+    await settle();
+    expect(button("Combine and sync")).toBeDefined();
+    spy.mockRestore();
   });
 
   it("warns about a token that is not fine-grained", async () => {
