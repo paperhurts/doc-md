@@ -69,14 +69,12 @@
     if (!renameValue.trim() || renameValue.trim() === entry.name) return;
     // What no file name can have is taken out (#202). It may lead into a folder
     const parts = legalPath(renameValue);
-    const newName = parts.join("/");
-    if (!newName || newName === entry.name) return;
-
-    const newPath = joinPath(dirname(entry.path), ...parts);
-    if (!(await vaultStore.renameNote(entry.path, newPath))) {
-      // Most often the name is taken: a rename never replaces another file
-      await dialogStore.alert(`Couldn't rename to "${newName}". Is that name already in use?`);
+    if (parts.length === 0) {
+      await dialogStore.alert(`Nothing can be called "${renameValue.trim()}".`);
+      return;
     }
+    if (parts.join("/") === entry.name) return;
+    await vaultStore.renameNote(entry.path, joinPath(dirname(entry.path), ...parts));
   }
 
   function handleRenameKeydown(e: KeyboardEvent) {

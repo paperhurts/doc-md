@@ -4,6 +4,16 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 use tokio::sync::Mutex;
 
+fn refuse_streams(path: &str) -> Result<(), String> {
+    let into_a_stream = |part: std::path::Component| {
+        matches!(part, std::path::Component::Normal(name) if name.to_string_lossy().contains(':'))
+    };
+    if cfg!(windows) && Path::new(path).components().any(into_a_stream) {
+        return Err(format!("A name cannot contain \":\" on Windows: {}", path));
+    }
+    Ok(())
+}
+
 /// Validate that a filesystem path is within the vault boundary.
 /// For paths that don't exist yet (a first screenshot into a not-yet-created
 /// attachments/ folder), canonicalize the nearest EXISTING ancestor and
@@ -16,12 +26,7 @@ use tokio::sync::Mutex;
 /// file but a hidden stream of one called `Meeting`: it can be written and
 /// read, and no list ever shows it (#202).
 pub(crate) fn canonicalize_or_parent(path: &str) -> Result<PathBuf, String> {
-    let into_a_stream = |part: std::path::Component| {
-        matches!(part, std::path::Component::Normal(name) if name.to_string_lossy().contains(':'))
-    };
-    if cfg!(windows) && Path::new(path).components().any(into_a_stream) {
-        return Err(format!("A name cannot contain \":\" on Windows: {}", path));
-    }
+    refuse_streams(path)?;
     if let Ok(canon) = fs::canonicalize(path) {
         return Ok(canon);
     }
@@ -62,6 +67,19 @@ pub(crate) fn resolve_within(vault_root: &Path, path: &str) -> Result<PathBuf, S
         return Err(format!("Path is outside the vault: {}", path));
     }
     Ok(requested)
+}
+
+/// The same for what is deleted or renamed: the entry at `path` itself. Only
+/// the folder it is in is resolved. Its own name stays as it was typed, so
+/// that a link is a link and not what it leads to (#218), and so that a new
+/// name may differ from the old one in nothing but its capitals (#220).
+pub(crate) fn entry_within(vault_root: &Path, path: &str) -> Result<PathBuf, String> {
+    refuse_streams(path)?;
+    let entry = Path::new(path);
+    let (Some(folder), Some(name)) = (entry.parent(), entry.file_name()) else {
+        return Err(format!("Cannot resolve path: {}", path));
+    };
+    Ok(resolve_within(vault_root, &folder.to_string_lossy())?.join(name))
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -223,7 +241,7 @@ pub async fn set_current_vault(
 #[cfg(test)]
 mod tests {
     use super::{
-        canonicalize_or_parent, ensure_vault_dir, resolve_within, VaultConfig, VaultState,
+        canonicalize_or_parent, ensure_vault_dir, entry_within, resolve_within, VaultConfig, VaultState,
         MOBILE_VAULT_NAME,
     };
     use std::fs;
@@ -313,10 +331,26 @@ mod tests {
             let refused = |name: &str| resolve_within(&canonical, &dir.join(name).to_string_lossy()).unwrap_err();
             assert!(refused("Meeting: plan.md").contains("cannot contain"), "{}", refused("Meeting: plan.md"));
             assert!(refused("New: folder\\Plan.md").contains("cannot contain"));
+            let entry = dir.join("Meeting: plan.md");
+            assert!(entry_within(&canonical, &entry.to_string_lossy()).unwrap_err().contains("cannot contain"));
             // The one after the drive letter is none in a name
             assert!(resolve_within(&canonical, &dir.join("Plan.md").to_string_lossy()).is_ok());
         }
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_entry_is_something_in_the_vault() {
+        let base = unique_temp_dir("entry");
+        let root = fs::canonicalize(&base).unwrap().join("vault");
+        fs::create_dir_all(&root).unwrap();
+        let entry = |path: std::path::PathBuf| entry_within(&root, &path.to_string_lossy());
+        assert_eq!(entry(root.join("New").join("Plan.md")), Ok(root.join("New").join("Plan.md")));
+        // Neither the vault itself, nor anything beside or above it
+        for outside in [root.clone(), root.join(".."), root.join("..").join("x.md"), root.join("sub").join(".."), base.join("x.md")] {
+            assert!(entry(outside.clone()).is_err(), "{}", outside.display());
+        }
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

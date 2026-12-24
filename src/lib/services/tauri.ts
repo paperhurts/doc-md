@@ -2,7 +2,6 @@ import { invoke } from "@tauri-apps/api/core";
 import type { FileRead, VaultEntry } from "../types";
 import { isTauri } from "./env";
 import { mockBackend } from "./mock";
-import { plainPaths } from "./vaultTree";
 
 // Outside Tauri (plain browser, Vitest) every command is served by the
 // in-memory mock backend so the full UI remains usable and testable.
@@ -19,15 +18,14 @@ export async function setCurrentVault(path: string): Promise<{ path: string; nam
 }
 
 // File commands
+/**
+ * Everything in a folder. Each path begins with `vaultPath` as it is given
+ * here, whatever the folder's real path is: open notes, the indexes and the
+ * tree's own highlight compare paths with `===` (#144, #222).
+ */
 export async function listFiles(vaultPath: string): Promise<VaultEntry[]> {
-  const entries: VaultEntry[] = isTauri()
-    ? await invoke("list_files", { vaultPath })
-    : await mockBackend.listFiles(vaultPath);
-  // On Windows the backend lists `\\?\C:\…`. This is the one place the tree
-  // comes in, so it is the one place the prefix comes off: everything after
-  // it (open notes, the indexes, the tree's own highlight) compares paths
-  // with `===` and has to see a single spelling (#144).
-  return plainPaths(entries);
+  if (!isTauri()) return mockBackend.listFiles(vaultPath);
+  return await invoke("list_files", { vaultPath });
 }
 
 export async function readFile(filePath: string): Promise<string> {

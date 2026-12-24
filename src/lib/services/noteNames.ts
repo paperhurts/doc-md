@@ -1,3 +1,5 @@
+import { noteExt } from "./paths";
+
 /**
  * File-name rules for notes created or renamed in the app.
  *
@@ -55,13 +57,20 @@ function legalName(raw: string): string {
   return name;
 }
 
+/** Build folders, which the file list and sync leave out (`is_skipped_name` in Rust). */
+const NOT_LISTED = /^(node_modules|target)$/;
+
 /**
  * The same for a name that may lead into folders ("Work/Plan"): the parts of
  * the path, none if nothing usable is left. It cannot lead out of the folder
- * it starts in.
+ * it starts in, nor to where no list shows it (#217). `ending` is for a file
+ * that is typed without one.
  */
-export function legalPath(raw: string): string[] {
-  return raw.split(/[\\/]/).map(legalName).filter(Boolean);
+export function legalPath(raw: string, ending = ""): string[] {
+  const parts = raw.split(/[\\/]/).map(legalName).filter(Boolean);
+  const last = parts.pop();
+  if (last === undefined) return [];
+  return [...parts, noteExt(last) ? last : last + ending].map((name) => name.replace(NOT_LISTED, "$&_"));
 }
 
 /** Stem for an untitled note: `YYYY-MM-DD HHmm` in local time. */

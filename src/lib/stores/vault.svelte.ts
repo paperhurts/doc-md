@@ -119,7 +119,7 @@ class VaultStore {
   /** Counts what was asked to the front: of two notes on their way, the one asked for last gets there. */
   private asked = 0;
   /** How many notes have been closed and are not saved yet. */
-  private closing = 0;
+  private closing = new Set<OpenFile>();
   /** Tail of the downloads sync makes. They take turns too, but not with the writes. */
   private downloads: Promise<unknown> = Promise.resolve();
   /** Tail of the `openVault` queue: the backend is told one vault at a time, so the last choice wins. */
@@ -458,7 +458,7 @@ class VaultStore {
     for (;;) {
       const failed = await this.flushAll();
       const more = this.openFiles.some((file) => this.isUnsaved(file) && !failed.includes(file));
-      if (!more && this.closing === 0) return failed.map((file) => file.name);
+      if (!more && this.closing.size === 0) return failed.map((file) => file.name);
     }
   }
 
@@ -473,7 +473,7 @@ class VaultStore {
 
   /** Something typed is not on disk yet. */
   hasUnsaved(): boolean {
-    return this.closing > 0 || this.openFiles.some((file) => this.isUnsaved(file));
+    return this.closing.size > 0 || this.openFiles.some((file) => this.isUnsaved(file));
   }
 
   async saveFile(path: string) {
@@ -553,6 +553,9 @@ class VaultStore {
     if (this.activeFilePath === oldPath) this.activeFilePath = newPath;
     file.path = newPath;
     file.name = basename(newPath);
+    // Whoever opens it there waits for what is still being written (#197)
+    const write = this.lastWrite.get(pathKey(oldPath));
+    if (write) this.lastWrite.set(pathKey(newPath), write);
     // Its auto-save would look for the note under the old path (#208)
     if (this.saveTimers.has(oldPath)) {
       this.cancelSave(oldPath);
@@ -565,10 +568,14 @@ class VaultStore {
     return this.openFiles.find((f) => pathKey(f.path) === pathKey(path));
   }
 
-  /** The open notes that go along when `path`, a note or a folder, is moved or deleted. */
+  /**
+   * The open notes that go along when `path`, a note or a folder, is moved or
+   * deleted. One that is closed but not saved yet goes along, too: it would be
+   * written to where it was (#208).
+   */
   private openBelow(path: string): OpenFile[] {
     const key = pathKey(path);
-    return this.openFiles.filter((f) => pathKey(f.path) === key || pathKey(f.path).startsWith(`${key}/`));
+    return [...this.openFiles, ...this.closing].filter((f) => pathKey(f.path) === key || pathKey(f.path).startsWith(`${key}/`));
   }
 
   /**
@@ -586,13 +593,17 @@ class VaultStore {
     }
   }
 
-  /** Names already in use in a folder, open drafts included. */
+  /** Names already in use in a folder, also by open notes that are not on disk, or not listed yet (#219). */
   private namesIn(dir: string): string[] {
     if (!this.vault) return [];
-    const drafts = this.openFiles
-      .filter((f) => f.draft && pathKey(dirname(f.path)) === pathKey(dir))
-      .map((f) => f.name);
-    return [...childNames(this.tree, this.vault.path, dir), ...drafts];
+    const open = this.openFiles.filter((f) => pathKey(dirname(f.path)) === pathKey(dir)).map((f) => f.name);
+    return [...childNames(this.tree, this.vault.path, dir), ...open];
+  }
+
+  /** Give an open note a free name: another note has its own. */
+  private moveAside(file: OpenFile) {
+    const dir = dirname(file.path);
+    this.retarget(file, joinPath(dir, uniqueFileName(noteStem(file.path), noteExt(file.path), this.namesIn(dir))));
   }
 
   private dropOpenFile(path: string) {
@@ -651,12 +662,14 @@ class VaultStore {
   /**
    * Rename (or move) a note or a folder. Edits still waiting on auto-save are
    * written under the old name first, and the open notes go along. Never
-   * replaces an existing file: the backend refuses, and this resolves false.
+   * replaces an existing file: the backend refuses. If it fails, the user is
+   * told why, and this resolves to false.
    */
   async renameNote(oldPath: string, newPath: string): Promise<boolean> {
+    const { vault } = this;
     // The user may have typed the folder it goes to
-    const dir = this.vault && toRelative(this.vault.path, dirname(newPath));
-    if (this.vault && dir) newPath = joinPath(dirAsOnDisk(this.tree, this.vault.path, dir), basename(newPath));
+    const dir = vault && toRelative(vault.path, dirname(newPath));
+    if (vault && dir) newPath = joinPath(dirAsOnDisk(this.tree, vault.path, dir), basename(newPath));
     const openFile = this.openAt(oldPath);
     const isNote = !(findEntry(this.tree, oldPath)?.is_dir ?? false) && noteExt(oldPath) !== "";
     let onDisk = true;
@@ -668,8 +681,16 @@ class VaultStore {
         // Not on disk yet: only the name it will be saved under changes
         onDisk = !openFile?.draft;
         if (onDisk) await renameFile(oldPath, newPath);
+        const moved = this.openBelow(oldPath);
+        // The disk had nothing by the new name: another program deleted what
+        // is still open under it here (#219)
+        for (const file of this.openBelow(newPath)) {
+          if (moved.includes(file)) continue;
+          if (file.draft || file.dirty) this.moveAside(file);
+          else this.dropOpenFile(file.path);
+        }
         // Before anything else is written: it has to go to the new place
-        for (const file of this.openBelow(oldPath)) this.retarget(file, newPath + file.path.slice(oldPath.length));
+        for (const file of moved) this.retarget(file, newPath + file.path.slice(oldPath.length));
         if (openFile?.draft) {
           openFile.titled = true;
           openFile.dirty = true;
@@ -678,6 +699,7 @@ class VaultStore {
       }, oldPath, newPath);
     } catch (e) {
       console.error("Failed to rename note:", e);
+      if (!this.hasLeft(vault)) void dialogStore.alert(`${basename(oldPath)} could not be renamed: ${reason(e)}`);
       return false;
     }
     if (!onDisk) return true;
@@ -711,11 +733,12 @@ class VaultStore {
   /**
    * Rename a note to the title the user typed, in the same folder. The title
    * is made a legal file name and numbered if another note has it. Resolves
-   * to the note's path afterwards (unchanged for an empty or identical
-   * title), or null when the rename failed.
+   * to the note's path afterwards (unchanged for an empty, unusable or
+   * identical title), or null when the rename failed; the user is told.
    */
   async renameToTitle(path: string, rawTitle: string): Promise<string | null> {
     const stem = sanitizeTitle(rawTitle);
+    if (!stem && rawTitle.trim()) void dialogStore.alert(`A note cannot be called "${rawTitle.trim()}".`);
     if (!stem || stem === noteStem(path)) return path;
     const dir = dirname(path);
     const name = uniqueFileName(stem, noteExt(path) || ".md", this.namesIn(dir), basename(path));
@@ -994,16 +1017,16 @@ class VaultStore {
   async createNote(name: string, template?: string, folder?: string): Promise<string | null> {
     const { vault } = this;
     if (!vault) return null;
-    const folders = legalPath(name);
+    const folders = legalPath(name, ".md");
     const last = folders.pop();
     if (!last) {
       void dialogStore.alert(`A note cannot be called "${name}".`);
       return null;
     }
     const typedDir = [toRelative(vault.path, folder ?? vault.path) ?? "", ...folders].join("/");
-    const dir = dirAsOnDisk(this.tree, vault.path, typedDir);
     try {
-      const fileName = uniqueFileName(noteStem(last), noteExt(last) || ".md", this.namesIn(dir));
+      const dir = await this.typedDir(vault, typedDir);
+      const fileName = uniqueFileName(noteStem(last), noteExt(last), this.namesIn(dir));
       const filePath = await createFree(joinPath(dir, fileName), (path) =>
         applyTemplate(template ?? NEW_NOTE_TEMPLATE, getTemplateVars(noteStem(path))),
       );
@@ -1017,6 +1040,12 @@ class VaultStore {
       if (!this.hasLeft(vault)) void dialogStore.alert(`"${name}" could not be created: ${reason(e)}`);
       return null;
     }
+  }
+
+  /** `dirAsOnDisk`, which has to know the folders: also right after the start, before they are listed (#206). */
+  private async typedDir(vault: VaultConfig, typed: string): Promise<string> {
+    if (!this.listed) await this.refreshTree();
+    return dirAsOnDisk(this.tree, vault.path, typed);
   }
 
   /** Folder new quick notes go to (Settings → quick-notes folder; "" = the vault itself). */
@@ -1093,7 +1122,7 @@ class VaultStore {
   /** Create today's daily note if it is not there (no UI open). */
   private async ensureDailyNote(): Promise<{ filePath: string; fileName: string } | null> {
     if (!this.vault) return null;
-    const folder = dirAsOnDisk(this.tree, this.vault.path, settingsStore.settings.dailyNoteFolder.trim());
+    const folder = await this.typedDir(this.vault, settingsStore.settings.dailyNoteFolder.trim());
     const { filePath, fileName, title } = getDailyNotePath(folder, "");
     if (await createFile(filePath, applyTemplate(DAILY_NOTE_TEMPLATE, getTemplateVars(title)))) {
       this.announceChange();
@@ -1292,7 +1321,7 @@ class VaultStore {
     this.cancelSave(path);
     if (file.dirty) {
       const { vault } = this;
-      this.closing++;
+      this.closing.add(file);
       this.enqueue(() => this.persist(file), path)
         .catch((e) => {
           console.error("[vault] save on close failed:", e);
@@ -1300,7 +1329,7 @@ class VaultStore {
           this.reopen(file);
           void dialogStore.alert(`Could not save ${file.name}: ${reason(e)}. It is open again, with what you typed.`);
         })
-        .finally(() => this.closing--);
+        .finally(() => this.closing.delete(file));
     }
     this.dropOpenFile(path);
     this.refreshBacklinks();
@@ -1319,13 +1348,9 @@ class VaultStore {
 
   /** Put a closed note back, as it was: it could not be saved. */
   private reopen(file: OpenFile) {
-    if (this.openFiles.some((f) => f.path === file.path)) {
-      // Both are new notes, named after the minute they were started in
-      const dir = dirname(file.path);
-      const name = uniqueFileName(noteStem(file.path), noteExt(file.path), this.namesIn(dir));
-      file.path = joinPath(dir, name);
-      file.name = name;
-    }
+    const inFront = this.activeFilePath;
+    if (this.openAt(file.path)) this.moveAside(file);
+    this.activeFilePath = inFront;
     this.openFiles.push(file);
     // The phone shows only the note in front
     this.activeFilePath ??= file.path;

@@ -300,6 +300,45 @@ describe("a note that is deleted or renamed while it is being saved (#208)", () 
     expect(exists(IDEAS)).toBe(false);
   });
 
+  it.each([
+    ["the note", WELCOME],
+    ["its folder", INBOX],
+  ])("its tab is closed while %s is being deleted: it does not come back", async (_, deleted) => {
+    const note = deleted === INBOX ? GROCERIES : deleted;
+    await open(note);
+    type(note, "typed just before");
+    const removing = hold("deleteFile", "before");
+    const deleting = vaultStore.deleteNote(deleted);
+    await removing.asked();
+    vaultStore.closeFile(note);
+    removing.release();
+    expect(await deleting).toBe(true);
+    await vaultStore.saveAll();
+    expect(exists(note)).toBe(false);
+  });
+
+  it("its tab is closed while it is being renamed: what was typed is in the renamed note", async () => {
+    const plans = `${V}\\Plans.md`;
+    await open(IDEAS);
+    const renaming = hold("renameFile", "after");
+    const renamed = vaultStore.renameNote(IDEAS, plans);
+    await renaming.asked();
+    type(IDEAS, "typed meanwhile");
+    vaultStore.closeFile(IDEAS);
+    const writing = hold("writeFile", "before");
+    renaming.release();
+    await writing.asked();
+    // Opened again under its new name before that is written (#197)
+    const reopening = open(plans);
+    await settle();
+    writing.release();
+    expect(await renamed).toBe(true);
+    await reopening;
+    expect(fileAt(plans)?.content).toBe("typed meanwhile");
+    expect(await onDisk(plans)).toBe("typed meanwhile");
+    expect(exists(IDEAS)).toBe(false);
+  });
+
   it("a new note deleted during its first save does not come back", async () => {
     const draft = vaultStore.createDraft(V)!;
     type(draft.path, "delete me");
@@ -344,6 +383,46 @@ describe("a note that is deleted or renamed while it is being saved (#208)", () 
     await vaultStore.saveAll();
     expect(await onDisk(`${V}\\Stamps.md`)).toBe("text");
     expect(exists(before)).toBe(false);
+  });
+});
+
+describe("two open notes never have one path (#219)", () => {
+  /** Two open notes; the file of the first is deleted by another program, and the second gets its name. */
+  async function takeItsName(typed?: string) {
+    await open(WELCOME);
+    await open(IDEAS);
+    if (typed) vaultStore.updateContent(WELCOME, typed);
+    await mockBackend.deleteFile(WELCOME);
+    expect(await vaultStore.renameNote(IDEAS, WELCOME)).toBe(true);
+  }
+
+  it("the note that had the name is closed: its file is gone", async () => {
+    const ideas = await onDisk(IDEAS);
+    await takeItsName();
+    expect(opened()).toEqual([WELCOME]);
+    expect(vaultStore.activeFile?.content).toBe(ideas);
+  });
+
+  it("with unsaved text it stays, and is saved under a free name", async () => {
+    const ideas = await onDisk(IDEAS);
+    await takeItsName("typed in Welcome");
+    const other = `${V}\\Welcome 2.md`;
+    expect(opened()).toEqual([other, WELCOME]);
+    await vaultStore.saveAll();
+    expect(await onDisk(WELCOME)).toBe(ideas);
+    expect(await onDisk(other)).toBe("typed in Welcome");
+  });
+
+  it("a new note does not get the name of one that has just been saved, and is not listed yet", async () => {
+    const first = vaultStore.createDraft(V)!;
+    type(first.path, "first");
+    const listing = hold("listFiles", "before");
+    const saving = vaultStore.flush(first.path);
+    await listing.asked();
+    const second = vaultStore.createDraft(V)!;
+    expect(second.path).not.toBe(first.path);
+    listing.release();
+    await saving;
   });
 });
 
@@ -544,12 +623,27 @@ describe("the daily note's folder, however it is written (#206)", () => {
     ["\\daily\\", `${V}\\daily\\${fileName}`],
     ["Daily", `${V}\\daily\\${fileName}`],
     ["", `${V}\\${fileName}`],
+    [".", `${V}\\${fileName}`],
+    ["./daily", `${V}\\daily\\${fileName}`],
     ["inbox/daily", `${INBOX}\\daily\\${fileName}`],
   ])("%s: it is the note in the list", async (dailyNoteFolder, path) => {
     settingsStore.update({ dailyNoteFolder });
     await vaultStore.openDailyNote();
     expect(opened()).toEqual([path]);
     expect(vaultStore.notes.map((note) => note.path)).toContain(path);
+  });
+
+  it("asked for before the vault is listed: the same", async () => {
+    await mockBackend.deleteFile(`${V}\\daily`);
+    mockBackend.setExternal(`${V}\\Daily\\2020-01-01.md`, "x");
+    vaultStore.vault = null;
+    const listing = hold("listFiles", "before");
+    const opening = vaultStore.init();
+    await listing.asked();
+    await vaultStore.openDailyNote();
+    listing.release();
+    await opening;
+    expect(opened()).toEqual([`${V}\\Daily\\${fileName}`]);
   });
 
   it("the folder for quick notes is the one that is there, too", () => {
@@ -580,6 +674,9 @@ describe("the name of a new note (#202)", () => {
     ["Work/Q1: goals", `${V}\\Work\\Q1 goals.md`],
     ["Inbox\\Plan", `${INBOX}\\Plan.md`],
     ["../Plan", `${V}\\Plan.md`],
+    // Not a folder that no list shows (#217); a note of that name is no problem
+    ["target/Plan", `${V}\\target_\\Plan.md`],
+    ["target", `${V}\\target.md`],
   ])("%s", async (name, path) => {
     expect(await vaultStore.createNote(name)).toBe(path);
     expect(opened()).toEqual([path]);
@@ -592,6 +689,20 @@ describe("the name of a new note (#202)", () => {
     await vaultStore.refreshTree();
     expect(await vaultStore.createNote("Plan", undefined, folder)).toBe(`${folder}\\Plan.md`);
     expect(await vaultStore.createNote("sub/Plan", undefined, folder)).toBe(`${folder}\\sub\\Plan.md`);
+  });
+
+  it("a rename that is refused: the user is told why", async () => {
+    const access = vi.spyOn(mockBackend, "renameFile").mockRejectedValue("Rename error: Access is denied.");
+    expect(await vaultStore.renameNote(INBOX, `${V}\\Notes`)).toBe(false);
+    expect(message()).toBe("inbox could not be renamed: Rename error: Access is denied.");
+    dialogStore.cancel();
+    access.mockRestore();
+    expect(await vaultStore.renameNote(IDEAS, WELCOME)).toBe(false);
+    expect(message()).toBe('Ideas.md could not be renamed: "Welcome.md" already exists');
+    dialogStore.cancel();
+    // On the phone, where the title is the name
+    expect(await vaultStore.renameToTitle(IDEAS, "???")).toBe(IDEAS);
+    expect(message()).toContain("???");
   });
 
   it("nothing usable, or refused by the system: the user is told", async () => {

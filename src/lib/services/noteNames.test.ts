@@ -63,10 +63,20 @@ describe("legalPath: a name as typed, perhaps with folders in front (#202)", () 
     ["../../secret", ["secret"]],
     ["C:\\Windows\\x", ["C", "Windows", "x"]],
     ["nul.md", ["nul_.md"]],
+    // The file list and sync leave these two out: the notes would be gone from both (#217)
+    ["target", ["target_"]],
+    ["node_modules/x", ["node_modules_", "x"]],
+    ["target.md", ["target.md"]],
     ["???", []],
     ["", []],
   ])("%s", (typed, parts) => {
     expect(legalPath(typed)).toEqual(parts);
+  });
+
+  it("gives the file an ending, if it is to have one", () => {
+    expect(legalPath("target", ".md")).toEqual(["target.md"]);
+    expect(legalPath("target/Plan.markdown", ".md")).toEqual(["target_", "Plan.markdown"]);
+    expect(legalPath("???", ".md")).toEqual([]);
   });
 
   it("a name that is too long keeps its ending (#210)", () => {

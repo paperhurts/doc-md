@@ -5,6 +5,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import FileTreeNode from "./FileTreeNode.svelte";
 import { vaultStore } from "../stores/vault.svelte";
+import { dialogStore } from "../stores/dialogs.svelte";
 import { findEntry } from "../services/vaultTree";
 import { mockBackend, resetMock, MOCK_VAULT_PATH } from "../services/mock";
 
@@ -53,8 +54,19 @@ describe("renaming in the file tree", () => {
 
   it("nothing usable, or the same again: the note keeps its name", async () => {
     const rename = vi.spyOn(mockBackend, "renameFile");
-    await renameTo("???");
     await renameTo("Ideas.md ");
+    expect(dialogStore.current).toBeNull();
+    await renameTo("???");
+    expect(dialogStore.current?.title).toContain("???");
+    dialogStore.cancel();
     expect(rename).not.toHaveBeenCalled();
+  });
+
+  it("refused: the user is told why, once", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await renameTo("Welcome.md");
+    expect(dialogStore.current?.title).toContain('"Welcome.md" already exists');
+    dialogStore.cancel();
+    expect(dialogStore.current).toBeNull();
   });
 });

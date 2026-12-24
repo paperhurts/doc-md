@@ -95,6 +95,9 @@ describe("vaultTree", () => {
     // A file of that name is not a folder to go into
     expect(folderAsOnDisk(disk, "Notes.md/x")).toBe("Notes.md/x");
     expect(folderAsOnDisk([], "keep")).toBe("keep");
+    // "./keep" is the same folder under a second path (#206)
+    expect(folderAsOnDisk(disk, "./keep/./old")).toBe("Keep/Old");
+    expect(folderAsOnDisk(disk, ".")).toBe("");
   });
 
   it("gives the attachment folder from Settings, spelled the way the disk does (#75)", () => {
@@ -118,5 +121,7 @@ describe("vaultTree", () => {
     expect(attachmentDirAsOnDisk(disk, "")).toBe("Attachments");
     expect(attachmentDirAsOnDisk([], " / ")).toBe("attachments");
     expect(attachmentDirAsOnDisk([], "pictures")).toBe("pictures");
+    expect(attachmentDirAsOnDisk(disk, "./media")).toBe("media");
+    expect(attachmentDirAsOnDisk([], ".")).toBe("attachments");
   });
 });

@@ -8,7 +8,7 @@
 #[cfg(desktop)]
 mod desktop {
     use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::sync::mpsc;
     use tauri::{AppHandle, Emitter};
     use tokio::sync::Mutex;
@@ -51,6 +51,7 @@ mod desktop {
 
         // Spawn a thread to forward events to the frontend
         let root = vault_path.clone();
+        let real_root = std::fs::canonicalize(&vault_path).unwrap_or_else(|_| PathBuf::from(&vault_path));
         std::thread::spawn(move || {
             while let Ok(event) = rx.recv() {
                 if let Ok(event) = event {
@@ -64,7 +65,7 @@ mod desktop {
                     let paths: Vec<String> = event
                         .paths
                         .iter()
-                        .map(|p| p.to_string_lossy().to_string())
+                        .map(|p| as_opened(Path::new(&root), &real_root, p).to_string_lossy().to_string())
                         .filter(|p| !is_ignored(&root, p))
                         .collect();
 
@@ -88,6 +89,17 @@ mod desktop {
 
         *watcher_lock = Some(watcher);
         Ok(())
+    }
+
+    /// macOS reports where a file really is, also in a vault that was opened
+    /// through a link. The page knows it under the path of the vault, as
+    /// `list_files` lists it (#222).
+    fn as_opened(vault_root: &Path, real_root: &Path, path: &Path) -> PathBuf {
+        match path.strip_prefix(real_root) {
+            Ok(rest) if !rest.as_os_str().is_empty() => vault_root.join(rest),
+            Ok(_) => vault_root.to_path_buf(),
+            Err(_) => path.to_path_buf(),
+        }
     }
 
     /// True when `path` lies under a directory the vault UI ignores (same rules
@@ -117,7 +129,8 @@ mod desktop {
 
     #[cfg(test)]
     mod tests {
-        use super::is_ignored;
+        use super::{as_opened, is_ignored};
+        use std::path::Path;
 
         const ROOT: &str = "C:\\dev\\repo";
 
@@ -147,6 +160,16 @@ mod desktop {
         fn forward_slash_paths_work() {
             assert!(is_ignored("/home/u/vault", "/home/u/vault/.git/HEAD"));
             assert!(!is_ignored("/home/u/vault", "/home/u/vault/notes/a.md"));
+        }
+
+        #[test]
+        fn paths_are_those_of_the_vault_as_it_was_opened() {
+            let (opened, real) = (Path::new("/home/u/notes"), Path::new("/mnt/big/notes"));
+            let told = |path: &str| as_opened(opened, real, Path::new(path));
+            assert_eq!(told("/mnt/big/notes/inbox/a.md"), opened.join("inbox").join("a.md"));
+            assert_eq!(told("/home/u/notes/a.md"), opened.join("a.md"));
+            assert_eq!(told("/mnt/big/notes").as_os_str(), opened.as_os_str());
+            assert_eq!(told("/mnt/big/notes 2/a.md"), Path::new("/mnt/big/notes 2/a.md"));
         }
 
         #[test]

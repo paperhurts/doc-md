@@ -153,8 +153,7 @@
   function commitTitle(): Promise<void> {
     titleCommit ??= (async () => {
       try {
-        const renamed = await vaultStore.renameToTitle(file.path, title);
-        if (renamed === null) await dialogStore.alert("Couldn't rename this note.");
+        await vaultStore.renameToTitle(file.path, title);
       } finally {
         // Shows the cleaned-up name; an emptied title goes back to what it was
         title = titleOf(file.path);

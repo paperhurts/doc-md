@@ -322,7 +322,7 @@ export const mockBackend = {
   async renameFile(oldPath: string, newPath: string): Promise<void> {
     // Like the real backend: a rename never replaces another file
     if (oldPath !== newPath && (textFiles.has(newPath) || binaryFiles.has(newPath))) {
-      throw new Error(`Rename error: ${newPath} already exists`);
+      throw new Error(`"${nameOf(newPath)}" already exists`);
     }
     let found = false;
     // A folder takes everything in it along, and files keep their modified times
