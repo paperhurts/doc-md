@@ -187,15 +187,17 @@ describe("a rename in capitals, and what the watcher says about it (#232)", () =
     await open(PLAN);
     if (unsaved === "with") vaultStore.updateContent(PLAN, "typed just now\n");
     await mockBackend.renameFile(PLAN, RENAMED);
-    const opening = open(RENAMED);
+    const ideas = `${V}\\Ideas.md`;
+    for (const path of [RENAMED, ideas]) await open(path);
+    // Back to the tab with the old name: the note stays in front, not the last tab
     vaultStore.activeFilePath = PLAN;
-    await opening;
     for (let round = 0; round < 2; round++) {
       emitMockEvent("fs-change", { kind: "modify", paths: [PLAN, RENAMED] });
       await new Promise((resolve) => setTimeout(resolve, 600));
       expect(await vaultStore.saveAll()).toEqual([]);
     }
-    expect(opened()).toEqual([RENAMED]);
+    expect(opened()).toEqual([RENAMED, ideas]);
+    expect(vaultStore.activeFilePath).toBe(RENAMED);
     expect(vaultStore.activeFile?.content).toBe(unsaved === "with" ? "typed just now\n" : TEXT);
   });
 
