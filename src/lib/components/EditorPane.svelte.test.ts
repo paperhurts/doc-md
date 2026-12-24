@@ -11,6 +11,7 @@ import { undo } from "@codemirror/commands";
 import EditorPane from "./EditorPane.svelte";
 import { vaultStore } from "../stores/vault.svelte";
 import { settingsStore } from "../stores/settings.svelte";
+import { dialogStore } from "../stores/dialogs.svelte";
 import { editorBridge } from "../stores/editorBridge.svelte";
 import { mockBackend, resetMock, emitMockEvent, MOCK_VAULT_PATH } from "../services/mock";
 
@@ -43,6 +44,7 @@ let target: HTMLElement;
 let app: Record<string, unknown>;
 
 beforeEach(async () => {
+  localStorage.clear();
   resetMock();
   vaultStore.vault = null;
   vaultStore.openFiles = [];
@@ -258,5 +260,93 @@ describe("external refresh of the open note (#91)", () => {
     expect(vaultStore.activeFile?.dirty).toBe(false);
     await autoSaveSettled();
     expect(await mockBackend.readFile(WELCOME)).toBe(external);
+  });
+});
+
+describe("a change from outside while the note is open", () => {
+  const outside = async (text: string) => {
+    mockBackend.setExternal(WELCOME, text);
+    emitMockEvent("fs-change", { kind: "modify", paths: [WELCOME] });
+    // The store gathers changes for half a second
+    await vi.waitFor(() => expect(vaultStore.activeFile?.lastSynced).toBe(text), { timeout: 10_000 });
+    await settle();
+  };
+
+  it("leaves no empty line behind in a note with Windows line endings (#214)", async () => {
+    mockBackend.setExternal(WELCOME, "- a\r\n- b\r\n- c\r\n");
+    await open(WELCOME);
+    await outside("- a\r\n- B\r\n- c\r\n");
+    expect(editorText()).toBe("- a\n- B\n- c\n");
+    expect(vaultStore.activeFile?.dirty).toBe(false);
+  });
+
+  it("above and below the cursor: typing goes on where it was (#203)", async () => {
+    mockBackend.setExternal(WELCOME, "one\ntwo\nthree\nfour\nfive\n");
+    await open(WELCOME);
+    const type = async (text: string) => {
+      liveView().dispatch(liveView().state.replaceSelection(text));
+      await settle();
+    };
+    liveView().dispatch({ selection: { anchor: "one\ntwo\nthree".length } });
+    await type(" typed");
+    mockBackend.setExternal(WELCOME, "One\ntwo\nthree\nfour\nFive\n");
+    await vaultStore.saveFile(WELCOME); // the auto-save, in a pause
+    await settle();
+    await type(" and on");
+    expect(editorText()).toBe("One\ntwo\nthree typed and on\nfour\nFive\n");
+  });
+});
+
+describe("a save the user asks for (#215)", () => {
+  it("says so when it fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    settingsStore.update({ autoSaveDelay: 60_000 });
+    await open(WELCOME);
+    await typeAtStart("typed ");
+    vi.spyOn(mockBackend, "writeFile").mockRejectedValue(new Error("Write error: No space left on device"));
+    const key = new KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true, bubbles: true });
+    target.querySelector(".cm-content")!.dispatchEvent(key);
+    await vi.waitFor(() => expect(dialogStore.current?.title).toContain("No space left on device"));
+    dialogStore.cancel();
+    vi.restoreAllMocks();
+  });
+});
+
+describe("while another vault is being opened (#191)", () => {
+  it("is locked, and keeps its cursor and its undo for when it is not opened after all", async () => {
+    await vaultStore.openFile(WELCOME, "Welcome.md");
+    await settle();
+    const view = EditorView.findFromDOM(target.querySelector<HTMLElement>(".cm-editor")!)!;
+    // jsdom does not know `inert`, so it is a plain property there
+    const locked = () => {
+      for (let at = target.querySelector<HTMLElement>(".cm-editor"); at; at = at.parentElement) if (at.inert) return true;
+      return false;
+    };
+    expect(locked()).toBe(false);
+    vaultStore.handingOver = true;
+    await settle();
+    expect(locked()).toBe(true);
+    vaultStore.handingOver = false;
+    await settle();
+    expect(locked()).toBe(false);
+    // The same editor, not a new one
+    expect(EditorView.findFromDOM(target.querySelector<HTMLElement>(".cm-editor")!)).toBe(view);
+  });
+});
+
+describe("a pasted picture (#154)", () => {
+  it("goes to the attachment folder as the disk spells it, and so does its link", async () => {
+    // A phone tells `media` from `Media`, and would not find the picture
+    mockBackend.setExternal(`${MOCK_VAULT_PATH}\\Media\\a.png`, "");
+    await vaultStore.refreshFromDisk();
+    settingsStore.update({ attachmentFolder: "media" });
+    await open(IDEAS);
+    const picture = new File([new Uint8Array([1, 2, 3])], "shot.png", { type: "image/png" });
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: { items: [{ type: picture.type, getAsFile: () => picture }] } });
+    target.querySelector(".cm-content")!.dispatchEvent(paste);
+    await vi.waitFor(() => expect(editorText()).toMatch(/!\[\]\(Media\/[^)]+\.png\)/));
+    const name = /!\[\]\(Media\/([^)]+)\)/.exec(editorText())![1];
+    expect(mockBackend.getBinaryFile(`${MOCK_VAULT_PATH}\\Media\\${name}`)).toBeDefined();
   });
 });

@@ -18,7 +18,7 @@
   import { settingsStore } from "../stores/settings.svelte";
   import { dialogStore } from "../stores/dialogs.svelte";
   import { vaultStore } from "../stores/vault.svelte";
-  import { describePreview, describeUnread } from "../sync/describe";
+  import { describePreview, describeTokenLeft, describeUnread } from "../sync/describe";
   import { defaultDeviceName } from "../services/platform";
 
   let { onopennote }: { onopennote: () => void } = $props();
@@ -56,10 +56,12 @@
   }
 
   async function disconnect() {
+    const vault = syncStore.status.vaultId;
     const ok = await dialogStore.confirm(
       "Stop syncing this vault? The token is removed from this computer. Your notes stay here and in the repository.",
     );
-    if (ok) await syncStore.disconnect();
+    // The answer is about the vault the question was about
+    if (ok && syncStore.status.vaultId === vault) await syncStore.disconnect();
   }
 
   async function openCopy(path: string) {
@@ -76,6 +78,23 @@
   <h3 class="mb-3 text-xs font-semibold uppercase tracking-wider" style="color: var(--text-secondary);">
     Sync
   </h3>
+
+  {#if syncStore.tokenLeft}
+    <!-- In every state below: disconnected, but the token would not go -->
+    <div class="mb-3 flex items-start justify-between gap-3" data-testid="sync-token-left">
+      <p class="min-w-0 text-xs" style="color: var(--error, #ef4444);" role="alert">
+        {describeTokenLeft(syncStore.tokenLeft, "computer")}
+      </p>
+      <button
+        class="shrink-0 px-3 py-1 text-xs hover:opacity-80 disabled:opacity-40"
+        style={buttonStyle}
+        disabled={syncStore.removing || syncStore.connecting}
+        onclick={() => syncStore.disconnect()}
+      >
+        Remove token
+      </button>
+    </div>
+  {/if}
 
   {#if !vaultStore.vault}
     <p class="text-xs" style="color: var(--text-secondary);">Open a vault to set up sync.</p>
@@ -108,6 +127,7 @@
         <button
           class="px-3 py-1 text-xs font-semibold hover:opacity-80"
           style="background-color: var(--accent); color: var(--bg-primary); border-radius: var(--radius);"
+          disabled={syncStore.confirming}
           onclick={() => syncStore.confirmConnect()}
         >
           {previewText.action}
@@ -203,15 +223,17 @@
         <button
           class="shrink-0 px-3 py-1 text-xs hover:opacity-80 disabled:opacity-40"
           style={buttonStyle}
-          disabled={syncStore.asking}
+          disabled={syncStore.asking || syncStore.opening}
           onclick={() => syncStore.retryKeychain()}
         >
           Try again
         </button>
       </div>
-      <p class="text-xs" style="color: var(--text-secondary);">
-        {describeUnread(unread, syncStore.status.hasState, "computer")}
-      </p>
+      {#if !syncStore.opening}
+        <p class="text-xs" style="color: var(--text-secondary);">
+          {describeUnread(unread, syncStore.status, "computer")}
+        </p>
+      {/if}
     </div>
   {:else}
     <form class="space-y-3" onsubmit={connect}>

@@ -95,6 +95,20 @@ describe("vaultTree", () => {
     // A file of that name is not a folder to go into
     expect(folderAsOnDisk(disk, "Notes.md/x")).toBe("Notes.md/x");
     expect(folderAsOnDisk([], "keep")).toBe("keep");
+    // "./keep" is the same folder under a second path (#206)
+    expect(folderAsOnDisk(disk, "./keep/./old")).toBe("Keep/Old");
+    expect(folderAsOnDisk(disk, ".")).toBe("");
+  });
+
+  it("gives no new folder a name that doc-md hides, and uses one that is there as it is (#233)", () => {
+    const disk: VaultEntry[] = ["a: b", "Journal"].map((name) => ({ name, path: `/v/${name}`, is_dir: true, children: [] }));
+    expect(folderAsOnDisk(disk, ".journal")).toBe("Journal");
+    expect(folderAsOnDisk(disk, "target")).toBe("target_");
+    expect(folderAsOnDisk(disk, "a: b/node_modules/.x")).toBe("a: b/node_modules_/x");
+    expect(folderAsOnDisk(disk, "../../etc")).toBe("etc");
+    expect(folderAsOnDisk(disk, "c: d")).toBe("c d");
+    expect(attachmentDirAsOnDisk([], ".journal")).toBe("journal");
+    expect(attachmentDirAsOnDisk([], "..")).toBe("attachments");
   });
 
   it("gives the attachment folder from Settings, spelled the way the disk does (#75)", () => {
@@ -118,5 +132,7 @@ describe("vaultTree", () => {
     expect(attachmentDirAsOnDisk(disk, "")).toBe("Attachments");
     expect(attachmentDirAsOnDisk([], " / ")).toBe("attachments");
     expect(attachmentDirAsOnDisk([], "pictures")).toBe("pictures");
+    expect(attachmentDirAsOnDisk(disk, "./media")).toBe("media");
+    expect(attachmentDirAsOnDisk([], ".")).toBe("attachments");
   });
 });

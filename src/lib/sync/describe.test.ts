@@ -5,6 +5,7 @@ import {
   count,
   describePreview,
   describeSync,
+  describeTokenLeft,
   describeUnread,
   formatBytes,
   passLogLine,
@@ -56,24 +57,46 @@ describe("ago", () => {
 });
 
 describe("describeUnread", () => {
+  const SYNCED = { hasState: true, unconfirmed: false };
+  const NEVER = { hasState: false, unconfirmed: false };
+
   it("promises a saved connection only for a vault that has synced here", () => {
-    expect(describeUnread("failed", true, "computer")).toBe(
+    expect(describeUnread("failed", SYNCED, "computer")).toBe(
       "This vault has synced before, so its connection should still be saved, with nothing about it changed. There is nothing to set up again. doc-md asks again by itself when you come back to this window, and every few minutes.",
     );
-    expect(describeUnread("failed", false, "computer")).toBe(
+    expect(describeUnread("failed", NEVER, "computer")).toBe(
       "doc-md cannot tell whether this vault is connected until the keychain can be read. Nothing has been changed. doc-md asks again by itself when you come back to this window, and every few minutes.",
     );
   });
 
   it("says who asks the keychain next", () => {
-    expect(describeUnread("waiting", true, "computer")).toContain("carries on by itself as soon as the keychain answers");
-    expect(describeUnread("refused", true, "computer")).toContain("does not ask the keychain again by itself: press Try again");
-    expect(describeUnread("unasked", false, "computer")).toContain("asks again by itself");
+    expect(describeUnread("waiting", SYNCED, "computer")).toContain("carries on by itself as soon as the keychain answers");
+    expect(describeUnread("refused", SYNCED, "computer")).toContain("does not ask the keychain again by itself: press Try again");
+    expect(describeUnread("unasked", NEVER, "computer")).toContain("asks again by itself");
     // The phone has no window and no five-minute clock
-    expect(describeUnread("failed", true, "phone")).toBe(
+    expect(describeUnread("failed", SYNCED, "phone")).toBe(
       "This phone has synced before, so its connection should still be saved, with nothing about it changed. There is nothing to set up again. doc-md asks again by itself when you come back to the app.",
     );
-    expect(describeUnread("failed", false, "phone")).toContain("whether this phone is connected");
+    expect(describeUnread("failed", NEVER, "phone")).toContain("whether this phone is connected");
+  });
+
+  it("does not promise a disconnected vault that sync will carry on", () => {
+    const off = { hasState: false, unconfirmed: true };
+    expect(describeUnread("waiting", off, "computer")).toBe(
+      "Sync is off for this vault. A token for it may still be in the keychain; doc-md removes it as soon as the keychain answers.",
+    );
+    expect(describeUnread("refused", off, "phone")).toBe(
+      "Sync is off for this phone. A token for it may still be in the keychain; doc-md removes it once you press Try again and the keychain can be read.",
+    );
+    expect(describeUnread("failed", off, "computer")).toContain("removes it as soon as the keychain can be read again");
+  });
+});
+
+describe("describeTokenLeft", () => {
+  it("says that nothing syncs, what is left, and why", () => {
+    expect(describeTokenLeft("The keychain is locked.", "phone")).toBe(
+      "Nothing syncs any more, but the token is still on this phone. doc-md tries to remove it again the next time it starts. (The keychain is locked.)",
+    );
   });
 });
 
@@ -128,6 +151,11 @@ describe("describeSync", () => {
   });
 
   it("before anything is known it is waiting, with nothing more to say", () => {
+    // While the vault itself is still being opened nobody has asked the keychain
+    expect(describeSync(snapshot({ connected: false, repo: null, keychain: "waiting", problem: null, opening: true }))).toEqual({
+      label: "Opening your notes…",
+      tone: "busy",
+    });
     expect(describeSync(snapshot({ connected: false, repo: null, keychain: "waiting", problem: null }))).toEqual({
       label: "Waiting for the keychain",
       tone: "warn",
@@ -226,7 +254,7 @@ describe("describeSync", () => {
     expect(summary.label).toBe("Synced 2 min ago, 1 waiting");
     expect(summary.tone).toBe("warn");
     expect(summary.detail).toBe(
-      "1 file is waiting for the next sync. 2 files cannot be synced on this device.",
+      "1 file is waiting for the next sync. 2 files or folders cannot be synced on this device.",
     );
   });
 });

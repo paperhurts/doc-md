@@ -8,22 +8,29 @@
  * path would vanish from it.
  */
 
-/** Strip the Windows extended-length prefix (`\\?\`) that Rust's canonicalize adds. */
+/**
+ * Strip the Windows extended-length prefix that Rust's canonicalize adds:
+ * `\\?\C:\…`, and `\\?\UNC\server\…` for `\\server\…` (#222).
+ */
 export function stripUnc(path: string): string {
-  return path.startsWith("\\\\?\\") ? path.slice(4) : path;
+  return path.replace(/^\\\\\?\\UNC\\/, "\\\\").replace(/^\\\\\?\\/, "");
 }
+
+/** Without a separator at the end, which the path of a whole drive has (`Z:\`, #224). */
+const trimEnd = (path: string) => path.replace(/[\\/]+$/, "");
 
 /**
  * A form of a path for comparing two spellings of the same file: no UNC
- * prefix, forward slashes. Never use the result as a real path.
+ * prefix, forward slashes, none at the end. Never use the result as a real path.
  */
 export function pathKey(path: string): string {
-  return stripUnc(path).replace(/\\/g, "/");
+  return trimEnd(stripUnc(path)).replace(/\\/g, "/");
 }
 
 /** The separator a path was built with. */
 export function sepOf(path: string): "\\" | "/" {
-  return path.includes("\\") ? "\\" : "/";
+  // "Z:" is what `dirname` leaves of a file at the top of a drive
+  return path.includes("\\") || /^[a-z]:$/i.test(path) ? "\\" : "/";
 }
 
 function lastSep(path: string): number {
@@ -44,7 +51,7 @@ export function dirname(path: string): string {
 /** Join segments onto `dir` using `dir`'s separator. */
 export function joinPath(dir: string, ...parts: string[]): string {
   const sep = sepOf(dir);
-  return [dir, ...parts].join(sep);
+  return [trimEnd(dir), ...parts].join(sep);
 }
 
 /** ".md", ".markdown", or "" for anything else. */
@@ -65,7 +72,7 @@ export function noteStem(path: string): string {
  * which on iOS happens at every app update.
  */
 export function toRelative(vaultPath: string, absPath: string): string | null {
-  const root = pathKey(vaultPath).replace(/\/+$/, "");
+  const root = pathKey(vaultPath);
   const abs = pathKey(absPath);
   if (!abs.startsWith(`${root}/`)) return null;
   return abs.slice(root.length + 1);

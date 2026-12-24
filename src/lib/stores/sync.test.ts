@@ -15,7 +15,7 @@ import {
 import { vaultStore } from "./vault.svelte";
 import { settingsStore } from "./settings.svelte";
 import { emitMockEvent, mockBackend, resetMock, MOCK_VAULT_PATH } from "../services/mock";
-import { MOCK_ASLEEP, MOCK_DENIED, mockKeychain, mockSync } from "../services/mockSync";
+import { MOCK_ASLEEP, MOCK_DENIED, mockKeychain, mockSync, mockVaultId } from "../services/mockSync";
 import { getDebugLog, installDebugLog, clearDebugLog } from "../services/debugLog";
 import { BACKGROUND_HOOK } from "../services/background";
 import { isConflictCopy } from "../sync/plan";
@@ -36,6 +36,24 @@ async function connected() {
   await syncStore.confirmConnect();
   await syncStore.idle();
   expect(syncStore.lastResult?.status).toBe("ok");
+}
+
+const LOCKED = "Could not remove the token from the keychain: it is locked";
+/** What the page itself remembers about each vault's sync. */
+const records = () => JSON.parse(localStorage.getItem("doc-md-sync") ?? "{}");
+
+/** The next disconnect cannot remove the token. The backend says so, and has marked the vault. */
+function tokenStays() {
+  return vi.spyOn(mockSync, "disconnect").mockImplementationOnce(async (vault) => {
+    return mockSync.leaveToken(vault, LOCKED);
+  });
+}
+
+/** Something to wait behind until `open` is called. */
+function gate() {
+  let open!: () => void;
+  const shut = new Promise<void>((resolve) => (open = resolve));
+  return { open, shut };
 }
 
 syncStore.start();
@@ -412,14 +430,13 @@ describe("between the token and the preview (#180)", () => {
 
   // Saying no has to hold from the click on, not from when the keychain is done
   const writes = () => remote().requests.filter((r) => r.method !== "GET");
-  const LOCKED = "Could not remove the token from the keychain: it is locked";
 
   it.each(starters)("%s starts no sync while Cancel is still removing the token", async (_name, start) => {
     await syncStore.connect(REPO, TOKEN);
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     const remove = mockSync.disconnect.bind(mockSync);
-    const spy = vi.spyOn(mockSync, "disconnect").mockImplementationOnce(() => held.then(remove));
+    const spy = vi.spyOn(mockSync, "disconnect").mockImplementationOnce(() => held.then(() => remove()));
     const cancelled = syncStore.cancelConnect();
     await vi.waitFor(() => expect(spy).toHaveBeenCalled());
 
@@ -434,12 +451,12 @@ describe("between the token and the preview (#180)", () => {
 
   it.each(starters)("%s starts no sync after Cancel when the token could not be removed", async (_name, start) => {
     await syncStore.connect(REPO, TOKEN);
-    vi.spyOn(mockSync, "disconnect").mockRejectedValueOnce(LOCKED);
+    tokenStays();
     await syncStore.cancelConnect();
     // The backend still has the connection, and the app says why
-    expect(syncStore.status.connected).toBe(true);
+    expect((await mockSync.status()).connected).toBe(true);
     expect(syncStore.active).toBe(false);
-    expect(syncStore.connectError).toContain(LOCKED);
+    expect(syncStore.tokenLeft).toBe(LOCKED);
 
     await start();
     await syncStore.idle();
@@ -455,10 +472,10 @@ describe("between the token and the preview (#180)", () => {
 
   it("a preview that fails and a token that stays: both are said, and nothing syncs", async () => {
     vi.spyOn(mockSync, "scan").mockRejectedValueOnce("Vault scan error");
-    vi.spyOn(mockSync, "disconnect").mockRejectedValueOnce(LOCKED);
+    tokenStays();
     expect(await syncStore.connect(REPO, TOKEN)).toBe(false);
-    expect(syncStore.connectError).toContain("Vault scan error");
-    expect(syncStore.connectError).toContain(LOCKED);
+    expect(syncStore.connectError).toBe("Vault scan error");
+    expect(syncStore.tokenLeft).toBe(LOCKED);
 
     await syncStore.request();
     await syncStore.idle();
@@ -468,7 +485,7 @@ describe("between the token and the preview (#180)", () => {
 
   it("Disconnect stops syncing even when the token could not be removed, and says so", async () => {
     await connected();
-    vi.spyOn(mockSync, "disconnect").mockRejectedValueOnce(LOCKED);
+    tokenStays();
     await syncStore.disconnect();
     const before = writes().length;
 
@@ -478,7 +495,7 @@ describe("between the token and the preview (#180)", () => {
 
     expect(writes()).toHaveLength(before);
     expect(syncStore.active).toBe(false);
-    expect(syncStore.connectError).toContain(LOCKED);
+    expect(syncStore.tokenLeft).toBe(LOCKED);
   });
 
   it.each(starters)("%s starts no sync while Disconnect is still removing the token", async (_name, start) => {
@@ -489,7 +506,7 @@ describe("between the token and the preview (#180)", () => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     const remove = mockSync.disconnect.bind(mockSync);
-    const spy = vi.spyOn(mockSync, "disconnect").mockImplementationOnce(() => held.then(remove));
+    const spy = vi.spyOn(mockSync, "disconnect").mockImplementationOnce(() => held.then(() => remove()));
     const done = syncStore.disconnect();
     await vi.waitFor(() => expect(spy).toHaveBeenCalled());
 
@@ -501,35 +518,12 @@ describe("between the token and the preview (#180)", () => {
     await done;
     expect(syncStore.status.connected).toBe(false);
   });
-
-  it("a vault opened while the old one is still being disconnected keeps its own record", async () => {
-    await connected();
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    const spy = vi.spyOn(mockSync, "disconnect").mockImplementationOnce(() => held);
-    const done = syncStore.disconnect();
-    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
-
-    const other = { path: "C:\\other-vault", name: "other" };
-    const saved = JSON.parse(localStorage.getItem("doc-md-sync") ?? "{}");
-    localStorage.setItem("doc-md-sync", JSON.stringify({ ...saved, [other.path]: { lastOkAt: 123 } }));
-    const first = vaultStore.vault;
-    vaultStore.vault = other;
-    release();
-    await done;
-    vaultStore.vault = first;
-
-    const left = JSON.parse(localStorage.getItem("doc-md-sync") ?? "{}");
-    expect(left[other.path]).toEqual({ lastOkAt: 123 });
-    expect(left[V]).toBeUndefined();
-  });
 });
 
 // A pass is many calls. The user's no has to reach one that is under way, not
 // only keep the next one from starting.
 describe("Disconnect while a pass is running (#182)", () => {
   const writes = () => remote().requests.filter((r) => r.method !== "GET");
-  const LOCKED = "Could not remove the token from the keychain: it is locked";
   const savedPrefs = () => JSON.parse(localStorage.getItem("doc-md-sync") ?? "{}")[V];
 
   /** Stop the first request that `matches` until `release` is called. */
@@ -565,7 +559,7 @@ describe("Disconnect while a pass is running (#182)", () => {
     const head = remote().head();
     const { release, pass } = await firstPassHeldAt(matches);
 
-    vi.spyOn(mockSync, "disconnect").mockRejectedValueOnce(LOCKED);
+    tokenStays();
     await syncStore.disconnect();
     const before = await onDisk(`${V}\\From the Mac.md`).catch(() => null);
     release();
@@ -579,7 +573,7 @@ describe("Disconnect while a pass is running (#182)", () => {
     // And the vault does not count as synced
     expect(syncStore.lastResult).toBeNull();
     expect(syncStore.lastOkAt).toBeNull();
-    expect(savedPrefs()).toEqual({ unconfirmed: true });
+    expect(savedPrefs()?.lastOkAt).toBeUndefined();
   });
 
   it("ends the pass while the keychain is still removing the token", async () => {
@@ -588,7 +582,7 @@ describe("Disconnect while a pass is running (#182)", () => {
     let removed!: () => void;
     const removing = new Promise<void>((resolve) => (removed = resolve));
     const remove = mockSync.disconnect.bind(mockSync);
-    vi.spyOn(mockSync, "disconnect").mockImplementationOnce(() => removing.then(remove));
+    vi.spyOn(mockSync, "disconnect").mockImplementationOnce(() => removing.then(() => remove()));
 
     const done = syncStore.disconnect();
     release();
@@ -625,7 +619,7 @@ describe("Disconnect while a pass is running (#182)", () => {
     const { release, reached } = holdAnswer((method, path) => method === "GET" && path.startsWith("git/blobs/"));
     const pass = syncStore.request();
     await reached();
-    vi.spyOn(mockSync, "disconnect").mockRejectedValueOnce(LOCKED);
+    tokenStays();
     await syncStore.disconnect();
     release();
     await pass;
@@ -633,8 +627,8 @@ describe("Disconnect while a pass is running (#182)", () => {
     expect(await exists(`${V}\\Late.md`)).toBe(false);
   });
 
-  // Changes to the vault take turns with the app's own saves, so a slow one
-  // (a picture being downloaded) has others waiting behind it
+  // Changes to notes take turns with the app's own saves, and downloads with
+  // each other, so behind a slow one others are waiting
   it("makes none of the changes that were waiting for their turn", async () => {
     await connected();
     await vaultStore.openFile(IDEAS, "Ideas.md");
@@ -650,18 +644,30 @@ describe("Disconnect while a pass is running (#182)", () => {
       return download(...args);
     });
     const writesHere = vi.spyOn(mockSync, "writeText");
-    const applied = vi.spyOn(vaultStore, "applySynced");
+    // A save of the user's own, to a slow drive, right before the first change comes in
+    const write = mockBackend.writeFile.bind(mockBackend);
+    vi.spyOn(mockBackend, "writeFile").mockImplementationOnce(async (...args) => {
+      await held;
+      return write(...args);
+    });
+    let saved: Promise<unknown> | undefined;
+    const apply = vaultStore.applySynced.bind(vaultStore);
+    const applied = vi.spyOn(vaultStore, "applySynced").mockImplementation((...args) => {
+      saved ??= vaultStore.editNote(`${V}\\Welcome.md`, (text) => `${text}mine\n`);
+      return apply(...args);
+    });
     const pass = syncStore.request();
-    // One is being downloaded, the other three stand behind it
+    // One picture is being downloaded, the other stands behind it, and the notes behind the save
     await vi.waitFor(() => expect(applied).toHaveBeenCalledTimes(4));
     expect(downloads).toHaveBeenCalledTimes(1);
 
     // The token stays, so the backend itself would still answer
-    vi.spyOn(mockSync, "disconnect").mockRejectedValueOnce(LOCKED);
+    tokenStays();
     await syncStore.disconnect();
     release();
     await pass;
     await syncStore.idle();
+    await saved;
 
     expect(downloads).toHaveBeenCalledTimes(1);
     expect(writesHere).not.toHaveBeenCalled();
@@ -683,7 +689,7 @@ describe("Disconnect while a pass is running (#182)", () => {
     });
     const pass = syncStore.request();
     await vi.waitFor(() => expect(uploads).toHaveBeenCalled());
-    vi.spyOn(mockSync, "disconnect").mockRejectedValueOnce(LOCKED);
+    tokenStays();
     await syncStore.disconnect();
     release();
     await pass;
@@ -757,6 +763,661 @@ describe("Disconnect while a pass is running (#182)", () => {
     expect(syncStore.lastResult?.status).toBe("ok");
     expect(await exists(`${V}\\From the Mac.md`)).toBe(true);
     expect(remote().text("Welcome.md")).toBe(await onDisk(`${V}\\Welcome.md`));
+  });
+});
+
+// A stored token is not a yes. What was agreed to is kept by the backend, with
+// the connection and under the vault's own id, so it can be neither missing
+// nor filed under a vault that was opened meanwhile.
+describe("the yes belongs to the connection (#186)", () => {
+  const OTHER = "C:\\other-vault";
+  const writes = () => remote().requests.filter((r) => r.method !== "GET");
+
+  /** Close the window and start the app again. */
+  async function restarted() {
+    syncStore.resetForTests();
+    await vaultStore.init();
+    await syncStore.idle();
+  }
+
+  async function open(path: string) {
+    await vaultStore.openVault(path);
+    await syncStore.idle();
+  }
+
+  /** The other vault, connected and in step; then the first one is open again, not connected. */
+  async function otherIsConnected() {
+    await mockBackend.writeFile(`${OTHER}\\Elsewhere.md`, "# Elsewhere\n");
+    await open(OTHER);
+    await connected();
+    await open(V);
+    expect(syncStore.active).toBe(false);
+  }
+
+  /** The other vault is open and nothing has happened to its connection. */
+  async function otherIsUntouched() {
+    await syncStore.idle();
+    expect(vaultStore.vault?.path).toBe(OTHER);
+    expect(syncStore.status).toMatchObject({ vaultId: mockVaultId(OTHER), connected: true, repo: REPO });
+    expect(syncStore.active).toBe(true);
+    expect(syncStore.pending).toBeNull();
+    expect(syncStore.connecting).toBe(false);
+    expect(syncStore.connectError).toBeNull();
+    expect(syncStore.tokenLeft).toBeNull();
+    // ...and it still syncs
+    await mockBackend.writeFile(`${OTHER}\\Elsewhere.md`, "# Elsewhere\n\nmore\n");
+    await syncStore.syncNow();
+    expect(remote().text("Elsewhere.md")).toBe("# Elsewhere\n\nmore\n");
+  }
+
+  it("a token that was stored although connecting failed never syncs", async () => {
+    const connect = mockSync.connect.bind(mockSync);
+    // Two system dialogs, one answered Connect and the other Cancel; or the app ending half-way
+    vi.spyOn(mockSync, "connect").mockImplementationOnce(async (repo, token) => {
+      await connect(repo, token);
+      throw "Connecting was cancelled.";
+    });
+    expect(await syncStore.connect(REPO, TOKEN)).toBe(false);
+    expect(syncStore.connectError).toBe("Connecting was cancelled.");
+
+    await restarted();
+    expect(syncStore.active).toBe(false);
+    expect((await mockSync.status()).connected).toBe(false);
+    expect(writes()).toEqual([]);
+  });
+
+  it("does not depend on what this page remembers", async () => {
+    // Another build of the app, or the same folder opened under another
+    // path: the token is found, the page's own storage has nothing on it
+    await syncStore.connect(REPO, TOKEN);
+    localStorage.clear();
+    await restarted();
+    expect(syncStore.active).toBe(false);
+    expect((await mockSync.status()).connected).toBe(false);
+    expect(writes()).toEqual([]);
+  });
+
+  it("still honours the mark an earlier version left in the page's storage", async () => {
+    await connected();
+    const before = writes().length;
+    await mockBackend.writeFile(`${V}\\Welcome.md`, "# Welcome\n\nedited here\n");
+    localStorage.setItem("doc-md-sync", JSON.stringify({ [V]: { unconfirmed: true } }));
+    await restarted();
+    expect(syncStore.active).toBe(false);
+    expect((await mockSync.status()).connected).toBe(false);
+    expect(writes()).toHaveLength(before);
+    expect(records()[V]).toBeUndefined();
+  });
+
+  it("a no that the backend has noted down does not outlive it in the page's storage", async () => {
+    await connected();
+    tokenStays();
+    await syncStore.disconnect();
+    expect(records()[V]).toBeUndefined();
+    // Another build of the app, or the same folder under another path, gets
+    // rid of the token; there the user connects again and agrees
+    await mockSync.disconnect();
+    await mockSync.connect(REPO, TOKEN);
+    await mockSync.confirm(REPO, "main");
+    await restarted();
+    expect(syncStore.active).toBe(true);
+  });
+
+  it("forgets that mark once there is no token left for it", async () => {
+    localStorage.setItem("doc-md-sync", JSON.stringify({ [V]: { unconfirmed: true } }));
+    await restarted();
+    // Connected and agreed to since, by another build of the app
+    await mockSync.connect(REPO, TOKEN);
+    await mockSync.confirm(REPO, "main");
+    await restarted();
+    expect(syncStore.active).toBe(true);
+  });
+
+  it.each([
+    ["neither make nor note down", async () => mockSync.leaveToken(undefined, LOCKED, false)],
+    ["not even be asked for", async () => Promise.reject(LOCKED)],
+  ])("holds for a removal that the backend could %s", async (_name, answer) => {
+    await connected();
+    vi.spyOn(mockSync, "disconnect").mockImplementationOnce(answer);
+    await syncStore.disconnect();
+    expect(syncStore.tokenLeft).toBe(LOCKED);
+    const before = writes().length;
+    await mockBackend.writeFile(`${V}\\Welcome.md`, "# Welcome\n\nedited here\n");
+    await restarted();
+    expect(syncStore.active).toBe(false);
+    expect(mockSync.holdsToken("mock")).toBe(false);
+    expect(writes()).toHaveLength(before);
+  });
+
+  it.each([
+    ["the system asks whether to connect", "connect"],
+    ["the preview is being worked out", "scan"],
+    ["the folder is being looked at", "folder"],
+  ] as const)("opening another vault while %s leaves that vault alone", async (_name, step) => {
+    await otherIsConnected();
+    const { open: release, shut } = gate();
+    const { connect, scan } = mockSync;
+    const spy =
+      step === "connect"
+        ? vi.spyOn(mockSync, "connect").mockImplementationOnce(async (repo, token, vault = mockSync.openVaultId()) => {
+            await shut;
+            return connect(repo, token, vault);
+          })
+        : step === "scan"
+          ? vi.spyOn(mockSync, "scan").mockImplementationOnce(() => shut.then(() => scan()))
+          : vi.spyOn(mockBackend, "readFile").mockImplementationOnce(() => shut.then(() => "ref: refs/heads/main\n"));
+    // Not the repository the other vault syncs with
+    const connecting = syncStore.connect("sid/other-notes", TOKEN);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+
+    await open(OTHER);
+    const state = await mockSync.loadState();
+    release();
+    expect(await connecting).toBe(false);
+
+    expect(await mockSync.loadState()).toBe(state);
+    // The connect that was left behind leaves no token behind either
+    expect(mockSync.holdsToken("mock")).toBe(false);
+    await otherIsUntouched();
+    await open(V);
+    expect(syncStore.active).toBe(false);
+    expect((await mockSync.status()).connected).toBe(false);
+  });
+
+  it("a connect left behind in one vault does not end the one that is under way in the next", async () => {
+    const [first, second] = [gate(), gate()];
+    const { connect } = mockSync;
+    const spy = vi.spyOn(mockSync, "connect");
+    for (const { shut } of [first, second]) {
+      spy.mockImplementationOnce(async (repo, token, vault = mockSync.openVaultId()) => {
+        await shut;
+        return connect(repo, token, vault);
+      });
+    }
+    const here = syncStore.connect(REPO, TOKEN);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    await mockBackend.writeFile(`${OTHER}\\Elsewhere.md`, "# Elsewhere\n");
+    await open(OTHER);
+    const there = syncStore.connect(REPO, TOKEN);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+
+    first.open();
+    expect(await here).toBe(false);
+    expect(syncStore.connecting).toBe(true);
+    second.open();
+    expect(await there).toBe(true);
+    expect(syncStore.pending).not.toBeNull();
+    expect(syncStore.connecting).toBe(false);
+  });
+
+  it("the late answer to an earlier connect does not touch the connection made since", async () => {
+    const dialog = gate();
+    mockSync.asks(dialog.shut);
+    const first = syncStore.connect("sid/other-notes", TOKEN);
+    // The system's dialog is behind the window, and the vault is opened anew
+    await open(V);
+    expect(syncStore.connecting).toBe(false);
+    await connected();
+    const state = await mockSync.loadState();
+
+    dialog.open();
+    expect(await first).toBe(false);
+    await syncStore.idle();
+    expect(await mockSync.status()).toMatchObject({ connected: true, repo: REPO, unconfirmed: false });
+    expect(await mockSync.loadState()).toBe(state);
+    expect(syncStore.active).toBe(true);
+    await syncStore.syncNow();
+    expect(syncStore.lastResult?.status).toBe("ok");
+  });
+
+  it("nor does an earlier connect whose preview was still being worked out", async () => {
+    const slow = gate();
+    const scan = mockSync.scan.bind(mockSync);
+    const scanning = vi.spyOn(mockSync, "scan").mockImplementationOnce(() => slow.shut.then(() => scan()));
+    const first = syncStore.connect("sid/other-notes", TOKEN);
+    await vi.waitFor(() => expect(scanning).toHaveBeenCalled());
+    await open(V);
+    expect(mockSync.holdsToken("mock")).toBe(false);
+    await connected();
+    const { lastOkAt } = syncStore;
+
+    slow.open();
+    expect(await first).toBe(false);
+    await syncStore.idle();
+    expect(await mockSync.status()).toMatchObject({ connected: true, repo: REPO, unconfirmed: false });
+    expect(syncStore.active).toBe(true);
+    // Nor what is remembered about it
+    expect(records()[V]).toEqual({ lastOkAt });
+  });
+
+  it("a connect that was waiting for a removal does not go on in the vault opened meanwhile", async () => {
+    await otherIsConnected();
+    await connected();
+    const { open: release, shut } = gate();
+    const remove = mockSync.disconnect.bind(mockSync);
+    const removing = vi.spyOn(mockSync, "disconnect").mockImplementationOnce((vault) => shut.then(() => remove(vault)));
+    const connect = vi.spyOn(mockSync, "connect");
+    const done = syncStore.disconnect();
+    await vi.waitFor(() => expect(removing).toHaveBeenCalled());
+    const connecting = syncStore.connect("sid/other-notes", TOKEN);
+    await open(OTHER);
+    release();
+    await done;
+    expect(await connecting).toBe(false);
+    expect(connect).not.toHaveBeenCalled();
+    await otherIsUntouched();
+  });
+
+  it("what was said about one vault is not said about the next", async () => {
+    await otherIsConnected();
+    vi.spyOn(mockSync, "scan").mockRejectedValueOnce("Vault scan error");
+    tokenStays();
+    await syncStore.connect(REPO, TOKEN);
+    expect(syncStore.connectError).not.toBeNull();
+    expect(syncStore.tokenLeft).not.toBeNull();
+    await open(OTHER);
+    await otherIsUntouched();
+  });
+
+  it("an answer about the vault before does not hold up or replace the one about this vault", async () => {
+    await otherIsConnected();
+    const { open: release, shut } = gate();
+    const slow = await mockSync.status();
+    const spy = vi.spyOn(mockSync, "status").mockImplementationOnce(() => shut.then(() => slow));
+    await vaultStore.openVault(V);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    await vaultStore.openVault(OTHER);
+    // The first question is still out
+    await vi.waitFor(() => expect(syncStore.active).toBe(true));
+    release();
+    await otherIsUntouched();
+  });
+
+  it("nothing of a vault is loaded before the vault is, also when a pass of the one before has just ended", async () => {
+    await mockBackend.writeFile(`${OTHER}\\Elsewhere.md`, "# Elsewhere\n");
+    await connected();
+    const pass = gate();
+    const scan = mockSync.scan.bind(mockSync);
+    const scanning = vi.spyOn(mockSync, "scan").mockImplementationOnce(() => pass.shut.then(() => scan()));
+    const running = syncStore.request();
+    await vi.waitFor(() => expect(scanning).toHaveBeenCalled());
+    // Away and back again at once; coming back takes its time
+    await vaultStore.openVault(OTHER);
+    const files = gate();
+    const list = mockBackend.listFiles.bind(mockBackend);
+    const listing = vi.spyOn(mockBackend, "listFiles").mockImplementationOnce((path) => files.shut.then(() => list(path)));
+    const opening = vaultStore.openVault(V);
+    await vi.waitFor(() => expect(listing).toHaveBeenCalled());
+    const status = vi.spyOn(mockSync, "status");
+    pass.open();
+    await running;
+    // Not on "Try again" or a click on the window either: a pass would write
+    // notes that the list being made does not have
+    expect(syncStore.opening).toBe(true);
+    await syncStore.retryKeychain();
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(status).not.toHaveBeenCalled();
+    files.open();
+    await opening;
+    await syncStore.idle();
+    expect(syncStore.opening).toBe(false);
+    expect(syncStore.active).toBe(true);
+  });
+
+  it("a vault that was given up for another one does not end a connect made in that one", async () => {
+    await mockBackend.writeFile(`${OTHER}\\Elsewhere.md`, "# Elsewhere\n");
+    const files = gate();
+    const list = mockBackend.listFiles.bind(mockBackend);
+    const listing = vi.spyOn(mockBackend, "listFiles").mockImplementationOnce((path) => files.shut.then(() => list(path)));
+    const givenUp = vaultStore.openVault(OTHER);
+    await vi.waitFor(() => expect(listing).toHaveBeenCalled());
+    const opening = vaultStore.openVault(V);
+    files.open();
+    await Promise.all([givenUp, opening]);
+    await syncStore.idle();
+    const status = vi.spyOn(mockSync, "status");
+    expect(await syncStore.connect(REPO, TOKEN)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(status).not.toHaveBeenCalled();
+    expect(syncStore.pending).not.toBeNull();
+  });
+
+  it("Disconnect before anything is known about the vault does not stop the question about it", async () => {
+    await otherIsConnected();
+    const { open: release, shut } = gate();
+    const status = mockSync.status.bind(mockSync);
+    const spy = vi.spyOn(mockSync, "status").mockImplementationOnce(() => shut.then(() => status()));
+    await vaultStore.openVault(OTHER);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    await syncStore.disconnect();
+    release();
+    await otherIsUntouched();
+  });
+
+  it("a vault opened again while it is still being disconnected is not taken for connected", async () => {
+    await otherIsConnected();
+    await connected();
+    const before = writes().length;
+    await mockBackend.writeFile(`${V}\\Welcome.md`, "# Welcome\n\nedited here\n");
+    const { open: release, shut } = gate();
+    const remove = mockSync.disconnect.bind(mockSync);
+    // As the backend does it: the mark first, then the keychain, which takes its time
+    const spy = vi.spyOn(mockSync, "disconnect").mockImplementationOnce((vault) => {
+      mockSync.leaveToken(vault);
+      return shut.then(() => remove(vault));
+    });
+    const done = syncStore.disconnect();
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    await open(OTHER);
+    await vaultStore.openVault(V);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(syncStore.active).toBe(false);
+    // Nothing "carries on by itself" here
+    expect(syncStore.status).toMatchObject({ keychain: "waiting", unconfirmed: true, hasState: false });
+    release();
+    await done;
+    await syncStore.idle();
+    expect(syncStore.status).toMatchObject({ connected: false, keychain: "ok" });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(writes()).toHaveLength(before);
+  });
+
+  it("the old vault's screen is gone as soon as another one is opened", async () => {
+    await otherIsConnected();
+    await connected();
+    const { open: release, shut } = gate();
+    const list = mockBackend.listFiles.bind(mockBackend);
+    const spy = vi.spyOn(mockBackend, "listFiles").mockImplementationOnce(async (path) => {
+      await shut;
+      return list(path);
+    });
+    const opening = vaultStore.openVault(OTHER);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    // Its files are still being listed
+    expect(syncStore.active).toBe(false);
+    expect(syncStore.status.repo).toBeNull();
+    expect(syncStore.summary.label).toBe("Opening your notes…");
+    release();
+    await opening;
+    await otherIsUntouched();
+    await open(V);
+    expect(syncStore.active).toBe(true);
+  });
+
+  it("Disconnect is carried out for the vault it was pressed in", async () => {
+    await otherIsConnected();
+    await connected();
+    const { open: release, shut } = gate();
+    const remove = mockSync.disconnect.bind(mockSync);
+    const spy = vi.spyOn(mockSync, "disconnect").mockImplementationOnce(async (vault) => {
+      await shut;
+      return remove(vault);
+    });
+    const done = syncStore.disconnect();
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    // The other vault's own keychain read takes a prompt, answered before the removal ends
+    mockKeychain.waits();
+    await vaultStore.openVault(OTHER);
+    await vi.waitFor(() => expect(syncStore.asking).toBe(false));
+    mockKeychain.answers();
+    release();
+    await done;
+
+    await otherIsUntouched();
+    await open(V);
+    expect(syncStore.active).toBe(false);
+    expect((await mockSync.status()).connected).toBe(false);
+  });
+
+  it("a token that stays behind in the vault before is not reported in this one, and goes the next time", async () => {
+    await otherIsConnected();
+    await connected();
+    const { open: release, shut } = gate();
+    const spy = vi.spyOn(mockSync, "disconnect").mockImplementationOnce(async (vault) => {
+      await shut;
+      return mockSync.leaveToken(vault, LOCKED);
+    });
+    const done = syncStore.disconnect();
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    await open(OTHER);
+    release();
+    await done;
+    await otherIsUntouched();
+    // Nor remembered about this one
+    expect(records()[OTHER]).not.toHaveProperty("unconfirmed");
+
+    const before = writes().length;
+    await open(V);
+    expect(syncStore.active).toBe(false);
+    expect((await mockSync.status()).connected).toBe(false);
+    expect(writes()).toHaveLength(before);
+  });
+
+  it("connecting again waits for the old token to be gone", async () => {
+    await connected();
+    const { open: release, shut } = gate();
+    const remove = mockSync.disconnect.bind(mockSync);
+    const spy = vi.spyOn(mockSync, "disconnect").mockImplementationOnce(async (vault) => {
+      await shut;
+      return remove(vault);
+    });
+    const done = syncStore.disconnect();
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    const connecting = syncStore.connect(REPO, TOKEN);
+    expect(syncStore.connecting).toBe(true);
+    release();
+    await done;
+    expect(await connecting).toBe(true);
+    await syncStore.confirmConnect();
+    await syncStore.idle();
+    expect(syncStore.active).toBe(true);
+    expect(syncStore.lastResult?.status).toBe("ok");
+    expect((await mockSync.status()).connected).toBe(true);
+  });
+
+  it("a pass that ends after the switch does not date the vault that is open now", async () => {
+    await connected();
+    await mockBackend.writeFile(`${OTHER}\\Elsewhere.md`, "# Elsewhere\n");
+    await mockBackend.writeFile(`${V}\\Welcome.md`, "# Welcome\n\nedited here\n");
+    const { open: release, shut } = gate();
+    const spy = vi.spyOn(mockSync, "saveState").mockImplementationOnce(() => shut);
+    const pass = syncStore.request();
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    const opening = vaultStore.openVault(OTHER);
+    await vi.waitFor(() => expect(vaultStore.vault?.path).toBe(OTHER));
+    release();
+    await Promise.all([pass, opening]);
+    await syncStore.idle();
+    expect(records()[OTHER]).toBeUndefined();
+    expect(syncStore.lastOkAt).toBeNull();
+    expect(syncStore.lastResult).toBeNull();
+  });
+
+  describe("Combine and sync", () => {
+    it("keeps the preview up until the yes is noted down, and counts once", async () => {
+      await syncStore.connect(REPO, TOKEN);
+      const { open: release, shut } = gate();
+      const confirm = mockSync.confirm.bind(mockSync);
+      const spy = vi.spyOn(mockSync, "confirm").mockImplementation(async (repo, branch) => {
+        await shut;
+        return confirm(repo, branch);
+      });
+      const first = syncStore.confirmConnect();
+      const second = syncStore.confirmConnect();
+      await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+      // Neither the Connect form nor the connected screen in between
+      expect(syncStore.pending).not.toBeNull();
+      expect(syncStore.active).toBe(false);
+      expect(writes()).toEqual([]);
+      release();
+      await Promise.all([first, second]);
+      await syncStore.idle();
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(syncStore.active).toBe(true);
+      expect(syncStore.status.unconfirmed).toBe(false);
+      expect(syncStore.lastResult?.status).toBe("ok");
+    });
+
+    it.each([
+      ["is noted down", null],
+      ["could not be noted down", "Write error"],
+    ])("a yes that %s after another vault was opened counts for nothing there", async (_name, failure) => {
+      await mockBackend.writeFile(`${OTHER}\\Elsewhere.md`, "# Elsewhere\n");
+      await syncStore.connect(REPO, TOKEN);
+      const { open: release, shut } = gate();
+      const confirm = mockSync.confirm.bind(mockSync);
+      const spy = vi.spyOn(mockSync, "confirm").mockImplementationOnce(async (repo, branch) => {
+        if (!failure) await confirm(repo, branch);
+        await shut;
+        if (failure) throw failure;
+      });
+      const yes = syncStore.confirmConnect();
+      await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+      // The other vault has a preview of its own up by then
+      await open(OTHER);
+      await syncStore.connect(REPO, TOKEN);
+      release();
+      await yes;
+      await syncStore.idle();
+      expect(syncStore.pending).not.toBeNull();
+      expect(syncStore.connectError).toBeNull();
+      expect(syncStore.active).toBe(false);
+      expect(mockSync.holdsToken(mockVaultId(OTHER))).toBe(true);
+      expect(writes()).toEqual([]);
+    });
+
+    it("syncs nothing when the yes could not be noted down, and says why", async () => {
+      await syncStore.connect(REPO, TOKEN);
+      vi.spyOn(mockSync, "confirm").mockRejectedValueOnce("The connection has changed since the preview. Connect again.");
+      await syncStore.confirmConnect();
+      await syncStore.idle();
+      expect(syncStore.active).toBe(false);
+      expect(syncStore.pending).toBeNull();
+      expect(syncStore.connectError).toContain("Connect again");
+      expect((await mockSync.status()).connected).toBe(false);
+      expect(writes()).toEqual([]);
+    });
+
+    it("then Cancel, before it is noted down: Cancel wins", async () => {
+      await syncStore.connect(REPO, TOKEN);
+      const { open: release, shut } = gate();
+      const confirm = mockSync.confirm.bind(mockSync);
+      const spy = vi.spyOn(mockSync, "confirm").mockImplementationOnce(async (repo, branch) => {
+        await shut;
+        return confirm(repo, branch);
+      });
+      const yes = syncStore.confirmConnect();
+      await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+      const remove = vi.spyOn(mockSync, "disconnect");
+      const no = syncStore.cancelConnect();
+      // In the order they were asked for: a yes that lands in the middle of a removal could undo its mark
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(remove).not.toHaveBeenCalled();
+      release();
+      await Promise.all([yes, no]);
+      await syncStore.idle();
+      expect(syncStore.active).toBe(false);
+      expect((await mockSync.status()).connected).toBe(false);
+      expect(writes()).toEqual([]);
+    });
+  });
+});
+
+describe("a token that could not be removed (#187)", () => {
+  async function restarted() {
+    syncStore.resetForTests();
+    await vaultStore.init();
+    await syncStore.idle();
+  }
+
+  it("is reported without asking the keychain again, and no longer once it is gone", async () => {
+    await connected();
+    tokenStays();
+    // What keeps the token usually keeps the entry from being read as well
+    mockKeychain.fails(LOCKED);
+    const asked = mockKeychain.reads;
+
+    const leaving = syncStore.disconnect();
+    expect(syncStore.removing).toBe(true);
+    await leaving;
+    expect(syncStore.removing).toBe(false);
+    expect(syncStore.tokenLeft).toBe(LOCKED);
+    expect(syncStore.connectError).toBeNull();
+    // Not "the keychain could not be read, nothing has been changed"
+    expect(syncStore.status).toMatchObject({ connected: false, keychain: "ok", repo: null });
+    expect(mockKeychain.reads).toBe(asked);
+
+    // Pressed again, and it fails again: said once, not twice
+    tokenStays();
+    await syncStore.disconnect();
+    expect(syncStore.tokenLeft).toBe(LOCKED);
+
+    await syncStore.disconnect();
+    expect(syncStore.tokenLeft).toBeNull();
+    mockKeychain.answers();
+    expect((await mockSync.status()).connected).toBe(false);
+  });
+
+  it("is tried again once at the next start, and not over and over", async () => {
+    await connected();
+    const remove = vi.spyOn(mockSync, "disconnect").mockImplementation(async (vault) => {
+      return mockSync.leaveToken(vault, LOCKED);
+    });
+    await syncStore.disconnect();
+    expect(remove).toHaveBeenCalledTimes(1);
+
+    // The Mac asks for permission, and the user allows it
+    mockKeychain.waits();
+    await restarted();
+    mockKeychain.answers();
+    await syncStore.idle();
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(syncStore.tokenLeft).toBe(LOCKED);
+    const asked = mockKeychain.reads;
+
+    window.dispatchEvent(new Event("focus"));
+    emitMockEvent(HEARTBEAT_EVENT, null);
+    await syncStore.request();
+    await syncStore.retryKeychain();
+    await syncStore.idle();
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(mockKeychain.reads).toBe(asked);
+  });
+
+  it("a vault that was only previewed has not 'synced before'", async () => {
+    await syncStore.connect(REPO, TOKEN);
+    mockKeychain.fails(MOCK_ASLEEP);
+    await restarted();
+    expect(syncStore.status).toMatchObject({ keychain: "failed", hasState: false, unconfirmed: true });
+    expect(syncStore.inTopBar).toBe(false);
+  });
+
+  it("a removal that only the page knows about has not 'synced before' either", async () => {
+    await connected();
+    vi.spyOn(mockSync, "disconnect").mockImplementationOnce(async () => mockSync.leaveToken(undefined, LOCKED, false));
+    await syncStore.disconnect();
+    mockKeychain.fails(MOCK_ASLEEP);
+    await restarted();
+    expect(syncStore.status).toMatchObject({ keychain: "failed", hasState: false, unconfirmed: true });
+    expect(syncStore.inTopBar).toBe(false);
+    // ...and it goes once the keychain can be read
+    mockKeychain.answers();
+    await syncStore.retryKeychain();
+    expect(mockSync.holdsToken("mock")).toBe(false);
+    expect(records()[V]).toBeUndefined();
+  });
+
+  it("a new connection ends the report", async () => {
+    await connected();
+    tokenStays();
+    await syncStore.disconnect();
+    await connected();
+    expect(syncStore.tokenLeft).toBeNull();
+    expect(syncStore.active).toBe(true);
+    // Also for the next start: the new connection is not the one that had to go
+    await restarted();
+    expect(syncStore.active).toBe(true);
   });
 });
 
@@ -1363,6 +2024,7 @@ describe("a keychain that cannot be read (#158)", () => {
         problem: "The keychain has not answered yet.",
         keychain: "waiting",
         hasState: false,
+        unconfirmed: false,
       };
     });
 

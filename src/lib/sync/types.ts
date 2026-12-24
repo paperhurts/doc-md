@@ -24,6 +24,22 @@ export interface LocalFile {
   modified: number;
 }
 
+/**
+ * What the local scan found. A path from the last sync that is not in `files`
+ * counts as deleted here, and is then deleted everywhere. So whatever the scan
+ * skipped although it is there has to be in `leftOut` (#200).
+ */
+export interface LocalScan {
+  files: LocalFile[];
+  /**
+   * A file, or a folder with everything in it: a link, something that could
+   * not be looked at, or a file that iCloud has moved off the disk (#209).
+   * `gone`: listed, and no longer there a moment later, so probably being
+   * deleted or renamed. `hidden`: a folder whose name doc-md hides (#217).
+   */
+  leftOut: { path: RelPath; why: "link" | "unreadable" | "cloud" | "gone" | "hidden" }[];
+}
+
 export type HttpMethod = "GET" | "POST" | "PATCH" | "PUT";
 
 /** A GitHub response. HTTP errors are data here; only a failed transport throws. */
@@ -59,7 +75,18 @@ export type LocalChange =
       expect: Sha | null;
       modified?: number;
     }
-  | { kind: "delete"; path: RelPath; expect: Sha };
+  | { kind: "delete"; path: RelPath; expect: Sha }
+  | {
+      /**
+       * Rename a file or folder to the same name in other capitals: `to` is
+       * `path` with its last part spelled differently. Whatever is in it, and
+       * text that is not saved yet, goes along. `skipped` if that is not
+       * possible just now.
+       */
+      kind: "respell";
+      path: RelPath;
+      to: RelPath;
+    };
 
 export type ApplyResult = "applied" | "skipped";
 
@@ -79,6 +106,32 @@ export interface SyncState {
   hashes: Record<RelPath, { size: number; modified: number; sha: Sha }>;
   /** False when the last pass left a path unresolved: the next pass must look at the remote tree. */
   settled: boolean;
+  /**
+   * Paths that this device left out while the repository had something new for
+   * them. Once one of them can be synced again, the next pass must look, even
+   * if nothing else has moved.
+   */
+  waiting?: RelPath[];
+  /**
+   * What the last scan left out, hidden folders too. If it is gone by the next one (a link that
+   * was renamed, say), that says nothing about the notes in it, and they must
+   * not be taken for deleted.
+   */
+  leftOut?: RelPath[];
+  /**
+   * Only if the last pass saw something go (`gone`) and left the question to
+   * this one, whether it was deleted. For that, this one has to know what the
+   * last one knew (#234): what was left out in there `before`, and what had
+   * just `arrived`, in which it may be now.
+   */
+  unsure?: { gone: RelPath[]; before: RelPath[]; arrived: Arrived[] };
+}
+
+/** Something that a scan left out, and the one before did not. */
+export interface Arrived {
+  path: RelPath;
+  /** A folder with a name that doc-md hides. */
+  hidden: boolean;
 }
 
 /** Everything the engine needs from outside. */
@@ -89,8 +142,8 @@ export interface SyncHost {
   /** Call the GitHub REST API. `path` is relative to the repo: `git/ref/heads/main`. */
   api(method: HttpMethod, path: string, body?: unknown, etag?: string | null): Promise<ApiResponse>;
 
-  /** Every file in the vault (the tree's own skip rules applied, symlinks left out). */
-  scan(): Promise<LocalFile[]>;
+  /** Every file in the vault (the tree's own skip rules applied), and what is there but left out. */
+  scan(): Promise<LocalScan>;
   /**
    * Git blob SHA of each file. A path that is gone is missing from the
    * result; a file that is there but cannot be read right now (locked by
@@ -171,7 +224,7 @@ export interface PassResult {
   conflicts: ConflictInfo[];
   /** Paths left for the next pass (changed mid-pass, unsaved text, deferred upload). */
   deferred: RelPath[];
-  /** Files that cannot be synced on this device, with the reason. */
+  /** Files and folders that cannot be synced on this device, with the reason. */
   excluded: { path: RelPath; reason: string }[];
   /** Local paths the pass wrote, and ones it deleted: the store refreshes these. */
   written: RelPath[];

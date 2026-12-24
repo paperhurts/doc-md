@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "check": "svelte-check --tsconfig ./tsconfig.json --threshold error",
     "test:watch": "vitest",
     "tauri": "tauri"
   },
@@ -24,6 +25,7 @@
     "@types/markdown-it": "^14.1.2",
     "jsdom": "^29.1.1",
     "svelte": "^5.55.1",
+    "svelte-check": "^4.8.2",
     "typescript": "^6.0.2",
     "vite": "^8.0.3",
     "vitest": "^4.1.10"

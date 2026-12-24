@@ -13,6 +13,9 @@
  * - a ref update that is not a fast-forward answers 422;
  * - deleting a path that is not in the tree answers 422;
  * - blob content comes back base64 with line breaks.
+ *
+ * And from doc-md's own backend, which every call goes through: a tree may only
+ * get plain files (`check_tree_body` in src-tauri/src/sync/github.rs).
  */
 import { base64ToBytes, bytesToBase64, decodeUtf8, gitBlobSha, sha1Hex, utf8 } from "./gitBlob";
 import type { ApiResponse, HttpMethod, RelPath, Sha } from "./types";
@@ -60,6 +63,8 @@ export class FakeGitHub {
   intercept: ((method: HttpMethod, path: string, body: unknown) => ApiResponse | void) | null = null;
   /** A recursive tree listing with more entries than this reports `truncated`. */
   treeLimit = Infinity;
+  /** Files that git does not take for plain ones: "100755" (executable), "120000" (a link), "160000" (a submodule). */
+  modes = new Map<RelPath, string>();
   /** Time source for commit dates. */
   clock: () => number = () => Date.now();
 
@@ -343,7 +348,8 @@ export class FakeGitHub {
     for (const [path, sha] of files) {
       const parts = path.split("/");
       for (let depth = 1; depth < parts.length; depth++) folders.add(parts.slice(0, depth).join("/"));
-      entries.push({ path, mode: "100644", type: "blob", sha, size: this.blobs.get(sha)!.length });
+      const mode = this.modes.get(path) ?? "100644";
+      entries.push({ path, mode, type: mode === "160000" ? "commit" : "blob", sha, size: this.blobs.get(sha)!.length });
     }
     // Like GitHub, a recursive listing names the folders too
     for (const folder of folders) {
@@ -366,6 +372,9 @@ export class FakeGitHub {
     for (const change of changes) {
       const path = String(change.path ?? "");
       if (!path) return fail(422, "Invalid tree info");
+      if (change.mode !== "100644" || change.type !== "blob" || /[\\\u0000-\u001f\u007f]/.test(path)) {
+        throw new Error("Not a tree sync writes");
+      }
       if (typeof change.content === "string") {
         files.set(path, this.storeBlob(utf8(change.content)));
       } else if (change.sha === null) {

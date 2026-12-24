@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
   toPhysicalRect,
   saveCapturedImage,
+  completeCaptureFromOverlay,
   triggerCapture,
   initScreenshots,
   MOCK_PNG_BASE64,
@@ -9,6 +10,8 @@ import {
 import { mockBackend, resetMock, MOCK_VAULT_PATH } from "./mock";
 import { vaultStore } from "../stores/vault.svelte";
 import { editorBridge } from "../stores/editorBridge.svelte";
+import { settingsStore } from "../stores/settings.svelte";
+import { listenEvent } from "./events";
 import { getDailyNotePath } from "./templates";
 
 function resetVaultStore() {
@@ -50,6 +53,7 @@ describe("screenshot capture (mock mode)", () => {
   beforeEach(() => {
     resetMock();
     resetVaultStore();
+    settingsStore.reset();
     editorBridge.insertAtCursor = null;
   });
 
@@ -68,6 +72,15 @@ describe("screenshot capture (mock mode)", () => {
     );
     expect(stored).toBeDefined();
     expect(stored!.length).toBeGreaterThan(0);
+  });
+
+  it("the capture window uses the attachment folder as the disk spells it (#154)", async () => {
+    // It is a window of its own, without a file tree
+    mockBackend.setExternal(`${MOCK_VAULT_PATH}\\Media\\a.png`, "");
+    settingsStore.update({ attachmentFolder: "media" });
+    const captured = new Promise<{ markdown: string }>((resolve) => void listenEvent("screenshot-captured", resolve));
+    expect(await completeCaptureFromOverlay({ x: 0, y: 0, width: 10, height: 10 }, 1)).toBe(true);
+    expect((await captured).markdown).toMatch(/^!\[\]\(Media\/screenshot-/);
   });
 
   it("routes to the daily note when no editor is active", async () => {

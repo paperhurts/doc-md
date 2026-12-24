@@ -26,6 +26,7 @@ import type {
 import {
   bindSyncVault,
   githubApi,
+  syncConfirm,
   syncConnect,
   syncDisconnect,
   syncHash,
@@ -36,6 +37,7 @@ import {
   syncStatus,
   syncUploadBlob,
   type ConnectInfo,
+  type DisconnectResult,
   type SyncStatusInfo,
 } from "../services/syncBackend";
 import { readFile } from "../services/tauri";
@@ -77,6 +79,7 @@ const DISCONNECTED: SyncStatusInfo = {
   problem: null,
   keychain: "ok",
   hasState: false,
+  unconfirmed: false,
 };
 /**
  * Before the backend has answered about a vault: not known yet. Not "not
@@ -105,7 +108,11 @@ export interface PendingConnect {
 interface Prefs {
   /** When the last pass that reached GitHub and finished ended. */
   lastOkAt?: number;
-  /** A connection was stored but the user has not confirmed the preview yet. */
+  /**
+   * This vault's token has to go. The backend keeps that itself, with the
+   * connection (`SyncStatusInfo.unconfirmed`); this is what versions before
+   * that left here, and a second place for the day its disk refuses too.
+   */
   unconfirmed?: boolean;
 }
 
@@ -213,6 +220,15 @@ class SyncStore {
   connecting = $state(false);
   /** Why the last connect attempt failed. */
   connectError = $state<string | null>(null);
+  /** True while the user's yes to the preview is being noted down. */
+  confirming = $state(false);
+  /**
+   * This vault is disconnected, but its token could not be removed: why.
+   * Nothing syncs. Both Sync screens say so and offer to try again.
+   */
+  tokenLeft = $state<string | null>(null);
+  /** True while a token is being removed. */
+  removing = $state(false);
   /** Why files could not be written during the last pass (one reason per file). */
   writeProblems = $state<string[]>([]);
   /** True while the backend is being asked for the connection ("Try again" shows it). */
@@ -223,16 +239,27 @@ class SyncStore {
   /**
    * The user's yes to syncing this vault. Set in two places only: when the
    * first-connect preview is agreed to, and when a saved connection that was
-   * agreed to is loaded. Taken back before anything else on Cancel and
-   * Disconnect, so a token that is slow to go, or does not go, syncs nothing.
+   * agreed to is loaded. (The backend keeps the yes, with the connection.)
+   * Taken back before anything else on Cancel and Disconnect, so a token that
+   * is slow to go, or does not go, syncs nothing.
    */
   private agreed = $state(false);
   /**
-   * What a running pass goes by: it holds the permit it started with, and
-   * `disconnect` puts a new one in its place. `active` alone would not do: it
-   * is true again after a reconnect, and the old pass is not to go on then.
+   * Stands for the open vault and what was last decided about it. `stop` puts
+   * a new one in its place: on Cancel and Disconnect, when a connect starts,
+   * and when another vault is opened. Whatever has to wait for an answer (a
+   * pass, a connect, a question) keeps the one it started with, and when that
+   * is no longer the one here, the answer is not for this vault or not wanted
+   * any more. `active` alone would not do: it is true again after a
+   * reconnect, and the old pass is not to go on then.
    */
   private permit = {};
+  /**
+   * What is being carried out about a vault's connection (noting down a yes,
+   * removing a token), by vault id: one thing at a time, in the order asked.
+   * It goes on when another vault is opened: it was asked for in this one.
+   */
+  private turns = new Map<string, Promise<void>>();
 
   /**
    * Connected, and the user has agreed to it. Until then a token is stored
@@ -242,6 +269,9 @@ class SyncStore {
    */
   active: boolean = $derived(this.status.connected && this.agreed);
 
+  /** The vault is still being listed and read; its connection is looked up after that. */
+  opening: boolean = $derived(!vaultStore.ready);
+
   /** The status row's words. */
   summary: SyncSummary = $derived.by(() => {
     void this.tick;
@@ -250,6 +280,7 @@ class SyncStore {
       repo: this.active ? this.status.repo : null,
       problem: this.status.problem,
       keychain: this.status.keychain,
+      opening: this.opening,
       syncing: this.syncing,
       lastOkAt: this.lastOkAt,
       lastResult: this.lastResult,
@@ -327,6 +358,7 @@ class SyncStore {
     if (this.started) return;
     this.started = true;
 
+    vaultStore.onVaultOpening(() => this.leaveVault());
     vaultStore.onVaultReady(() => {
       this.following = this.followVault().catch((e) =>
         console.error("[sync] could not load the connection:", messageOf(e)),
@@ -363,26 +395,47 @@ class SyncStore {
     );
   }
 
-  /** A vault is open (start-up, or a switch on desktop): load its connection and sync. */
-  private async followVault() {
+  /**
+   * Nothing syncs from here on, and whatever is waiting for an answer finds
+   * itself out of date. What the screens show about syncing goes with it.
+   */
+  private stop() {
+    this.permit = {};
+    this.agreed = false;
     clearTimeout(this.editTimer);
     clearTimeout(this.retryTimer);
+    this.pending = null;
+    this.connecting = false;
+    this.confirming = false;
+    this.removing = false;
+    this.asking = false;
+    this.writeProblems = [];
+    this.notice = [];
+    this.lastResult = null;
+    this.lastOkAt = null;
+    this.changedAt = null;
+    this.blocked = false;
+    this.notBefore = 0;
+  }
+
+  /** Another vault is the open one now: what is known and shown here was about the one before. */
+  private leaveVault() {
+    this.stop();
+    this.status = { ...UNKNOWN };
+    this.connectError = null;
+    this.tokenLeft = null;
+    this.loading = null;
+  }
+
+  /** A vault is open (start-up, or a switch on desktop): load its connection and sync. */
+  private async followVault() {
+    const permit = this.permit;
     // A pass still running belongs to the vault that was open before. Its
     // commands are refused from here on (they name that vault); let it end
     // before anything about the new vault is loaded.
     while (this.running) await this.running.catch(() => {});
-    // The same for a question about the old vault's connection
-    while (this.loading) await this.loading.catch(() => {});
-    // Nothing is known about this vault yet (and the old one's status is not its own)
-    this.status = { ...UNKNOWN };
-    this.agreed = false;
+    if (this.permit !== permit) return;
     this.writeProblems = [];
-    this.lastResult = null;
-    this.notice = [];
-    this.pending = null;
-    this.connectError = null;
-    this.blocked = false;
-    this.notBefore = 0;
     this.lastOkAt = this.prefs().lastOkAt ?? null;
 
     await this.loadConnection();
@@ -394,11 +447,16 @@ class SyncStore {
    * one. (The backend would not read the keychain twice either, but its
    * answer and the window's focus event arrive in no fixed order, and the
    * focus event must not ask again behind an answer that is on its way.)
+   *
+   * Nobody asks before the vault is ready (`followVault` does then): the
+   * answer can start a pass, and the notes it writes would be missing from
+   * the list that is being made.
    */
   private loadConnection(): Promise<void> {
     if (this.loading) return this.loading;
+    if (this.opening) return Promise.resolve();
     const loading = this.refreshStatus()
-      .then(() => this.followStatus())
+      .then((answered) => (answered ? this.followStatus() : undefined))
       .finally(() => {
         if (this.loading === loading) this.loading = null;
       });
@@ -408,12 +466,18 @@ class SyncStore {
 
   /** The backend has answered about the connection: carry on from there. */
   private async followStatus() {
+    const { connected, keychain, unconfirmed } = this.status;
     // Only a connection that was read leads to a pass. For an unread one,
     // `request()` would ask the keychain again, from inside its own answer.
-    if (!this.status.connected) return;
-    if (this.prefs().unconfirmed) {
+    if (!connected) {
+      // The token this page had to remember is gone
+      if (keychain === "ok" && this.prefs().unconfirmed) this.savePrefs(null);
+      return;
+    }
+    if (unconfirmed) {
       // Nothing was agreed to: the app closed on the first-connect preview,
-      // or a token could not be removed when the user asked for it
+      // or a token could not be removed when the user asked for it. Tried
+      // once: after this nothing asks the keychain again by itself.
       await this.disconnect();
       return;
     }
@@ -421,40 +485,51 @@ class SyncStore {
     await this.request();
   }
 
-  private async refreshStatus() {
+  /** Ask the backend about the open vault. False when the answer is not wanted any more. */
+  private async refreshStatus(): Promise<boolean> {
+    const permit = this.permit;
     this.asking = true;
     this.heard = null;
+    let status: SyncStatusInfo;
     try {
-      const status = await syncStatus();
-      // "Still waiting", while the read's own answer arrived meanwhile
-      // (`hearStatus`): the two travel separately, and that one is newer.
-      // Only for the same vault: another one may have been opened since.
-      const late = this.takeHeard();
-      this.adopt(status.keychain === "waiting" && late?.vaultId === status.vaultId ? late : status);
+      status = await syncStatus();
+      // A yes or no from an earlier visit to this vault is still being
+      // carried out: what counts is what the vault is like after that
+      const turn = this.turns.get(status.vaultId);
+      if (turn) {
+        // Not "carries on by itself" meanwhile, when what is under way is a removal
+        const { vaultId, hasState, unconfirmed } = status;
+        if (this.permit === permit) this.adopt({ ...UNKNOWN, vaultId, hasState, unconfirmed });
+        await turn;
+        status = await syncStatus();
+      }
     } catch (e) {
       // "Could not ask" is not "not connected": the Connect form must not
       // come up for a vault whose connection is merely out of reach (#158)
       console.warn("[sync] status unavailable:", messageOf(e));
-      this.adopt({
+      status = {
         ...DISCONNECTED,
         vaultId: this.status.vaultId,
         keychain: "unasked",
         problem: `doc-md could not look up this vault's connection (${messageOf(e)}).`,
-      });
-    } finally {
-      this.asking = false;
+      };
     }
-  }
-
-  /** The late answer that came in during the question that has just returned, if any. */
-  private takeHeard(): SyncStatusInfo | null {
-    const heard = this.heard;
+    // Another vault was opened, or this one disconnected, while the question was out
+    if (this.permit !== permit) return false;
+    this.asking = false;
+    // "Still waiting", while the read's own answer arrived meanwhile
+    // (`hearStatus`): the two travel separately, and that one is newer.
+    // Only for the same vault: another one may have been opened since.
+    const late = this.heard as SyncStatusInfo | null;
     this.heard = null;
-    return heard;
+    this.adopt(status.keychain === "waiting" && late?.vaultId === status.vaultId ? late : status);
+    return true;
   }
 
   private adopt(status: SyncStatusInfo) {
-    this.status = status;
+    // A removal that the backend could not note down, or that an earlier
+    // version left here, counts like the backend's own mark
+    this.status = this.prefs().unconfirmed ? { ...status, unconfirmed: true, hasState: false } : status;
     this.statusAt = Date.now();
     // Every command from here on is meant for this vault and no other
     bindSyncVault(status.vaultId);
@@ -579,41 +654,78 @@ class SyncStore {
         "The keychain has not been read yet, so this vault may already be connected. Use Try again first.";
       return false;
     }
+    const { vaultId } = this.status;
+    const key = this.prefsKey();
+    this.stop();
     this.connecting = true;
-    this.agreed = false;
     this.connectError = null;
-    let stored = false;
+    const permit = this.permit;
+    /** Still the same vault, and nobody pressed Disconnect. */
+    const wanted = () => this.permit === permit;
+    let stored: ConnectInfo | null = null;
     try {
+      // An earlier token that is still being removed: the removal would take the new one
+      await this.turns.get(vaultId);
+      if (!wanted()) return false;
       const info = await syncConnect(repo, token);
-      stored = true;
-      this.savePrefs({ unconfirmed: true, lastOkAt: undefined });
-      await this.refreshStatus();
-      const config = this.config();
-      if (!config) throw new Error("The connection could not be read back.");
-      const preview = await previewSync(this.host, config);
-      this.pending = { info, preview, isGitRepo: await this.vaultIsGitRepo() };
-      this.lastOkAt = null;
-      this.lastResult = null;
-      this.blocked = false;
-      this.notBefore = 0;
-      return true;
+      stored = info;
+      if (wanted()) {
+        // From here on the backend keeps track of what was agreed to
+        this.savePrefs(null, key);
+        this.tokenLeft = null;
+        this.adopt({
+          ...DISCONNECTED,
+          vaultId,
+          connected: true,
+          repo: info.repo,
+          branch: info.branch,
+          unconfirmed: true,
+        });
+        const preview = await previewSync(whileWanted(this.host, wanted), this.config()!);
+        const isGitRepo = await this.vaultIsGitRepo();
+        if (wanted()) {
+          this.pending = { info, preview, isGitRepo };
+          return true;
+        }
+      }
     } catch (e) {
-      this.connectError = isUnreachable(e)
-        ? "Could not reach GitHub. Check the connection and try again."
-        : messageOf(e);
-      // Do not leave a half-made connection behind
-      if (stored) await this.disconnect();
-      return false;
+      if (wanted()) {
+        this.connectError = isUnreachable(e)
+          ? "Could not reach GitHub. Check the connection and try again."
+          : messageOf(e);
+      }
     } finally {
-      this.connecting = false;
+      if (wanted()) this.connecting = false;
     }
+    // Do not leave a half-made connection behind: not here, and not in the
+    // vault this was started in when another one is open by now. In that case
+    // only this one: the user may have been back and connected anew
+    if (stored) await (wanted() ? this.disconnect() : this.removeToken(vaultId, key, stored));
+    return false;
   }
 
-  /** The user agreed to the preview: start syncing. */
+  /**
+   * The user agreed to the preview: start syncing, once the backend has
+   * noted that down. The preview stays up until then.
+   */
   async confirmConnect() {
-    if (!this.pending) return;
+    if (!this.pending || this.confirming) return;
+    const { repo, branch } = this.pending.info;
+    const permit = this.permit;
+    this.confirming = true;
+    try {
+      await this.inTurn(this.status.vaultId, () => syncConfirm(repo, branch));
+    } catch (e) {
+      if (this.permit !== permit) return;
+      this.connectError = messageOf(e);
+      await this.disconnect();
+      return;
+    }
+    // Cancelled, or another vault opened, in the meantime
+    if (this.permit !== permit) return;
+    this.confirming = false;
     this.pending = null;
-    this.savePrefs({ unconfirmed: false });
+    this.status = { ...this.status, unconfirmed: false };
     this.agreed = true;
     await this.request();
   }
@@ -626,31 +738,54 @@ class SyncStore {
   /**
    * Stop syncing this vault and remove its token from this device. Notes stay.
    * Syncing stops at once, whatever becomes of the token: if the keychain does
-   * not let go of it, the app says so and tries again at the next start.
+   * not let go of it, the app says so (`tokenLeft`) and tries again at the
+   * next start.
    */
   async disconnect() {
-    this.agreed = false;
-    this.permit = {};
-    clearTimeout(this.editTimer);
-    clearTimeout(this.retryTimer);
-    this.writeProblems = [];
-    this.pending = null;
-    this.notice = [];
-    this.lastResult = null;
-    this.lastOkAt = null;
-    // Another vault may be open by the time the keychain has answered
-    const key = this.prefsKey();
-    this.savePrefs({ unconfirmed: true, lastOkAt: undefined }, key);
-    try {
-      await syncDisconnect();
-      this.savePrefs(null, key);
-    } catch (e) {
-      console.warn("[sync] disconnect failed:", messageOf(e));
-      const left = `Nothing syncs any more, but the token is still on this device. doc-md tries to remove it again the next time it starts. (${messageOf(e)})`;
-      // After a failed connect there is already something to say
-      this.connectError = this.connectError ? `${this.connectError} ${left}` : left;
-    }
-    await this.refreshStatus();
+    const { vaultId } = this.status;
+    // Nothing is known about this vault yet, so nothing of it was shown or agreed to
+    if (!vaultId) return;
+    this.stop();
+    // Not asked back from the keychain: what stops a removal usually stops a
+    // read as well, and "could not be read" is not what the user needs to hear
+    this.adopt({ ...DISCONNECTED, vaultId });
+    const permit = this.permit;
+    this.removing = true;
+    await this.removeToken(vaultId, this.prefsKey());
+    if (this.permit === permit) this.removing = false;
+  }
+
+  /**
+   * Have the backend forget a vault's token, whichever vault is open by then.
+   * `key` is that vault's `prefsKey`. With `connect`, only if that was the
+   * last word about the vault.
+   */
+  private removeToken(vaultId: string, key: string | null, connect?: ConnectInfo): Promise<void> {
+    return this.inTurn(vaultId, async () => {
+      const result = await syncDisconnect(vaultId, connect?.decision).catch(
+        (e): DisconnectResult => ({ kind: "left", reason: messageOf(e), marked: false }),
+      );
+      if (result.kind === "superseded") return;
+      const left = result.kind === "left" ? result : null;
+      if (left) console.warn("[sync] the token could not be removed:", left.reason);
+      // The backend keeps the no, next to the token it is about. Only when it
+      // could not does this page: a second record elsewhere would outlive a
+      // yes that is given later, in another build or under another path
+      this.savePrefs(left && !left.marked ? { unconfirmed: true, lastOkAt: undefined } : null, key);
+      if (this.status.vaultId === vaultId) this.tokenLeft = left?.reason ?? null;
+    });
+  }
+
+  /** Run `task` once everything asked for earlier about this vault's connection is done. */
+  private inTurn(vaultId: string, task: () => Promise<void>): Promise<void> {
+    const run = (this.turns.get(vaultId) ?? Promise.resolve()).then(task);
+    const turn: Promise<void> = run
+      .catch(() => {}) // For whoever asked; the next in line goes on regardless
+      .then(() => {
+        if (this.turns.get(vaultId) === turn) this.turns.delete(vaultId);
+      });
+    this.turns.set(vaultId, turn);
+    return run;
   }
 
   private async vaultIsGitRepo(): Promise<boolean> {
@@ -706,7 +841,8 @@ class SyncStore {
   async beforeSuspend(): Promise<void> {
     // Always, and first: typed text has to be on disk before a freeze
     const heard = this.changes;
-    await vaultStore.flushAll();
+    // `saveAll`: a new note may be getting its title right now (#213)
+    await vaultStore.saveAll();
     // The page's "hidden" event and the system's hook both land here, a
     // moment apart. One pass serves both, unless this save wrote something
     // the pass already under way may not have seen.
@@ -818,29 +954,15 @@ class SyncStore {
 
   /** Test hook: forget everything, as a fresh window would. */
   resetForTests() {
-    clearTimeout(this.editTimer);
-    clearTimeout(this.retryTimer);
-    this.writeProblems = [];
-    this.status = { ...UNKNOWN };
-    this.agreed = false;
+    this.leaveVault();
     this.syncing = false;
-    this.lastResult = null;
-    this.lastOkAt = null;
-    this.notice = [];
-    this.pending = null;
-    this.connecting = false;
-    this.connectError = null;
-    this.asking = false;
-    this.loading = null;
+    this.turns.clear();
     this.statusAt = 0;
     this.heard = null;
     this.running = null;
     this.again = false;
-    this.blocked = false;
-    this.notBefore = 0;
     this.lastFocusPass = 0;
     this.suspending = null;
-    this.changedAt = null;
     this.lastPassAt = 0;
   }
 

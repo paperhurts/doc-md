@@ -23,8 +23,9 @@ describe("vaultStore append primitives", () => {
   });
 
   it("appends through an open dirty buffer, preserving unsaved edits", async () => {
+    const lastSynced = await mockBackend.readFile(WELCOME);
     vaultStore.openFiles = [
-      { path: WELCOME, name: "Welcome.md", content: "unsaved edit", dirty: true, lastSynced: "" },
+      { path: WELCOME, name: "Welcome.md", content: "unsaved edit", dirty: true, lastSynced },
     ];
     await vaultStore.appendToNote(WELCOME, "\nappended\n");
 

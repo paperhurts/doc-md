@@ -1,13 +1,15 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { EditorView } from "@codemirror/view";
-  import { vaultStore } from "../stores/vault.svelte";
+  import { vaultStore, type OpenFile } from "../stores/vault.svelte";
+  import { dialogStore } from "../stores/dialogs.svelte";
   import { settingsStore, type ViewMode } from "../stores/settings.svelte";
   import Editor from "./Editor.svelte";
   import MarkdownPreview from "./MarkdownPreview.svelte";
   import FormattingToolbar from "./FormattingToolbar.svelte";
   import type { SelectionInfo, FormatAction } from "../editor/toolbar";
   import { savePastedImage, resolveImageSrc } from "../services/images";
+  import { attachmentDirAsOnDisk } from "../services/vaultTree";
   import { isKanbanContent } from "../services/kanban";
   import KanbanBoard from "./KanbanBoard.svelte";
   import { isTranscriptionContent } from "../services/transcription";
@@ -34,11 +36,10 @@
   // Transcription notes (frontmatter transcription: true) get a recorder bar
   const isTranscription = $derived(file ? isTranscriptionContent(file.content) : false);
   let boardView = $state(true);
-  let lastPath: string | null = null;
+  let lastFile: OpenFile | undefined;
   $effect(() => {
-    const path = file?.path ?? null;
-    if (path !== lastPath) {
-      lastPath = path;
+    if (file !== lastFile) {
+      lastFile = file;
       boardView = true;
     }
   });
@@ -93,17 +94,19 @@
     }
   }
 
+  function changeNote(path: string, content: string) {
+    // The store owns the auto-save timer, so a rename, delete or tab close
+    // can settle the pending save instead of racing it
+    vaultStore.updateContent(path, content);
+    vaultStore.scheduleSave(path);
+  }
+
   function handleChange(content: string) {
-    if (file) {
-      // The store owns the auto-save timer, so a rename, delete or tab close
-      // can settle the pending save instead of racing it
-      vaultStore.updateContent(file.path, content);
-      vaultStore.scheduleSave(file.path);
-    }
+    if (file) changeNote(file.path, content);
   }
 
   function handleSave() {
-    if (file) vaultStore.flush(file.path);
+    if (file) void vaultStore.saveNow(file.path);
   }
 
   async function handlePasteImage(blob: File): Promise<string | null> {
@@ -112,12 +115,13 @@
       const { markdown } = await savePastedImage(
         blob,
         vaultStore.vault.path,
-        settingsStore.settings.attachmentFolder,
+        attachmentDirAsOnDisk(vaultStore.tree, settingsStore.settings.attachmentFolder),
       );
       vaultStore.refreshTree();
       return markdown;
     } catch (e) {
       console.error("[editor] paste image failed:", e);
+      void dialogStore.alert(`The picture could not be saved: ${e instanceof Error ? e.message : e}`);
       return null;
     }
   }
@@ -125,7 +129,12 @@
 
 <svelte:window onkeydown={handleWindowKeydown} />
 
-<div class="flex min-h-0 flex-1 flex-col" style="background-color: var(--bg-primary);">
+<!-- Locked while another vault is being opened: what is typed then could not be saved any more (#191) -->
+<div
+  class="flex min-h-0 flex-1 flex-col"
+  style="background-color: var(--bg-primary);"
+  inert={vaultStore.handingOver}
+>
   {#if file}
     <div
       class="flex items-center justify-end gap-2 px-3 py-1"
@@ -167,14 +176,18 @@
     {#if isTranscription}
       <!-- Keyed so switching between two transcription notes remounts the bar
            (stopping the session) instead of silently retargeting live finals
-           into the newly opened note. -->
-      {#key file.path}
-        <TranscriptionBar path={file.path} />
+           into the newly opened note. On the object, not its path: renaming
+           the note does not end the recording (#221). -->
+      {#key file}
+        <TranscriptionBar {file} />
       {/key}
     {/if}
 
     {#if showBoard}
-      <KanbanBoard content={file.content} onchange={handleChange} />
+      <!-- One board per open file: what is typed on it goes into that note only (#225) -->
+      {#key file}
+        <KanbanBoard {file} onchange={changeNote} />
+      {/key}
     {:else}
       <div class="flex min-h-0 flex-1 overflow-hidden">
         <div

@@ -8,6 +8,8 @@ Notes are stored as **plain markdown files** on disk. No proprietary formats, no
 
 ## Features
 
+The keys named here are those for Windows and Linux. On a Mac, press ⌘ instead of Ctrl, except for the screenshot hotkey (Ctrl+Shift+S) and Ctrl+Scroll, which use Control there too. All of them: [Keyboard Shortcuts](#keyboard-shortcuts).
+
 - **Markdown editor** — CodeMirror 6 with syntax highlighting, live preview, and split pane editing
 - **Preview-edit mode** — Edit formatted text directly (Obsidian-style live preview): markdown syntax hides, headings/bold/checkboxes render inline, the active line reveals its source while you're editing (the whole note renders when the editor is unfocused). Three view modes — MD / Split / Preview — cycle with Ctrl+Shift+E
 - **Image paste** — Paste an image from the clipboard: it's saved to `attachments/` in the vault and a markdown link is inserted; images render in the preview
@@ -64,7 +66,8 @@ cd doc-md
 # Install dependencies
 npm install
 
-# Run in development mode
+# Run in development mode (quit an installed doc-md first, in the tray:
+# only one copy runs at a time)
 npx tauri dev
 
 # Build for production
@@ -81,6 +84,9 @@ npx tauri dev -- --no-default-features
 ```bash
 # Frontend unit tests (Vitest)
 npm test
+
+# Type check, the .svelte files too (CI runs it as well)
+npm run check
 
 # Rust unit tests
 cd src-tauri && cargo test --lib
@@ -164,13 +170,14 @@ The token is stored in the operating system's keychain (Keychain on macOS and iO
 **Good to know**
 
 - A pulled note keeps the time it was last edited on the other device, so the phone's newest-first grid stays in order.
-- Not synced: hidden files and folders (names starting with a dot), `node_modules`, `target`, symlinks, files over 50 MB, files more than 20 folders deep, files another program is holding at that moment, and names a device cannot hold (on Windows: `: ? * < > | "`). They are left alone on both sides; Settings → Sync lists them.
+- A note or folder that is renamed in nothing but its capitals (`plan.md` to `Plan.md`) is renamed on every device. A device with an older doc-md still takes it for a new one, so update them all first.
+- Not synced: hidden files and folders (names starting with a dot), `node_modules`, `target`, links to files or folders elsewhere, files over 50 MB, files more than 20 folders deep, files and folders that cannot be read at that moment (or that iCloud has moved off a Mac's disk), and names a device cannot hold (on Windows: `: ? * < > | "`). They are left alone on both sides; Settings → Sync lists them.
 - If the repository is deleted, renamed or emptied, or the token loses its access, sync stops with "Needs attention" and changes nothing on the device. Disconnect and connect again to carry on; that never deletes anything.
 - **"Keychain could not be read"** or **"Waiting for the keychain"** (Settings → Sync, and the top bar on a computer) means the app could not get its saved connection out of the keychain just then: the computer was asleep when the app started, the system's permission prompt was closed or denied or is still open, or the keychain is locked. The line under it says which. Nothing is lost and nothing has to be set up again: press **Try again**, and allow the prompt if the system shows one. Unless you said no to that prompt yourself, the app also asks again by itself when you come back to its window and every five minutes; after a no it waits for Try again. Either way it carries on syncing where it left off. It does not show the Connect form in that state, on purpose: connecting again would start over as a first connect, and a note you deleted on another device in the meantime could come back.
   - On a computer with no keychain service at all (a Linux session without a Secret Service), Settings → Sync says so in the same place. Sync cannot keep its token there until one is running; the top bar stays quiet for a vault that never synced.
   - On a Mac the prompt can come twice in a row for one Try again. A keychain entry has two lists, the apps that may read it and the signatures of those apps, and **Allow** answers them one after the other; **Always Allow** answers both at once. A development build (`npm run tauri dev`) is asked again after every rebuild, because macOS tells unsigned builds apart by a fingerprint of the program file (#166).
   - If Try again never gets through, the keychain entry itself is the trouble. Remove the entry named `doc-md sync` in Keychain Access (Credential Manager on Windows; there is one per connected vault) and connect again. That is a first connect: nothing is deleted or overwritten.
-- **Disconnect** (Settings → Sync) removes the token from that device. Notes stay where they are, on the device and in the repository. To cut a device off from elsewhere, revoke its token on github.com.
+- **Disconnect** (Settings → Sync) stops syncing at once, also a sync that is already running, and removes the token from that device. If the keychain does not let go of it, Settings → Sync says so with a **Remove token** button; nothing syncs in the meantime, and the app tries again at its next start. Notes stay where they are, on the device and in the repository. To cut a device off from elsewhere, revoke its token on github.com.
 - Don't also commit to the synced folder by hand with git. Cloning the repository somewhere else to browse its history is fine.
 - Each computer vault has its own connection; the phone has one vault.
 
@@ -213,34 +220,37 @@ Every imported note also gets `source: google-keep`. Not brought over: note colo
 
 ## Keyboard Shortcuts
 
-**On macOS, press ⌘ wherever this table says Ctrl** (⌘K, ⌘D, ⌘Shift+F, and so on). Settings → Keyboard Shortcuts shows the keys for the computer you are on.
+Settings → Keyboard Shortcuts shows the most important ones for the computer you are on.
 
-- Ctrl also works on a Mac for the app's own shortcuts: command palette, settings, save, daily note, search, graph, view mode and zoom.
-- Those shortcuts work with Caps Lock on, too.
-- Formatting and following a wikilink need ⌘ on a Mac. Ctrl+B, Ctrl+E and the like keep their usual Mac meaning there (move the cursor), and Ctrl+Click is a right-click.
-- Two keys are the same on every platform: the system-wide screenshot hotkey is **Ctrl+Shift+S**, and zooming with the scroll wheel is **Ctrl+Scroll**.
+| Windows / Linux | macOS | Action |
+|---|---|---|
+| Ctrl+K | ⌘K | Command palette — quick access to all commands |
+| Ctrl+, | ⌘, | Settings panel |
+| Ctrl+S | ⌘S | Save current file |
+| Ctrl+D | ⌘D | Open today's daily note |
+| Ctrl+Shift+F | ⌘Shift+F | Search all notes |
+| Ctrl+F | ⌘F | Find in the note you are in |
+| Ctrl+Shift+G | ⌘Shift+G | Graph view |
+| Ctrl+Shift+E | ⌘Shift+E | Cycle view mode (MD source → Split → Preview-edit) |
+| Ctrl+Shift+S | Ctrl+Shift+S | Capture a screenshot, from any app (rebindable in Settings) |
+| Ctrl+B | ⌘B | Bold selected text |
+| Ctrl+I | ⌘I | Italic selected text |
+| Ctrl+E | ⌘E | Inline code |
+| Ctrl+Shift+S, see below | ⌘Shift+S | Strikethrough |
+| Ctrl+Shift+H | ⌘Shift+H | Cycle heading (H1→H2→H3→none) |
+| Ctrl+Shift+W | ⌘Shift+W | Wrap in wikilink |
+| Ctrl+Click | ⌘Click | Navigate to `[[wikilink]]` target in editor |
+| Ctrl+Z | ⌘Z | Undo your edits in the current note |
+| Ctrl+Y or Ctrl+Shift+Z | ⌘Shift+Z | Redo them |
+| Ctrl+= / Ctrl+- | ⌘= / ⌘- | Zoom the UI in / out (browser-style, persisted) |
+| Ctrl+Scroll | Ctrl+Scroll | The same with the mouse wheel |
+| Ctrl+0 | ⌘0 | Reset UI zoom to 100% |
+| Escape | Escape | Close the command palette, search, Settings, the graph or a dialog; cancel a rename |
+| Enter / Escape | Enter / Escape | OK / Cancel in a dialog |
 
-| Shortcut (Windows / Linux) | Action |
-|---|---|
-| Ctrl+K | Command palette — quick access to all commands |
-| Ctrl+, | Settings panel |
-| Ctrl+S | Save current file |
-| Ctrl+D | Open today's daily note |
-| Ctrl+Shift+F | Search all notes |
-| Ctrl+Shift+G | Graph view |
-| Ctrl+B | Bold selected text |
-| Ctrl+I | Italic selected text |
-| Ctrl+E | Inline code |
-| Ctrl+Shift+S | Strikethrough |
-| Ctrl+Shift+H | Cycle heading (H1→H2→H3→none) |
-| Ctrl+Shift+W | Wrap in wikilink |
-| Ctrl+Click | Navigate to `[[wikilink]]` target in editor |
-| Ctrl+Shift+E | Cycle view mode (MD source → Split → Preview-edit) |
-| Ctrl+= / Ctrl+- | Zoom the UI in / out (also Ctrl+Scroll; browser-style, persisted) |
-| Ctrl+0 | Reset UI zoom to 100% |
-| Ctrl+Z / Ctrl+Shift+Z | Undo / redo your edits in the current note |
-| Escape | Close the command palette, search, Settings, the graph or a dialog; cancel a rename |
-| Enter / Escape in a dialog | OK / Cancel |
+- **Strikethrough on Windows and Linux:** the screenshot hotkey has the same keys and wins. Give the hotkey another combination (Settings → Screenshot) and Ctrl+Shift+S strikes text through. Or use the toolbar that appears when you select text.
+- **On a Mac, Ctrl also works** for the app's own shortcuts: command palette, settings, save, daily note, search, graph, view mode and zoom. Formatting and following a wikilink need ⌘: Ctrl+B, Ctrl+E and the like keep their usual Mac meaning there (move the cursor), and Ctrl+Click is a right-click.
+- The app's shortcuts work with Caps Lock on, too.
 
 The command palette, search, Settings, the graph and dialogs take the keyboard while they are open, so nothing you type reaches the note behind them. When one closes, the cursor is back where it was in the note; after opening a note from the palette, search or the graph, it is in that note.
 
@@ -249,7 +259,7 @@ Undo belongs to the note you are in: it never reaches into another tab, and its 
 ## Writing Notes
 
 ### Wiki Links
-Link between notes with `[[note-name]]` or `[[note-name|display text]]`. Type `[[` in the editor to get autocomplete suggestions. Click a link in the preview pane or Ctrl+Click in the editor to navigate.
+Link between notes with `[[note-name]]` or `[[note-name|display text]]`. Type `[[` in the editor to get autocomplete suggestions. Click a link in the preview pane or Ctrl+Click (⌘Click on a Mac) in the editor to navigate.
 
 ### Tags
 Add tags anywhere in your note with `#tagname` (must have a space before the `#`). Tags also work in YAML frontmatter:
@@ -264,14 +274,14 @@ Click a tag in the Tags panel (bottom of sidebar) to see all notes with that tag
 The right panel shows all notes that link **to** the current note. If `note-a.md` contains `[[note-b]]`, then opening `note-b.md` will show `note-a` in the backlinks panel with surrounding context.
 
 ### Graph View
-The graph (Ctrl+Shift+G) visualizes connections between notes:
+The graph (Ctrl+Shift+G, ⌘Shift+G on a Mac) visualizes connections between notes:
 - **Active note**: highlighted in a distinct color with larger size
 - **Connected notes**: full opacity (notes that link to/from the active note)
 - **Unconnected notes**: faded to 25% opacity
 - Click any node to open that note. Scroll to zoom, drag to rearrange.
 
 ### Daily Notes
-Press Ctrl+D to open today's note (`daily/YYYY-MM-DD.md`). If it doesn't exist, it's created from a template. The `daily/` folder is created automatically. "Today" is the date on your computer's clock, in your own time zone.
+Press Ctrl+D (⌘D on a Mac) to open today's note (`daily/YYYY-MM-DD.md`). If it doesn't exist, it's created from a template. The `daily/` folder is created automatically. "Today" is the date on your computer's clock, in your own time zone.
 
 ### Templates
 Create `.md` files in a `_templates/` folder in your vault. Use template variables:
@@ -283,16 +293,16 @@ Create `.md` files in a `_templates/` folder in your vault. Use template variabl
 
 Dates and times are in your local time zone.
 
-Use Ctrl+K → "New from template" to create a note from a template.
+Use Ctrl+K (⌘K on a Mac) → "New from template" to create a note from a template.
 
 ### View modes & preview editing
-Every note has three view modes (toolbar buttons or Ctrl+Shift+E): **MD** (raw source), **Split** (source + rendered preview), and **Preview** — a live-preview editing surface where markdown syntax is hidden and text renders formatted (headings, bold/italic, checkboxes you can click, bullets, quotes, images, shaded code blocks). Move the cursor onto a line to reveal and edit its raw syntax; when the editor loses focus the whole note renders. Selecting text pops up the formatting toolbar in every mode. The rendered pane of **Split** shows the note's text only: a frontmatter block at the top (pinned, tags, dates) is left out there, and a task line shows as a checkbox (to tick one, use Preview or the source). A line break in the note is a line break there too, so a note written line by line reads line by line; leave a blank line to start a new paragraph.
+Every note has three view modes (toolbar buttons or Ctrl+Shift+E, ⌘Shift+E on a Mac): **MD** (raw source), **Split** (source + rendered preview), and **Preview** — a live-preview editing surface where markdown syntax is hidden and text renders formatted (headings, bold/italic, checkboxes you can click, bullets, quotes, images, shaded code blocks). Move the cursor onto a line to reveal and edit its raw syntax; when the editor loses focus the whole note renders. Selecting text pops up the formatting toolbar in every mode. The rendered pane of **Split** shows the note's text only: a frontmatter block at the top (pinned, tags, dates) is left out there, and a task line shows as a checkbox (to tick one, use Preview or the source). A line break in the note is a line break there too, so a note written line by line reads line by line; leave a blank line to start a new paragraph.
 
 ### Pasting images
 Paste an image from the clipboard directly into the editor. It's saved as `attachments/pasted-<timestamp>.png` inside the vault and `![](attachments/…)` is inserted at the cursor. Images render in the preview. The attachment folder name is configurable in Settings.
 
 ### Screenshot capture
-Press **Ctrl+Shift+S** anywhere — the hotkey is system-wide and works while doc-md sits in the tray. The monitor under your cursor freezes, you drag a region (Esc cancels), and the shot is saved as `attachments/screenshot-<timestamp>.png`:
+Press **Ctrl+Shift+S** anywhere — the hotkey is system-wide, the same on a Mac (Control, not ⌘), and works while doc-md sits in the tray. The monitor under your cursor freezes, you drag a region (Esc cancels), and the shot is saved as `attachments/screenshot-<timestamp>.png`:
 
 - If a note is open in the editor, `![](attachments/…)` is inserted at the cursor.
 - Otherwise (window hidden, nothing open, kanban board showing), it's appended to today's daily note — capture always succeeds silently, like OneNote's quick notes.
@@ -300,16 +310,17 @@ Press **Ctrl+Shift+S** anywhere — the hotkey is system-wide and works while do
 The hotkey is rebindable under Settings → Screenshot; if another app owns the combo, the conflict is shown there with a prompt to pick another. (Windows reserves Win+Shift+S for its own Snipping Tool, so that one can't be used.) Capture can also be triggered from the command palette.
 
 ### Transcription notes
-Ctrl+K → "New transcription note" creates a note with `transcription: true` frontmatter and a `## Transcript` section — or use Ctrl+K → "Transcribe in this note" to add the recorder bar to any existing note (it just adds the same frontmatter flag; delete the flag to remove the bar). Opening any such note shows a recorder bar above the editor:
+Ctrl+K (⌘K on a Mac) → "New transcription note" creates a note with `transcription: true` frontmatter and a `## Transcript` section — or use Ctrl+K → "Transcribe in this note" to add the recorder bar to any existing note (it just adds the same frontmatter flag; delete the flag to remove the bar). Opening any such note shows a recorder bar above the editor:
 
 - **● Listen / ■ Stop** with an elapsed timer and a live partial line while speech is being decoded.
 - Independent **Mic** and **System audio** toggles — mic lines are attributed `[me]`, system audio (a video you're watching, the other side of a call) `[audio]`.
 - Final lines append to the note as `- **[HH:MM:SS] [me]** text` — plain markdown you can edit like anything else.
+- A recording belongs to its note: it goes on when the note is renamed and ends when you open another one. What was said just before the end still gets into the note; Quit waits up to ten seconds for it.
 
 Transcription runs locally via Whisper (whisper.cpp). Pick a model under Settings → Transcription (tiny 75 MB / base 142 MB / small 466 MB); it downloads on first use with a progress bar. Windows note: mic capture requires desktop apps to be allowed microphone access in Windows Privacy settings.
 
 ### Kanban boards
-Ctrl+K → "New kanban board" creates a note like:
+Ctrl+K (⌘K on a Mac) → "New kanban board" creates a note like:
 
 ```markdown
 ---
@@ -323,13 +334,13 @@ kanban: true
 - [x] Another card
 ```
 
-Notes with `kanban: true` open as a drag & drop board (columns = `## headings`, cards = `- [ ]` items). Drag cards between columns, double-click to edit, use ◀ ▶ to reorder columns — every change writes straight back to the markdown, so boards remain plain text files you can diff, sync, and eventually share with a team (see `docs/COLLABORATION.md`).
+Notes with `kanban: true` open as a drag & drop board (columns = `## headings`, cards = `- [ ]` items). Drag cards between columns, double-click to edit, use ◀ ▶ to reorder columns. A card is one line of the note, so line breaks in its text become spaces. If the note changes on another device while you type on a card, the box stays open. Every change writes straight back to the markdown, so boards remain plain text files you can diff, sync, and eventually share with a team (see `docs/COLLABORATION.md`).
 
 ### Sticky notes
-Click **📌 Stick** in the editor toolbar (or Ctrl+K → "Pop out as sticky note") to pop the current note out as a small always-on-top desktop sticky. Stickies use the live-preview editor and auto-save to the same file. Hide one with **—**, remove it with **✕**, or toggle all stickies from the tray menu / command palette. Positions and the sticky set persist across restarts.
+Click **📌 Stick** in the editor toolbar (or Ctrl+K, ⌘K on a Mac → "Pop out as sticky note") to pop the current note out as a small always-on-top desktop sticky. Stickies use the live-preview editor and auto-save to the same file. Hide one with **—**, remove it with **✕**, or toggle all stickies from the tray menu / command palette. A sticky that cannot save says "not saved" beside its name and asks before it closes. The same note can be open in the main window too: changes to different lines are brought together, and if both changed the same lines, the other version is kept as a copy next to the note. Positions and the sticky set persist across restarts.
 
 ### System tray
-Closing the main window minimizes it to the system tray instead of quitting (toggle "Close to tray" in Settings). The tray menu offers **Show doc-md**, **Toggle sticky notes**, and **Quit**; left-clicking the tray icon restores the window.
+Closing the main window minimizes it to the system tray instead of quitting (toggle "Close to tray" in Settings). With that setting off, closing it quits doc-md, unless a sticky note is open: then doc-md stays in the tray until the last sticky is closed. Quitting saves everything first, and asks if a note cannot be saved or saving takes long. The tray menu offers **Show doc-md**, **Toggle sticky notes**, and **Quit**; left-clicking the tray icon restores the window.
 
 ### Math
 KaTeX math is supported:
@@ -338,7 +349,7 @@ KaTeX math is supported:
 
 ## Themes
 
-7 built-in themes, switchable via Ctrl+K → "Switch theme":
+7 built-in themes, switchable via Ctrl+K (⌘K on a Mac) → "Switch theme":
 
 | Theme | Style |
 |---|---|

@@ -295,8 +295,15 @@ mod desktop {
         shortcut: String,
         previous: String,
     ) -> Result<(), String> {
-        if let Ok(prev) = previous.parse::<Shortcut>() {
+        let wanted = shortcut.parse::<Shortcut>().ok();
+        if let Some(prev) = previous.parse::<Shortcut>().ok().filter(|prev| Some(*prev) != wanted) {
             let _ = app.global_shortcut().unregister(prev);
+        }
+        // Held already: a page that starts over asks for its hotkey again. A
+        // second registration would fail and bring the old hotkey back (#190)
+        if wanted.is_some_and(|wanted| app.global_shortcut().is_registered(wanted)) {
+            *state.shortcut_error.lock().unwrap() = None;
+            return Ok(());
         }
         match register_capture_shortcut(&app, &shortcut) {
             Ok(()) => {

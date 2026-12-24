@@ -209,3 +209,63 @@ The first build of #170 kept its line honest with two rules about order: "whoeve
 
 ## 2026-12-24 — A check belongs where the thing happens, not where it is asked for
 #182: Disconnect had to stop a sync that was running. I checked "still wanted?" at every call the pass makes, and wrote in the docs that everything after it is refused. But a change to the vault is only handed in at that call: it then waits on the write queue, up to three deep behind a long download, and was made after the user had said no. Four of four independent readers found it; my tests all stopped the pass at a request, never between a request and a write. **Rule:** for "from now on nothing may …", list the places where the effect takes place (a file written, bytes sent, state saved) and check there, last thing before the effect; anything with a queue, a timer or a download between the check and the effect needs the check on the far side. And take each guard out once to see a test fail: three of mine could be removed with every test green.
+
+## 2026-12-24 — Whoever comes late has to notice it themselves
+#186, second round: a connect that had been given up could still store its token over a connection made after it, or remove that one. My guard was "one connect at a time" in the page, and opening a vault freed it: right for the new vault, wrong for the old answer that was still out. #189 is the same mistake somewhere else: a vault that was being opened went on after another one had taken its place, because nothing told it. **Rule:** a guard at the start ("nobody else is busy") does not cover what comes back at the end. Give every piece of work that waits something to compare when it returns (a number, the object it started for), have it look right before it changes anything, and let the side that keeps the data compare too, not only the page.
+
+## 2026-12-24 — A test that cannot fail proves nothing, and the order of answers is part of the test
+Undoing sixteen checks one by one, fourteen made a test fail and two did not. Both needed two vaults loading at once with the *older* answer coming first; my tests only ever let the newer one finish first. **Rule:** for two things under way, test both orders of arrival, and start from the state a user would be in (another vault on screen), not from the one the test file happens to begin with.
+
+## 2026-12-24 — Ask what else lived in the thing before building it a second time
+#190: the main window could be gone while a sticky note kept doc-md running, so I had it built anew. That gave two main windows when a second start came during the first one's start, brought the default hotkey back beside the chosen one, and left a running recording that nobody could stop. All of it because the window's page is not just a view: sync, the tray, screenshots and transcription live in it. Hiding the window instead of closing it needed less code and had none of these. **Rule:** when something is missing at a bad moment, first ask why it was allowed to go away. Making a second one is the last choice, and only after listing everything that belonged to the first.
+
+## 2026-12-24 — "It passes" is not "it starts": try the order the real program has
+The state for the quit code was created in the setup hook, 160 Rust tests passed, and the app panicked when it was started twice quickly: the plugin that hears of the second start runs before the setup hook. **Rule:** for anything a plugin, a tray or a window event calls, ask what exists at the earliest moment it can be called, and start the real program in that situation before saying it works.
+
+## 2026-12-24 — Before taking something away for a moment, list who else looks at it
+#191: so that nothing could be typed while another vault was being opened, I took the open notes off the list and put them back if the backend refused. The list is not only what the editor shows. The remembered tabs are written from it, the file watcher updates what is in it, and opening a note adds to it; all three went wrong in that moment. Locking the editor did the same job and touched nothing else. **Rule:** to stop one thing, stop that thing. If a fix changes shared state for a while, search for every reader of it first.
+
+## 2026-12-24 — "Could not look" is not "is not there"
+The same mistake in three places: a daily note that could not be read was taken for missing and replaced (#198), a folder behind a link was taken for deleted and removed from the repository (#200), and a window that had not answered in ten seconds was taken for finished (#191). **Rule:** an answer to "is it there?" has three values. Whatever comes back as an error, or is skipped on purpose, has to be passed on as such, and the side that deletes, replaces or ends may act only on a real no.
+
+## 2026-12-24 — A test that holds something back can block everything after it
+I held a save back in a test whose sync pass first waits for all saves. It never got to the line that lets go, and more than a hundred tests after it ran into their time limits: ten minutes that looked like an endless loop in the app. **Rule:** run tests with a time limit, let go of what is held in `afterEach` also after a failure, and check that a stopped run leaves no process behind. One from an earlier check had been running for an hour.
+
+## 2026-12-24 — A look before a write protects nothing if the write is another step
+#199 made the sticky note look at the file before it saved, and I called that done. The main window did not look at all (#203), and the sticky's own look and write were two calls to the backend with everybody else free to write in between. **Rule:** "write only if it is still what I saw" is one operation, in the one place that all writers go through, and there is no second command without the check. When one window gets such a guard, ask which others write the same file.
+
+## 2026-12-24 — Take something away after it has worked, not before
+Delete closed the note first, "so that no late save brings it back", and then the file could not be deleted: the typed text was gone and the file was still there (#208). The same order made a renamed folder come back (#205). **Rule:** do the thing that can fail first, change what the user sees after it, and do both in one task on the queue; what may still be on its way is stopped with a mark (`deleted`), not by taking its data away.
+
+## 2026-12-24 — An explanation is a guess until it is tried
+A check in the real app typed "Journey" and got "ourney". I was sure that slow timers in a hidden window were to blame, made the script wait longer, and got "ourney" again. Reading the box after every letter showed it at once: my simulated Ctrl+A swallowed the next key. **Rule:** before writing a cause down, or working around it, make the one test that would come out differently if it were wrong.
+
+## 2026-12-24 — A hidden test app still puts its questions on the screen
+I ran a test copy of doc-md in the background, its window hidden, with a note that could not be saved on purpose. Sid kept seeing "Could not save Probe.md" and had to think it was about her notes. The question is a window of the system, not of the app, so hiding the app hides nothing. **Rule:** a check that raises a system dialog, or brings a window to the front, runs only when Sid is away or has been told before it starts, with the name of the made-up note. Look for such steps before starting a script, not after the message.
+
+## 2026-12-24 — Green tests and a clean build say nothing about names in a `.svelte` file
+`App.svelte` used `dialogStore` without importing it. The build passed, every test passed, and the message after "Go back" never came. Only the real app showed it (#228). **Rule:** `npm run check` belongs to every change of a component. And parts that are tested one by one need one test in which they are wired together as in the app.
+
+## 2026-12-24 — A step that waits must hand the next one its evidence
+Sync was told not to decide about a note that goes in the middle of a scan, but to let the next pass do it. The next pass no longer knew what this one had seen, and took a moved folder for a deleted one (#200, #234). It took three tries, because each fix kept one more thing and forgot another. **Rule:** when a decision is put off, write down first what it will need, all of it, and store that. Made-up histories by the thousand find what a list of cases does not.
+
+## 2026-12-24 — If the same thing can have two names, settle the names before the rules
+I had begun to teach every rule of the sync plan about `plan.md` and `Plan.md`. Each rule needed its own exception, and every exception opened a new hole. Making both sides spell every name alike before anything is compared needed no exception at all (#230). **Rule:** when a special case shows up in more than two places, look for the step before them where it can be made to go away. And a rule for one device needs its counterpart on the others: ask what the phone does with it.
+
+## 2026-12-24 — Check the boundary before the side effect
+`way_in` renamed an empty folder first and then checked that the way there stayed inside the vault; behind a link it would have renamed a folder somewhere else (found by the automatic security review of #184). **Rule:** first "may I be here at all", then touch something. An expected "not now" (a folder in use) is an answer, not an error that ends everything.
+
+## 2026-12-24 — A stand-in in the tests must refuse what the real thing refuses
+The fake GitHub in the tests took a tree with an executable file in it. The backend, which every real call goes through, does not. So a rename that would have stopped sync for a whole vault passed every test (#250). **Rule:** when new code sends something it did not send before, read the check on the other side and put the same check into the stand-in, first.
+
+## 2026-12-24 — If undoing a rule breaks no test, ask whether the rule is needed
+For #251 I had added a rule about which names count as renamed. Undone, no test failed. The first thought was "a test is missing", but another change of the same day, the order of two steps, had already made the rule unnecessary, and it went. **Rule:** a rule that nothing misses is either untested or superfluous. Try to write the case that needs it; if there is none, take the rule out.
+
+## 2026-12-24 — What a field shows is not what somebody wants
+The phone renamed a note to whatever its title field showed when the user went back, so reading `C# notes` renamed it, and a rename from the computer was undone (#254). **Rule:** act on what was typed, not on a difference between a field and the file. The difference may be the program's own doing, or the field may be old.
+
+## 2026-12-24 — A time limit on a shell does not stop what the shell started
+A script of mine undid one rule after another and ran the tests with a time limit. Where the undone rule made a test run for ever, the limit ended the shell; the test process went on and kept the processor busy, three of them for up to 17 minutes, while other projects were testing on the same PC. **Rule:** on Windows, end the whole tree (`taskkill /T /PID`) when a time limit hits, and look for leftovers after every run that had one. Stop only what is provably your own, by its id. And a run that says "no tests" or nothing at all is not a pass.
+
+## 2026-12-24 — Look for the guard before reporting that there is none
+I was about to file "a reload leaves a recording running". It was handled already, on the other side, in Rust (`end_session` on page load). **Rule:** before filing a gap, search the whole path, both languages, for whoever may already look after it, and try it.

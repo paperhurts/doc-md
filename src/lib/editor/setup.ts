@@ -6,7 +6,7 @@ import {
   EditorView,
   type KeyBinding,
 } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, indentWithTab, redo } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
 import { bracketMatching, indentOnInput } from "@codemirror/language";
@@ -89,6 +89,8 @@ export function createEditorExtensions(
       ...appShortcutGuard,
       ...defaultKeymap,
       ...historyKeymap,
+      // historyKeymap has it on Linux and a Mac only (#258)
+      { key: "Mod-Shift-z", run: redo, preventDefault: true },
       ...closeBracketsKeymap,
       ...searchKeymap,
       indentWithTab,

@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { onDestroy, untrack } from "svelte";
   import {
     parseKanban,
+    keepIds,
     serializeKanban,
     cardsOf,
     addCard,
@@ -12,88 +14,130 @@
     deleteColumn,
     moveColumn,
     type KanbanBoard,
+    type KanbanColumn,
   } from "../services/kanban";
   import { dialogStore } from "../stores/dialogs.svelte";
+  import type { OpenFile } from "../stores/vault.svelte";
 
   let {
-    content = "",
+    file,
     onchange,
   }: {
-    content: string;
-    onchange?: (content: string) => void;
+    /** One board per open note, like the editor: see {#key file} in EditorPane. */
+    file: OpenFile;
+    onchange: (path: string, content: string) => void;
   } = $props();
 
-  const board = $derived(parseKanban(content));
+  // Held here: when another note is opened, `file` is that note already while
+  // this board goes away, and what was typed on it is still to be saved (#225)
+  const note = untrack(() => file);
 
-  // Inline editing state
-  let editingCardId = $state<string | null>(null);
-  let editingColIdx = $state<number | null>(null);
-  let editText = $state("");
-  let newCardCol = $state<number | null>(null);
-  let newCardText = $state("");
-  let addingColumn = $state(false);
-  let newColumnTitle = $state("");
+  let last: KanbanBoard | undefined;
+  /**
+   * The board as the note has it now. For whatever comes after a wait: once
+   * this board goes away, the one below no longer follows the note, and
+   * another device's text would be written over (#239, #246).
+   */
+  const read = () => (last = keepIds(parseKanban(note.content), last));
+  const board = $derived.by(read);
+
+  /** What is being typed, in the only text box that is open, and what it belongs to. */
+  type Draft =
+    | { kind: "card"; card: string; column: KanbanColumn; was: string }
+    | { kind: "new card" | "title"; column: KanbanColumn; was: string }
+    | { kind: "new column"; was: string };
+  let draft = $state.raw<Draft | null>(null);
+  let typed = $state("");
+  const editingCard = $derived(draft?.kind === "card" ? draft.card : null);
+  const newCardIn = $derived(draft?.kind === "new card" ? draft.column.id : null);
+  const titleOf = $derived(draft?.kind === "title" ? draft.column.id : null);
+  const addingColumn = $derived(draft?.kind === "new column");
 
   // Drag state
-  let dragging = $state<{ colIdx: number; cardId: string } | null>(null);
+  let dragging = $state<string | null>(null);
   let dropTarget = $state<{ colIdx: number; cardIdx: number } | null>(null);
 
   function commit(next: KanbanBoard) {
-    onchange?.(serializeKanban(next));
+    onchange(note.path, serializeKanban(next));
   }
 
-  function startEditCard(colIdx: number, cardId: string, text: string) {
-    editingCardId = cardId;
-    editingColIdx = colIdx;
-    editText = text;
+  const columnAt = (id: string, on = board) => on.columns.findIndex((col) => col.id === id);
+  const columnOfCard = (id: string, on = board) =>
+    on.columns.findIndex((col) => cardsOf(col).some((card) => card.id === id));
+
+  function begin(next: Draft) {
+    settle();
+    draft = next;
+    typed = next.was;
   }
 
-  function saveCardEdit() {
-    if (editingCardId !== null && editingColIdx !== null) {
-      const text = editText.trim();
-      if (text) {
-        commit(updateCard(board, editingColIdx, editingCardId, { text }));
-      } else {
-        commit(deleteCard(board, editingColIdx, editingCardId));
-      }
-    }
-    editingCardId = null;
-    editingColIdx = null;
+  function cancel() {
+    draft = null;
+    typed = "";
+    note.typing = undefined;
   }
 
-  function submitNewCard(colIdx: number) {
-    const text = newCardText.trim();
-    if (text) commit(addCard(board, colIdx, text));
-    newCardText = "";
-    newCardCol = null;
-  }
-
-  function submitNewColumn() {
-    const title = newColumnTitle.trim();
-    if (title) commit(addColumn(board, title));
-    newColumnTitle = "";
-    addingColumn = false;
-  }
-
-  function handleRenameColumn(colIdx: number, title: string) {
-    const t = title.trim();
-    if (t && t !== board.columns[colIdx].title) {
-      commit(renameColumn(board, colIdx, t));
-    }
-  }
-
-  async function handleDeleteColumn(colIdx: number) {
-    const col = board.columns[colIdx];
-    const n = cardsOf(col).length;
-    if (n > 0 && !(await dialogStore.confirm(`Delete column "${col.title}" and its ${n} card(s)?`))) {
+  /** Put what was typed on the board. Nothing happens the second time: a box that goes away reports `blur` too. */
+  function settle() {
+    const done = draft;
+    const text = typed.trim();
+    cancel();
+    if (!done || text === done.was) return;
+    const board = read();
+    if (done.kind === "new column") {
+      if (text) commit(addColumn(board, text));
       return;
     }
-    commit(deleteColumn(board, colIdx));
+    const column = columnAt(done.column.id, board);
+    if (done.kind === "title") {
+      if (text && column !== -1) commit(renameColumn(board, column, text));
+      return;
+    }
+    if (done.kind === "card") {
+      const at = columnOfCard(done.card, board);
+      if (at !== -1) {
+        commit(text ? updateCard(board, at, done.card, { text }) : deleteCard(board, at, done.card));
+        return;
+      }
+    }
+    // A new card, or the text for one that somebody else deleted or reworded
+    if (!text) return;
+    if (column !== -1) commit(addCard(board, column, text));
+    else commit(addCard(addColumn(board, done.column.title || "New"), board.columns.length, text));
+  }
+
+  // What the open box belongs to is gone from the board, and the box with it
+  $effect(() => {
+    if (!draft || draft.kind === "new column") return;
+    if ((draft.kind === "card" ? columnOfCard(draft.card) : columnAt(draft.column.id)) === -1) untrack(settle);
+  });
+  // Until it is on the board, nobody else knows of this text
+  $effect(() => {
+    note.typing = draft && typed.trim() !== draft.was ? settle : undefined;
+  });
+  // The whole board goes away. Not every browser reports `blur` then. A moment
+  // later: while it goes, `note` still shows what it was before
+  onDestroy(() => queueMicrotask(settle));
+
+  async function handleDeleteColumn({ id }: KanbanColumn) {
+    let agreed = "";
+    for (;;) {
+      // Read again after each question: the column may have got another place,
+      // or cards that nobody was asked about, or be gone (#246)
+      const board = read();
+      const at = columnAt(id, board);
+      if (at === -1) return;
+      const cards = cardsOf(board.columns[at]);
+      const ids = cards.map((card) => card.id).join();
+      if (ids === agreed) return commit(deleteColumn(board, at));
+      if (!(await dialogStore.confirm(`Delete column "${board.columns[at].title}" and its ${cards.length} card(s)?`))) return;
+      agreed = ids;
+    }
   }
 
   function handleDrop(colIdx: number, cardIdx: number) {
     if (dragging) {
-      commit(moveCard(board, dragging.colIdx, dragging.cardId, colIdx, cardIdx));
+      commit(moveCard(board, columnOfCard(dragging), dragging, colIdx, cardIdx));
     }
     dragging = null;
     dropTarget = null;
@@ -132,8 +176,17 @@
         <input
           class="min-w-0 flex-1 bg-transparent text-sm font-semibold outline-none"
           style="color: var(--text-primary);"
-          value={col.title}
-          onchange={(e) => handleRenameColumn(colIdx, e.currentTarget.value)}
+          value={titleOf === col.id ? typed : col.title}
+          oninput={(e) => {
+            const { value } = e.currentTarget;
+            if (titleOf !== col.id) begin({ kind: "title", column: col, was: col.title });
+            typed = value;
+          }}
+          onblur={settle}
+          onkeydown={(e) => {
+            if (e.key === "Enter") settle();
+            if (e.key === "Escape") cancel();
+          }}
           title="Rename column"
         />
         <span class="text-xs" style="color: var(--text-secondary);">
@@ -156,7 +209,7 @@
         <button
           class="rounded px-1 text-xs hover:opacity-80"
           style="color: var(--text-secondary);"
-          onclick={() => handleDeleteColumn(colIdx)}
+          onclick={() => handleDeleteColumn(col)}
           title="Delete column"
         >✕</button>
       </div>
@@ -169,10 +222,10 @@
           {/if}
           <div
             class="group cursor-grab rounded p-2 text-sm"
-            style="background-color: var(--bg-surface); border: 1px solid var(--border); color: var(--text-primary); opacity: {dragging?.cardId === card.id ? 0.4 : 1};"
+            style="background-color: var(--bg-surface); border: 1px solid var(--border); color: var(--text-primary); opacity: {dragging === card.id ? 0.4 : 1};"
             draggable="true"
             data-testid="kanban-card"
-            ondragstart={() => (dragging = { colIdx, cardId: card.id })}
+            ondragstart={() => (dragging = card.id)}
             ondragend={() => { dragging = null; dropTarget = null; }}
             ondragover={(e) => {
               e.preventDefault();
@@ -185,18 +238,18 @@
               handleDrop(colIdx, cardIdx);
             }}
           >
-            {#if editingCardId === card.id}
+            {#if editingCard === card.id}
               <!-- svelte-ignore a11y_autofocus -->
               <textarea
                 class="w-full resize-none bg-transparent text-sm outline-none"
                 style="color: var(--text-primary);"
                 rows="2"
                 autofocus
-                bind:value={editText}
-                onblur={saveCardEdit}
+                bind:value={typed}
+                onblur={settle}
                 onkeydown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); saveCardEdit(); }
-                  if (e.key === "Escape") { editingCardId = null; editingColIdx = null; }
+                  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); settle(); }
+                  if (e.key === "Escape") cancel();
                 }}
               ></textarea>
             {:else}
@@ -211,7 +264,7 @@
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <span
                   class="min-w-0 flex-1 break-words {card.done ? 'line-through opacity-60' : ''}"
-                  ondblclick={() => startEditCard(colIdx, card.id, card.text)}
+                  ondblclick={() => begin({ kind: "card", card: card.id, column: col, was: card.text })}
                   title="Double-click to edit"
                 >{card.text}</span>
                 <button
@@ -228,7 +281,7 @@
           <div class="h-1 rounded" style="background-color: var(--accent);"></div>
         {/if}
 
-        {#if newCardCol === colIdx}
+        {#if newCardIn === col.id}
           <!-- svelte-ignore a11y_autofocus -->
           <textarea
             class="w-full resize-none rounded p-2 text-sm outline-none"
@@ -236,18 +289,18 @@
             rows="2"
             autofocus
             placeholder="Card text..."
-            bind:value={newCardText}
-            onblur={() => submitNewCard(colIdx)}
+            bind:value={typed}
+            onblur={settle}
             onkeydown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submitNewCard(colIdx); }
-              if (e.key === "Escape") { newCardCol = null; newCardText = ""; }
+              if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); settle(); }
+              if (e.key === "Escape") cancel();
             }}
           ></textarea>
         {:else}
           <button
             class="rounded p-1.5 text-left text-xs hover:opacity-80"
             style="color: var(--text-secondary);"
-            onclick={() => { newCardCol = colIdx; newCardText = ""; }}
+            onclick={() => begin({ kind: "new card", column: col, was: "" })}
           >
             + Add card
           </button>
@@ -264,18 +317,18 @@
         style="background-color: var(--bg-surface); border: 1px solid var(--accent); color: var(--text-primary);"
         autofocus
         placeholder="Column title..."
-        bind:value={newColumnTitle}
-        onblur={submitNewColumn}
+        bind:value={typed}
+        onblur={settle}
         onkeydown={(e) => {
-          if (e.key === "Enter") submitNewColumn();
-          if (e.key === "Escape") { addingColumn = false; newColumnTitle = ""; }
+          if (e.key === "Enter") settle();
+          if (e.key === "Escape") cancel();
         }}
       />
     {:else}
       <button
         class="w-full rounded p-2 text-left text-sm hover:opacity-80"
         style="color: var(--text-secondary); border: 1px dashed var(--border);"
-        onclick={() => (addingColumn = true)}
+        onclick={() => begin({ kind: "new column", was: "" })}
       >
         + Add column
       </button>

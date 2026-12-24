@@ -2,23 +2,8 @@
  * Read-only walks over the vault file tree (`VaultEntry[]` from `list_files`).
  */
 import type { VaultEntry } from "../types";
-import { noteExt, pathKey, stripUnc } from "./paths";
-
-/**
- * The tree with every path spelled the way the rest of the app spells it:
- * without the Windows extended-length prefix. The Rust side lists a vault
- * from its canonicalized root, so on Windows each entry arrives as
- * `\\?\C:\vault\a.md`, while open notes, saves and watcher events all say
- * `C:\vault\a.md`. Left as they came, the two spellings of one file never
- * compare equal (#144).
- */
-export function plainPaths(entries: VaultEntry[]): VaultEntry[] {
-  return entries.map((entry) => ({
-    ...entry,
-    path: stripUnc(entry.path),
-    ...(entry.children && { children: plainPaths(entry.children) }),
-  }));
-}
+import { legalPath } from "./noteNames";
+import { noteExt, pathKey, toAbsolute } from "./paths";
 
 /** The tree entry for a path, or null. Tolerates a UNC prefix or mixed separators on either side. */
 export function findEntry(tree: VaultEntry[], path: string): VaultEntry | null {
@@ -58,20 +43,37 @@ function sameOnDisk(a: string, b: string): boolean {
  * and the backend refuses a path that is spelled differently from the disk;
  * links written into notes must use the real spelling too, or they break on
  * a device that does tell capitals apart. The part of the path that does not
- * exist yet is returned as given.
+ * exist yet gets the names that a new folder may have: in one called
+ * `target` or `.journal`, no list would show a note (#233). A "." is no
+ * folder: with it, the note would have a second path (#206).
  */
 export function folderAsOnDisk(tree: VaultEntry[], relDir: string): string {
   let level: VaultEntry[] | null = tree;
   return relDir
     .split("/")
-    .filter(Boolean)
-    .map((part) => {
+    .filter((part) => part && part !== ".")
+    .flatMap((part) => {
       const folders: VaultEntry[] = level?.filter((e) => e.is_dir) ?? [];
-      const hit = folders.find((e) => e.name === part) ?? folders.find((e) => sameOnDisk(e.name, part));
+      const onDisk = (name: string) =>
+        folders.find((e) => e.name === name) ?? folders.find((e) => sameOnDisk(e.name, name));
+      const [legal] = legalPath(part);
+      const hit = onDisk(part) ?? (legal && onDisk(legal));
+      if (!hit && !legal) return [];
       level = hit ? (hit.children ?? []) : null;
-      return hit ? hit.name : part;
+      return hit ? hit.name : legal;
     })
     .join("/");
+}
+
+/**
+ * A folder that somebody typed (a setting, or in front of a note's name), as
+ * an absolute path spelled the way the disk spells it. Any other spelling
+ * opens the same file as a second note, which neither sync nor a change by
+ * another program finds (#206).
+ */
+export function dirAsOnDisk(tree: VaultEntry[], vaultPath: string, typed: string): string {
+  const relDir = folderAsOnDisk(tree, typed.replace(/\\/g, "/"));
+  return relDir ? toAbsolute(vaultPath, relDir) : vaultPath;
 }
 
 /** A markdown file in the vault tree. */
@@ -146,9 +148,6 @@ export function collectFolders(tree: VaultEntry[]): FolderInfo[] {
  * start a second folder, and the two are one folder on a Mac or a PC.
  */
 export function attachmentDirAsOnDisk(tree: VaultEntry[], setting: string): string {
-  const parts = setting
-    .split(/[/\\]/)
-    .map((part) => part.trim())
-    .filter(Boolean);
-  return folderAsOnDisk(tree, (parts.length > 0 ? parts : ["attachments"]).join("/"));
+  const parts = setting.split(/[/\\]/).map((part) => part.trim());
+  return folderAsOnDisk(tree, parts.join("/")) || folderAsOnDisk(tree, "attachments");
 }

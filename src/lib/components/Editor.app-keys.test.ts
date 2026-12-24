@@ -117,3 +117,23 @@ describe("Editor: app shortcuts that CodeMirror also binds (#101)", () => {
     expect(findPanel()).not.toBeNull(); // no search yet: find next opens the box
   });
 });
+
+describe("Editor: undo and redo", () => {
+  // CodeMirror has Ctrl+Shift+Z on Linux only, and ⌘Shift+Z on a Mac; on
+  // Windows it did nothing. (jsdom is neither, so it stands for Windows here.)
+  it.each([
+    ["Ctrl+Y", { key: "y", ctrlKey: true }],
+    ["Ctrl+Shift+Z", { key: "Z", ctrlKey: true, shiftKey: true }],
+    ["Ctrl+Shift+Z with Caps Lock on", { key: "z", ctrlKey: true, shiftKey: true }],
+  ])("%s brings back what Ctrl+Z took away (#258)", async (_, redo) => {
+    const { view } = await openEditor();
+    view.dispatch({ changes: { from: 0, insert: "typed " }, userEvent: "input.type" });
+
+    press(view, { key: "z", ctrlKey: true });
+    expect(view.state.doc.toString()).toBe(DOC);
+
+    const event = press(view, redo);
+    expect(view.state.doc.toString()).toBe("typed " + DOC);
+    expect(event.defaultPrevented).toBe(true);
+  });
+});

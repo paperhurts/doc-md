@@ -1,6 +1,8 @@
 mod background;
 mod commands;
 mod keep_import;
+#[cfg(desktop)]
+mod quit;
 mod screenshot;
 mod share_inbox;
 mod sync;
@@ -8,8 +10,8 @@ mod transcription;
 mod watcher;
 
 use commands::{
-    create_directory, delete_file, get_current_vault, list_files, read_file, read_files,
-    rename_file, set_current_vault, write_binary_file, write_file,
+    create_directory, create_file, delete_file, get_current_vault, list_files, read_file, read_files,
+    rename_file, save_file, set_current_vault, write_binary_file,
 };
 use commands::vault::VaultState;
 use keep_import::{
@@ -28,8 +30,8 @@ use transcription::{
     stop_transcription,
 };
 use sync::{
-    github_api, sync_connect, sync_delete, sync_disconnect, sync_download_blob, sync_hash,
-    sync_load_state, sync_read_text, sync_save_state, sync_scan, sync_status, sync_upload_blob,
+    github_api, sync_confirm, sync_connect, sync_delete, sync_disconnect, sync_download_blob, sync_hash,
+    sync_load_state, sync_read_text, sync_respell, sync_save_state, sync_scan, sync_status, sync_upload_blob,
     sync_write_text,
 };
 use watcher::{start_watching, stop_watching};
@@ -41,9 +43,16 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter};
 use tauri::Manager;
 
-/// Restore the main window from the tray.
+/// Bring the main window forward, out of the tray if need be.
+///
+/// It is there as long as doc-md runs, only hidden at times: its page is
+/// where sync, the tray's sticky toggle and the screenshots are looked after,
+/// so it is never closed while something else keeps doc-md running
+/// (`quit::close_main_window`, #190). The one time it is missing is
+/// while doc-md is starting, and then it is on its way.
 #[cfg(desktop)]
-fn show_main_window(app: &AppHandle) {
+pub(crate) fn show_main_window(app: &AppHandle) {
+    quit::stay(app);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
@@ -68,7 +77,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 // Frontend owns sticky-note state; it reacts to this event
                 let _ = app.emit("toggle-stickies", ());
             }
-            "quit" => app.exit(0),
+            "quit" => quit::quit(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -91,7 +100,24 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+
+    // One running copy (#185). Closing the window only hides it, so a second
+    // start is easy; two copies would both sync the vault, and Disconnect in
+    // one would not reach the other. The second copy ends here, before it has
+    // a window or has read anything, and the first one comes forward, out of
+    // the tray if need be. "The same app" goes by the identifier: a plain
+    // development build counts, one with an identifier of its own does not
+    // (docs/TECHNICAL_CONTEXT.md). Has to be the first plugin.
+    //
+    // It may hear of a second start while the first is still busy with
+    // `setup` below, so what `show_main_window` needs is there before that.
+    #[cfg(desktop)]
+    let builder = builder.manage(quit::QuitState::default()).plugin(tauri_plugin_single_instance::init(
+        |app, _args, _cwd| show_main_window(app),
+    ));
+
+    builder
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let handle = app.handle().clone();
@@ -141,7 +167,8 @@ pub fn run() {
             list_files,
             read_file,
             read_files,
-            write_file,
+            save_file,
+            create_file,
             write_binary_file,
             delete_file,
             rename_file,
@@ -155,6 +182,12 @@ pub fn run() {
             cancel_capture,
             show_capture_overlay,
             trigger_capture,
+            #[cfg(desktop)]
+            quit::ready_to_quit,
+            #[cfg(desktop)]
+            quit::is_quitting,
+            #[cfg(desktop)]
+            quit::close_main_window,
             set_capture_shortcut,
             get_capture_shortcut_error,
             get_transcription_models,
@@ -162,6 +195,7 @@ pub fn run() {
             start_transcription,
             stop_transcription,
             sync_connect,
+            sync_confirm,
             sync_disconnect,
             sync_status,
             github_api,
@@ -170,6 +204,7 @@ pub fn run() {
             sync_read_text,
             sync_write_text,
             sync_delete,
+            sync_respell,
             sync_upload_blob,
             sync_download_blob,
             sync_load_state,
@@ -189,26 +224,43 @@ pub fn run() {
             share_inbox_discard,
         ])
         .on_page_load(|webview, payload| {
-            // A page that starts over has no import in progress: nothing of
-            // an export folder chosen earlier may stay readable for it (#74)
+            // A page that starts over knows nothing of what the one before
+            // had under way, so nothing of it may go on by itself
             if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Started {
+                // An import: the export folder must not stay readable (#74)
                 if let Some(state) = webview.try_state::<keep_import::KeepImportState>() {
                     state.forget();
                 }
+                // A connect that waits for an answer: nobody would hear it (#190)
+                if let Some(host) = webview.try_state::<std::sync::Arc<sync::SyncHost>>() {
+                    host.give_up_connects();
+                }
+                // A recording: the new page could not stop it (#190)
+                #[cfg(all(desktop, feature = "transcription"))]
+                transcription::end_session(webview.app_handle());
             }
         })
         .on_window_event(|window, event| {
             // However the capture overlay dies (finish, Escape, Alt+F4),
             // drop the frozen frame and restore the main window
             #[cfg(desktop)]
-            if window.label() == "capture" {
-                if let tauri::WindowEvent::Destroyed = event {
+            if let tauri::WindowEvent::Destroyed = event {
+                if window.label() == "capture" {
                     screenshot::on_overlay_destroyed(window.app_handle());
                 }
+                quit::window_gone(window.app_handle(), window.label());
             }
             #[cfg(not(desktop))]
             let _ = (window, event);
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_app, _event| {
+            // macOS starts no second copy of an app that is running, so the
+            // plugin above hears nothing there. It tells the running one.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                show_main_window(_app);
+            }
+        });
 }

@@ -16,7 +16,13 @@
 //!
 //! Every command but `sync_status` also names the vault it is meant for, and
 //! is refused if another vault is open by now: a pass that started on one
-//! vault must never read, write or push another.
+//! vault must never read, write or push another. (`sync_disconnect` takes any
+//! vault: a no is for the vault it was said in, whatever is open by then.)
+//!
+//! A stored token is not yet a yes. From before the token is stored until the
+//! user has agreed to the first-connect preview, and again from the moment
+//! they disconnect, the vault is marked (`SyncHost::mark_path`), and nothing
+//! is sent for it (#186).
 
 pub mod credentials;
 pub mod files;
@@ -39,6 +45,9 @@ use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager};
 
 const NOT_CONNECTED: &str = "This vault is not connected to a repository.";
+
+const NOT_AGREED: &str = "Nothing is sent for this vault: syncing it has not been agreed to.";
+const SUPERSEDED: &str = "Another Connect or Disconnect for this vault came after this one.";
 
 const VAULT_CHANGED: &str = "Another vault was opened in the meantime. Nothing more was done to this one.";
 
@@ -90,6 +99,16 @@ struct Stored {
     #[serde(flatten)]
     connection: Connection,
     token: String,
+    /// The user has agreed to the first-connect preview of this repository.
+    /// Kept here because the keychain can outlive the app's data: iOS keeps
+    /// the entry of an app that is deleted (#195). Entries from before had no
+    /// such field; for those only the mark says no (`SyncHost::mark_path`).
+    #[serde(default = "yes")]
+    agreed: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Stored {
@@ -139,6 +158,37 @@ impl Unread {
 
 type ReadAnswer = Result<Option<Stored>, Unread>;
 
+/// A Disconnect that did not get rid of the token.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct TokenLeft {
+    /// Why not, in words for the user.
+    reason: String,
+    /// The vault is marked as one that must not sync, for later runs too.
+    /// False when the disk refused that as well: then the page has to
+    /// remember it.
+    marked: bool,
+}
+
+/// What became of a `sync_disconnect`.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum DisconnectResult {
+    Gone,
+    /// The token is still there. Nothing syncs with it.
+    Left(TokenLeft),
+    /// The connect to take back was not the last word any more: nothing was done.
+    Superseded,
+}
+
+impl From<Result<(), TokenLeft>> for DisconnectResult {
+    fn from(forgotten: Result<(), TokenLeft>) -> Self {
+        match forgotten {
+            Ok(()) => Self::Gone,
+            Err(left) => Self::Left(left),
+        }
+    }
+}
+
 /// What this run of the app has read from the keychain.
 #[derive(Default)]
 struct Known {
@@ -147,10 +197,12 @@ struct Known {
     /// Counts connects and disconnects. A read that was under way during
     /// one of them must not put back what it saw before it.
     changes: u64,
-    /// vault id → how often it was disconnected. Counted as a disconnect
-    /// begins, whatever the keychain makes of it: a download that was under
-    /// way by then must not write its file any more (#182).
-    disconnects: HashMap<String, u64>,
+    /// vault id → how often somebody decided about its connection: pressed
+    /// Connect or Disconnect. Counted as that begins, whatever comes of it.
+    /// What was started before and takes its time (a download, a connect
+    /// whose system dialog is still open) must have no effect any more
+    /// (#182, #186).
+    decisions: HashMap<String, u64>,
 }
 
 /// One read of a vault's keychain entry. Everybody who asks while it is
@@ -221,6 +273,10 @@ pub struct SyncHost {
     /// vault id → what GitHub has said about its repository during this run
     /// (`github::Session`): writes from the webview must follow from it.
     sessions: Mutex<HashMap<String, github::Session>>,
+    /// vault id → held while its keychain entry and its mark are changed, so
+    /// that the two always change together. Per vault: a keychain prompt that
+    /// is left open for one must not keep another from connecting.
+    changing: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
 impl SyncHost {
@@ -231,10 +287,11 @@ impl SyncHost {
             .unwrap_or_else(|_| PathBuf::from("."))
             .join("sync");
         let window = app.clone();
+        let identifier = app.config().identifier.clone();
         Self {
             data_dir,
             agent: github::agent(),
-            open: Box::new(|| Keychain::open().map(|k| Arc::new(k) as Arc<dyn TokenStore>)),
+            open: Box::new(move || Keychain::open(&identifier).map(|k| Arc::new(k) as Arc<dyn TokenStore>)),
             keychain: OnceLock::new(),
             known: Mutex::new(Known::default()),
             readings: Mutex::new(HashMap::new()),
@@ -243,6 +300,7 @@ impl SyncHost {
                 let _ = window.emit_to("main", STATUS_EVENT, status);
             }),
             sessions: Mutex::new(HashMap::new()),
+            changing: Mutex::new(HashMap::new()),
         }
     }
 
@@ -269,6 +327,7 @@ impl SyncHost {
             readings: Mutex::new(HashMap::new()),
             late,
             sessions: Mutex::new(HashMap::new()),
+            changing: Mutex::new(HashMap::new()),
         }
     }
 
@@ -276,6 +335,11 @@ impl SyncHost {
     #[cfg(test)]
     fn new_run(&self) {
         lock(&self.known).entries.clear();
+    }
+
+    /// To be locked for the whole of a change to the vault's connection.
+    fn turn(&self, vault_id: &str) -> Arc<Mutex<()>> {
+        lock(&self.changing).entry(vault_id.to_string()).or_default().clone()
     }
 
     fn store(&self) -> Result<&dyn TokenStore, String> {
@@ -288,6 +352,39 @@ impl SyncHost {
 
     fn state_path(&self, vault_id: &str) -> PathBuf {
         self.data_dir.join(format!("{}.state.json", vault_id))
+    }
+
+    /// The mark of a vault that must not sync although a token may be stored
+    /// for it: an empty file, there or not there. Written before a token is
+    /// stored and before one is removed; taken away when the user agrees to
+    /// the preview, and once the token is gone.
+    ///
+    /// The entry has a yes of its own (`Stored::agreed`), and both have to be
+    /// right: the mark must also hold when the keychain does not let go of
+    /// the entry, or lets nobody change it. It guards against the
+    /// app's own mistakes, not against a hostile page: that could just as
+    /// well say yes. What a page can never do is choose the repository
+    /// (`Stored`), or connect without the system's dialog.
+    fn mark_path(&self, vault_id: &str) -> PathBuf {
+        self.data_dir.join(format!("{}.unconfirmed", vault_id))
+    }
+
+    /// True when the vault is known to be marked. What the page is told: it
+    /// removes the token of a marked vault, which a disk that could not be
+    /// read for a moment is no reason for.
+    fn unconfirmed(&self, vault_id: &str) -> bool {
+        self.mark_path(vault_id).exists()
+    }
+
+    /// True when the vault is known not to be marked. What sending and
+    /// writing go by, after the entry has been read: when in doubt, not now.
+    fn agreed(&self, vault_id: &str) -> bool {
+        let agreed = lock(&self.known).entries.get(vault_id).is_some_and(|stored| stored.agreed);
+        agreed && matches!(self.mark_path(vault_id).try_exists(), Ok(false))
+    }
+
+    fn mark_unconfirmed(&self, vault_id: &str) -> Result<(), String> {
+        files::write_atomic(&self.mark_path(vault_id), b"", None)
     }
 
     /// The vault's keychain entry, from memory or the keychain. `Ok(None)`
@@ -387,7 +484,11 @@ impl SyncHost {
 
     /// A read's answer as the page gets to see it.
     fn status_of(&self, vault_id: &str, answer: &ReadAnswer) -> SyncStatus {
-        SyncStatus::of(vault_id, answer, self.state_path(vault_id).exists())
+        let refused = matches!(answer, Ok(Some(stored)) if !stored.agreed);
+        let unconfirmed = refused || self.unconfirmed(vault_id);
+        // The preview leaves its hashes behind; that is not "has synced here"
+        let has_state = !unconfirmed && self.state_path(vault_id).exists();
+        SyncStatus { unconfirmed, ..SyncStatus::of(vault_id, answer, has_state) }
     }
 
     /// The vault's repository and branch. `Ok(None)` when it has no saved connection.
@@ -395,19 +496,66 @@ impl SyncHost {
         Ok(self.stored(vault_id, None)?.map(|stored| stored.connection))
     }
 
-    /// Remember a checked connection in the keychain. Any earlier sync state
-    /// for this vault is dropped, so a new connection always starts as a
-    /// first connect (which never deletes anything).
-    fn save_connection(&self, vault_id: &str, connection: &Connection, token: &str) -> Result<(), String> {
-        let stored = Stored { connection: connection.clone(), token: token.to_string() };
+    /// Remember a checked connection in the keychain, marked as not agreed to
+    /// yet (`confirm_connection`). Any earlier sync state for this vault is
+    /// dropped, so a new connection always starts as a first connect (which
+    /// never deletes anything).
+    ///
+    /// The token goes last: if anything here fails, or the app ends half-way,
+    /// there is no token without its mark, and none next to an old state.
+    ///
+    /// `decision` is the `decide` this connect began with. If there has been
+    /// another one since, nothing is stored: the system's dialog can stay open
+    /// while the user connects anew, and its late answer would put its token
+    /// in the place of the one that syncs.
+    fn save_connection(
+        &self,
+        vault_id: &str,
+        connection: &Connection,
+        token: &str,
+        decision: u64,
+    ) -> Result<(), String> {
+        let stored = Stored { connection: connection.clone(), token: token.to_string(), agreed: false };
+        // Before anything is changed: is there a keychain at all?
+        self.store()?;
+        let turn = self.turn(vault_id);
+        let _held = lock(&turn);
+        if self.decisions(vault_id) != decision {
+            return Err(SUPERSEDED.to_string());
+        }
+        self.mark_unconfirmed(vault_id)?;
+        remove_if_present(&self.state_path(vault_id))?;
+        self.remember(vault_id, stored)?;
+        self.forget_session(vault_id);
+        Ok(())
+    }
+
+    /// Put an entry into the keychain, and into this run's memory of it.
+    fn remember(&self, vault_id: &str, stored: Stored) -> Result<(), String> {
         let secret = serde_json::to_string(&stored).map_err(|e| format!("Serialize error: {}", e))?;
         self.store()?.set(vault_id, &secret)?;
-        remove_if_present(&self.state_path(vault_id))?;
-        self.forget_session(vault_id);
         let mut known = lock(&self.known);
         known.entries.insert(vault_id.to_string(), stored);
         known.changes += 1;
         Ok(())
+    }
+
+    /// The user has agreed to the preview of this repository: from here on the
+    /// vault may sync with it. The entry first, then the mark: if the app ends
+    /// in between, or the keychain refuses, the vault does not sync.
+    fn confirm_connection(self: &Arc<Self>, vault_id: &str, repo: &str, branch: &str) -> Result<(), String> {
+        let agreed = Connection { repo: repo.to_string(), branch: branch.to_string() };
+        let turn = self.turn(vault_id);
+        let _held = lock(&turn);
+        match self.stored(vault_id, None).map_err(Unread::message)? {
+            Some(stored) if stored.connection == agreed => {
+                if !stored.agreed {
+                    self.remember(vault_id, Stored { agreed: true, ..stored })?;
+                }
+            }
+            _ => return Err("The connection has changed since the preview. Connect again.".to_string()),
+        }
+        remove_if_present(&self.mark_path(vault_id))
     }
 
     /// Drop what this run learned about a vault's repository (it may be a different one now).
@@ -419,27 +567,74 @@ impl SyncHost {
 
     /// Forget a vault's connection: the keychain entry and the sync state.
     /// The notes themselves are not touched, here or in the repository.
-    fn forget_connection(&self, vault_id: &str) -> Result<(), String> {
+    ///
+    /// An error means that the token is still there. The vault is marked
+    /// first, so it does not sync then either, in this run or a later one.
+    fn forget_connection(&self, vault_id: &str) -> Result<(), TokenLeft> {
         {
             let mut known = lock(&self.known);
             known.entries.remove(vault_id);
-            *known.disconnects.entry(vault_id.to_string()).or_default() += 1;
         }
+        self.decide(vault_id);
         self.forget_session(vault_id);
-        remove_if_present(&self.state_path(vault_id))?;
+        // The lines above do not wait for anybody: they stop what is under way
+        let turn = self.turn(vault_id);
+        let _held = lock(&turn);
+        let marked = self.mark_unconfirmed(vault_id);
         let deleted = self.store().and_then(|store| store.delete(vault_id));
-        // Once more, and counted: a read that was under way may have put
-        // back what it saw before the entry was deleted
-        let mut known = lock(&self.known);
-        known.entries.remove(vault_id);
-        known.changes += 1;
-        deleted
+        {
+            // Once more, and counted: a read that was under way may have put
+            // back what it saw before the entry was deleted
+            let mut known = lock(&self.known);
+            known.entries.remove(vault_id);
+            known.changes += 1;
+        }
+        // A state file that stays is no reason to keep a token. It keeps the
+        // mark, so nobody takes it for a vault that syncs, and connecting
+        // again drops it or says why not.
+        let cleared = remove_if_present(&self.state_path(vault_id));
+        match (deleted, marked) {
+            (Ok(()), _) => {
+                if cleared.is_ok() {
+                    // Without a token the mark means nothing; left behind it does no harm
+                    let _ = remove_if_present(&self.mark_path(vault_id));
+                }
+                Ok(())
+            }
+            (Err(reason), marked) => Err(TokenLeft { reason, marked: marked.is_ok() }),
+        }
     }
 
-    /// How often this vault was disconnected during this run. Work that takes
-    /// its time notes it at the start and looks again before it writes.
-    fn disconnects(&self, vault_id: &str) -> u64 {
-        lock(&self.known).disconnects.get(vault_id).copied().unwrap_or(0)
+    /// Take back a connect that nobody waits for any more, but only if it
+    /// (`decision`, its `decide`) was the last word about this vault: the
+    /// token there may be a newer one by now, which syncs.
+    fn take_back(&self, vault_id: &str, decision: u64) -> DisconnectResult {
+        if self.decisions(vault_id) != decision {
+            return DisconnectResult::Superseded;
+        }
+        self.forget_connection(vault_id).into()
+    }
+
+    /// Somebody has decided anew about this vault's connection.
+    fn decide(&self, vault_id: &str) -> u64 {
+        let mut known = lock(&self.known);
+        let decisions = known.decisions.entry(vault_id.to_string()).or_default();
+        *decisions += 1;
+        *decisions
+    }
+
+    /// The page that pressed Connect is gone, and with it whoever would show
+    /// the preview. An answer that is still out comes too late then.
+    pub fn give_up_connects(&self) {
+        for decisions in lock(&self.known).decisions.values_mut() {
+            *decisions += 1;
+        }
+    }
+
+    /// How often that has happened in this run. Work that takes its time
+    /// notes it at the start and looks again before it has an effect.
+    fn decisions(&self, vault_id: &str) -> u64 {
+        lock(&self.known).decisions.get(vault_id).copied().unwrap_or(0)
     }
 
     fn load_state(&self, vault_id: &str) -> Result<Option<String>, String> {
@@ -464,7 +659,13 @@ impl SyncHost {
         etag: Option<&str>,
         accept: &str,
     ) -> Result<ureq::Response, String> {
+        let decisions = self.decisions(vault_id);
         let stored = self.stored(vault_id, None).map_err(Unread::message)?.ok_or(NOT_CONNECTED)?;
+        // The preview only reads. Everything else needs the user's yes, and
+        // needs it now: the keychain may have kept us waiting for minutes.
+        if method != "GET" && !(self.agreed(vault_id) && self.decisions(vault_id) == decisions) {
+            return Err(NOT_AGREED.to_string());
+        }
         let (owner, name) = github::parse_repo(&stored.connection.repo)?;
         let url = github::repo_url(&owner, &name, path);
         github::send(&self.agent, &stored.token, method, &url, body, etag, accept)
@@ -496,6 +697,13 @@ fn vault_id(root: &Path) -> String {
     } else {
         files::git_blob_sha(root.to_string_lossy().as_bytes())[..16].to_string()
     }
+}
+
+/// True for what `vault_id` makes. An id the page hands in becomes part of a
+/// file name, and `bound_vault` compares it with the open vault's; a command
+/// that takes any vault has to look at it itself.
+fn is_vault_id(id: &str) -> bool {
+    id == "mobile" || (id.len() == 16 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
 }
 
 async fn current_vault(state: &VaultState) -> Result<Vault, String> {
@@ -556,6 +764,9 @@ pub struct SyncStatus {
     /// connected: a system with no keychain to open reports every vault as
     /// unread, and that is no reason to alarm someone who never used sync.
     has_state: bool,
+    /// The vault must not sync, token or no token: the user has not agreed to
+    /// the preview, or has disconnected and the token could not be removed.
+    unconfirmed: bool,
 }
 
 /// What the keychain said when it was asked for a vault's connection.
@@ -590,6 +801,7 @@ impl SyncStatus {
             problem: None,
             keychain: KeychainRead::Ok,
             has_state,
+            unconfirmed: false,
         };
         match answer {
             Ok(Some(stored)) => SyncStatus {
@@ -620,6 +832,8 @@ pub struct ConnectInfo {
     branch: String,
     /// Something the user should know, though the connection works.
     warning: Option<String>,
+    /// Names this connect, for taking it back (`sync_disconnect`).
+    decision: u64,
 }
 
 /// Read GitHub's answer about the repository as the token sees it.
@@ -688,6 +902,7 @@ fn connect(
         return Err("That does not look like a GitHub token. Paste the whole token, with nothing around it.".to_string());
     }
 
+    let decision = host.decide(vault_id);
     let url = github::repo_url(&owner, &name, "");
     let response = github::send(&host.agent, token, "GET", &url, None, None, github::ACCEPT_JSON)?;
     let answer = github::into_api_response(response)?;
@@ -709,7 +924,7 @@ fn connect(
     if !confirm(&connection.repo) {
         return Err("Connecting was cancelled.".to_string());
     }
-    host.save_connection(vault_id, &connection, token)?;
+    host.save_connection(vault_id, &connection, token, decision)?;
 
     let warning = (!token.starts_with("github_pat_")).then(|| {
         format!(
@@ -717,7 +932,7 @@ fn connect(
             connection.repo
         )
     });
-    Ok(ConnectInfo { repo: connection.repo, branch: connection.branch, warning })
+    Ok(ConnectInfo { repo: connection.repo, branch: connection.branch, warning, decision })
 }
 
 /// What is known about a vault's connection, waiting for the keychain for
@@ -758,18 +973,48 @@ pub async fn sync_connect(
     blocking(move || connect(&host, &vault.id, &repo, &token, confirm)).await
 }
 
-/// Forget this vault's connection and token. Notes stay where they are.
+/// The user has agreed to the first-connect preview of this repository.
 #[tauri::command]
-pub async fn sync_disconnect(
+pub async fn sync_confirm(
     window: tauri::Window,
     host: tauri::State<'_, Arc<SyncHost>>,
     vault_state: tauri::State<'_, VaultState>,
     vault: String,
+    repo: String,
+    branch: String,
 ) -> Result<(), String> {
     main_window_only(&window)?;
     let vault = bound_vault(&vault_state, &vault).await?;
     let host = host.inner().clone();
-    blocking(move || host.forget_connection(&vault.id)).await
+    blocking(move || host.confirm_connection(&vault.id, &repo, &branch)).await
+}
+
+/// Forget a vault's connection and token. Notes stay where they are.
+///
+/// With `decision` (from `ConnectInfo`) it takes back that one connect and
+/// leaves a later one alone.
+///
+/// The one command that does not ask whether the vault is still open: the
+/// user said no in that vault, and opening another one does not take it back.
+#[tauri::command]
+pub async fn sync_disconnect(
+    window: tauri::Window,
+    host: tauri::State<'_, Arc<SyncHost>>,
+    vault: String,
+    decision: Option<u64>,
+) -> Result<DisconnectResult, String> {
+    main_window_only(&window)?;
+    if !is_vault_id(&vault) {
+        return Err("Not a vault.".to_string());
+    }
+    let host = host.inner().clone();
+    blocking(move || {
+        Ok(match decision {
+            Some(decision) => host.take_back(&vault, decision),
+            None => host.forget_connection(&vault).into(),
+        })
+    })
+    .await
 }
 
 /// The open vault's connection. Answers within a few seconds whatever the
@@ -909,7 +1154,7 @@ pub enum DownloadResult {
 /// Write downloaded bytes to a vault file, unless something has happened
 /// while they were on their way: the file is not what the pass saw
 /// (`expect`) any more, or the vault was disconnected (`seen` is
-/// `SyncHost::disconnects` from before the request).
+/// `SyncHost::decisions` from before the request).
 fn finish_download(
     host: &SyncHost,
     vault_id: &str,
@@ -919,10 +1164,10 @@ fn finish_download(
     modified: Option<u64>,
     expect: Option<&str>,
 ) -> Result<DownloadResult, String> {
-    if host.disconnects(vault_id) != seen || !files::matches_expected(file, expect) {
+    let stopped = !host.agreed(vault_id) || host.decisions(vault_id) != seen;
+    if stopped || !files::replace_expected(file, expect, bytes, modified)? {
         return Ok(DownloadResult::Skipped);
     }
-    files::write_atomic(file, bytes, modified)?;
     Ok(DownloadResult::Applied)
 }
 
@@ -948,12 +1193,12 @@ pub async fn sync_download_blob(
         if !github::is_sha(&sha) {
             return Err("Not a blob SHA.".to_string());
         }
-        let file = files::inside(&vault.root, &path)?;
+        let file = files::way_in(&vault.root, &path)?;
         // Before spending a download on it
         if !files::matches_expected(&file, expect.as_deref()) {
             return Ok(DownloadResult::Skipped);
         }
-        let seen = host.disconnects(&vault.id);
+        let seen = host.decisions(&vault.id);
         let response = host.request(
             &vault.id,
             "GET",
@@ -977,13 +1222,14 @@ pub async fn sync_download_blob(
 
 // --------------------------------------------------------------- vault files
 
-/// Every file in the vault that sync may handle (path, size, modified time).
+/// Every file in the vault that sync may handle (path, size, modified time),
+/// and what is there but left out.
 #[tauri::command]
 pub async fn sync_scan(
     window: tauri::Window,
     vault_state: tauri::State<'_, VaultState>,
     vault: String,
-) -> Result<Vec<files::ScanEntry>, String> {
+) -> Result<files::Scan, String> {
     main_window_only(&window)?;
     let vault = bound_vault(&vault_state, &vault).await?;
     blocking(move || files::scan(&vault.root)).await
@@ -1039,12 +1285,8 @@ pub async fn sync_write_text(
     main_window_only(&window)?;
     let vault = bound_vault(&vault_state, &vault).await?;
     blocking(move || {
-        let file = files::inside(&vault.root, &path)?;
-        if !files::matches_expected(&file, expect.as_deref()) {
-            return Ok(false);
-        }
-        files::write_atomic(&file, text.as_bytes(), modified)?;
-        Ok(true)
+        let file = files::way_in(&vault.root, &path)?;
+        files::replace_expected(&file, expect.as_deref(), text.as_bytes(), modified)
     })
     .await
 }
@@ -1063,13 +1305,24 @@ pub async fn sync_delete(
     let vault = bound_vault(&vault_state, &vault).await?;
     blocking(move || {
         let file = files::inside(&vault.root, &path)?;
-        if !files::matches_expected(&file, Some(&expect)) {
-            return Ok(false);
-        }
-        fs::remove_file(&file).map_err(|e| format!("Delete file error: {}", e))?;
-        Ok(true)
+        files::delete_expected(&file, &expect)
     })
     .await
+}
+
+/// Rename a file or folder to the same name in other capitals. Resolves to
+/// false when it is not there or the name is in use (nothing renamed).
+#[tauri::command]
+pub async fn sync_respell(
+    window: tauri::Window,
+    vault_state: tauri::State<'_, VaultState>,
+    vault: String,
+    path: String,
+    to: String,
+) -> Result<bool, String> {
+    main_window_only(&window)?;
+    let vault = bound_vault(&vault_state, &vault).await?;
+    blocking(move || files::respell(&vault.root, &path, &to)).await
 }
 
 // ---------------------------------------------------------------- sync state
@@ -1165,6 +1418,23 @@ mod tests {
 
     const TOKEN: &str = "github_pat_TESTONLYnotarealtoken0000000000";
 
+    /// A connection as it is once the user has agreed to the preview.
+    fn agreed_connection(host: &Arc<SyncHost>, vault_id: &str) {
+        save(host, vault_id, &connection()).unwrap();
+        host.confirm_connection(vault_id, &connection().repo, &connection().branch).unwrap();
+    }
+
+    /// A connect whose checks have passed and which the user has allowed.
+    fn save(host: &SyncHost, vault_id: &str, connection: &Connection) -> Result<(), String> {
+        host.save_connection(vault_id, connection, TOKEN, host.decide(vault_id))
+    }
+
+    /// Why sending something to the vault's repository fails. Never reaches the
+    /// network: the malformed header is refused before a connection is opened.
+    fn sending(host: &Arc<SyncHost>, vault_id: &str) -> String {
+        host.request(vault_id, "POST", "git/blobs", Some("{}"), None, "not a header\n").err().unwrap()
+    }
+
     #[test]
     fn a_vault_starts_disconnected() {
         let (host, dir) = test_host("fresh");
@@ -1178,6 +1448,7 @@ mod tests {
                 problem: None,
                 keychain: KeychainRead::Ok,
                 has_state: false,
+                unconfirmed: false,
             }
         );
         assert!(host.stored("v1", None).unwrap().is_none());
@@ -1187,7 +1458,7 @@ mod tests {
     #[test]
     fn a_saved_connection_reports_repo_and_branch_but_never_the_token() {
         let (host, dir) = test_host("connected");
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        agreed_connection(&host, "v1");
 
         let status = status(&host, "v1");
         assert!(status.connected);
@@ -1196,15 +1467,368 @@ mod tests {
         // Nothing the webview can ask for carries the token
         assert!(!serde_json::to_string(&status).unwrap().contains(TOKEN));
         // ...and nothing about the connection is in a file: only the keychain has it
-        assert!(!dir.exists() || fs::read_dir(&dir).unwrap().next().is_none());
+        assert!(fs::read_dir(&dir).unwrap().next().is_none());
         assert_eq!(host.stored("v1", None).unwrap().unwrap().token, TOKEN);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    // ---- #186: a stored token is not a yes. Until the user has agreed to the
+    // preview, and from the moment they press Disconnect, the vault is marked.
+
+    #[test]
+    fn a_stored_token_is_not_agreed_to_until_the_user_says_so() {
+        let (host, dir) = test_host("unconfirmed");
+        save(&host, "v1", &connection()).unwrap();
+        // The preview keeps its hashes; that is not "has synced before"
+        host.save_state("v1", "{}").unwrap();
+        for _ in 0..2 {
+            let waiting = status(&host, "v1");
+            assert!(waiting.connected && waiting.unconfirmed && !waiting.has_state);
+            assert_eq!(sending(&host, "v1"), NOT_AGREED);
+            // The same after a restart
+            host.new_run();
+        }
+
+        host.confirm_connection("v1", "paperhurts/dm-notes", "main").unwrap();
+
+        let agreed = status(&host, "v1");
+        assert!(agreed.connected && !agreed.unconfirmed && agreed.has_state);
+        assert_ne!(sending(&host, "v1"), NOT_AGREED);
+        host.new_run();
+        assert!(!status(&host, "v1").unconfirmed);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_yes_is_for_the_repository_that_was_previewed() {
+        let (host, dir) = test_host("other-yes");
+        // Nothing stored: nothing to agree to
+        host.confirm_connection("v1", "paperhurts/dm-notes", "main").unwrap_err();
+
+        save(&host, "v1", &connection()).unwrap();
+        // A second system dialog, left open from an earlier try, has put another one in its place
+        for (repo, branch) in [("paperhurts/other", "main"), ("paperhurts/dm-notes", "old")] {
+            host.confirm_connection("v1", repo, branch).unwrap_err();
+            assert!(status(&host, "v1").unconfirmed);
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_new_token_needs_a_new_yes() {
+        let (host, dir) = test_host("second-yes");
+        agreed_connection(&host, "v1");
+        save(&host, "v1", &connection()).unwrap();
+        assert!(status(&host, "v1").unconfirmed);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A store that notes what was on disk at the moment a token was handed to it.
+    #[derive(Default)]
+    struct Witness {
+        entries: MemoryStore,
+        mark: Mutex<PathBuf>,
+        marked: Mutex<Vec<bool>>,
+    }
+    impl TokenStore for Witness {
+        fn set(&self, account: &str, token: &str) -> Result<(), String> {
+            self.marked.lock().unwrap().push(self.mark.lock().unwrap().exists());
+            self.entries.set(account, token)
+        }
+        fn get(&self, account: &str) -> Result<Option<String>, credentials::ReadError> {
+            self.entries.get(account)
+        }
+        fn delete(&self, account: &str) -> Result<(), String> {
+            self.marked.lock().unwrap().push(self.mark.lock().unwrap().exists());
+            self.entries.delete(account)
+        }
+    }
+
+    #[test]
+    fn the_mark_is_there_before_the_keychain_is_touched() {
+        let dir = test_dir("mark-first");
+        let store = Arc::new(Witness::default());
+        let host = Arc::new(SyncHost::for_tests(dir.clone(), store.clone()));
+        *store.mark.lock().unwrap() = host.mark_path("v1");
+
+        save(&host, "v1", &connection()).unwrap();
+        host.confirm_connection("v1", "paperhurts/dm-notes", "main").unwrap();
+        host.forget_connection("v1").unwrap();
+
+        // At the connect, at the yes and at the disconnect
+        assert_eq!(*store.marked.lock().unwrap(), [true, true, true]);
+        // Gone with the token: the next connect starts clean
+        assert!(!host.mark_path("v1").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_write_that_waited_for_the_keychain_goes_by_what_was_decided_meanwhile() {
+        // Once with a token that goes, once with one that stays
+        for stuck in [None, Some("The keychain is locked.")] {
+            let (host, store, dir, _) = moody_host("write-waits");
+            agreed_connection(&host, "v1");
+            host.new_run();
+            store.hold();
+            store.refuse_deletes(stuck);
+            let writing = {
+                let host = host.clone();
+                std::thread::spawn(move || sending(&host, "v1"))
+            };
+            // The keychain's prompt is open, and the user presses Disconnect
+            store.wait_until_held();
+            assert_eq!(host.forget_connection("v1").is_err(), stuck.is_some());
+            store.answer();
+
+            let refused = writing.join().unwrap();
+            assert!([NOT_AGREED, NOT_CONNECTED].contains(&refused.as_str()), "{refused}");
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// A store that lets something else happen right after a token was removed.
+    #[derive(Default)]
+    struct Interrupted {
+        entries: MemoryStore,
+        after_delete: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    }
+    impl TokenStore for Interrupted {
+        fn set(&self, account: &str, token: &str) -> Result<(), String> {
+            self.entries.set(account, token)
+        }
+        fn get(&self, account: &str) -> Result<Option<String>, credentials::ReadError> {
+            self.entries.get(account)
+        }
+        fn delete(&self, account: &str) -> Result<(), String> {
+            self.entries.delete(account)?;
+            if let Some(then) = self.after_delete.lock().unwrap().take() {
+                then();
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_connect_in_the_middle_of_a_disconnect_keeps_its_mark() {
+        let dir = test_dir("connect-in-disconnect");
+        let store = Arc::new(Interrupted::default());
+        let host = Arc::new(SyncHost::for_tests(dir.clone(), store.clone()));
+        agreed_connection(&host, "v1");
+        let (saved, heard) = std::sync::mpsc::channel();
+        let connecting = host.clone();
+        *store.after_delete.lock().unwrap() = Some(Box::new(move || {
+            std::thread::spawn(move || {
+                save(&connecting, "v1", &connection()).unwrap();
+                saved.send(()).unwrap();
+            });
+            // Long enough for a connect that does not wait for its turn
+            std::thread::sleep(Duration::from_millis(200));
+        }));
+
+        host.forget_connection("v1").unwrap();
+        heard.recv_timeout(Duration::from_secs(5)).unwrap();
+
+        // The new token is there, and nobody has agreed to it yet
+        let status = status(&host, "v1");
+        assert!(status.connected && status.unconfirmed);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_late_answer_to_an_earlier_connect_stores_nothing() {
+        let (host, dir) = test_host("late-connect");
+        // The system's dialog of the first connect is still open somewhere
+        // when the user connects again and agrees
+        let first = host.decide("v1");
+        agreed_connection(&host, "v1");
+        host.save_state("v1", "{}").unwrap();
+        let other = Connection { repo: "someone/else".into(), branch: "main".into() };
+        assert_eq!(host.save_connection("v1", &other, TOKEN, first).unwrap_err(), SUPERSEDED);
+        let after = status(&host, "v1");
+        assert_eq!(after.repo, Some(connection().repo));
+        assert!(!after.unconfirmed && after.has_state);
+
+        // Or when the user has disconnected
+        let first = host.decide("v1");
+        host.forget_connection("v1").unwrap();
+        assert_eq!(host.save_connection("v1", &connection(), TOKEN, first).unwrap_err(), SUPERSEDED);
+        assert!(!status(&host, "v1").connected);
+
+        // What happens in another vault is no reason
+        let first = host.decide("v1");
+        host.forget_connection("v2").unwrap();
+        host.save_connection("v1", &connection(), TOKEN, first).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_mark_that_cannot_be_looked_up_stops_writes_but_costs_no_connection() {
+        let (host, dir) = test_host("mark-unreadable");
+        // No system can look up a name with a NUL in it
+        let id = "v1\0";
+        assert!(!host.agreed(id));
+        // The page removes the token of a vault that is marked. Not over a disk that hiccups
+        assert!(!status(&host, id).unconfirmed);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_connect_that_cannot_drop_the_old_sync_state_stores_no_token() {
+        let (host, dir) = test_host("state-stuck-connect");
+        fs::create_dir_all(host.state_path("v1")).unwrap();
+        save(&host, "v1", &connection()).unwrap_err();
+        assert_eq!(host.store().unwrap().get("v1").unwrap(), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_connect_that_cannot_be_marked_stores_no_token() {
+        let (host, dir) = test_host("mark-stuck-connect");
+        fs::create_dir_all(host.mark_path("v1").join("in the way")).unwrap();
+        save(&host, "v1", &connection()).unwrap_err();
+        assert_eq!(host.store().unwrap().get("v1").unwrap(), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_token_that_could_not_be_removed_is_marked_and_sends_nothing() {
+        let (host, store, dir, _) = moody_host("token-stays");
+        agreed_connection(&host, "v1");
+        host.save_state("v1", "{}").unwrap();
+        store.refuse_deletes(Some("The keychain is locked."));
+
+        let left = host.forget_connection("v1").unwrap_err();
+        assert_eq!(left.reason, "The keychain is locked.");
+        assert!(left.marked, "the page need not remember it");
+        // As the page gets it (`DisconnectResult` in syncBackend.ts)
+        assert_eq!(
+            serde_json::to_value(DisconnectResult::from(Err(left))).unwrap(),
+            json!({ "kind": "left", "reason": "The keychain is locked.", "marked": true })
+        );
+
+        // Also in a new run of the app, which finds the token again
+        host.new_run();
+        let left = status(&host, "v1");
+        assert!(left.connected && left.unconfirmed && !left.has_state);
+        assert_eq!(sending(&host, "v1"), NOT_AGREED);
+
+        // The next try gets rid of it
+        store.refuse_deletes(None);
+        host.forget_connection("v1").unwrap();
+        let gone = status(&host, "v1");
+        assert!(!gone.connected && !gone.unconfirmed);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_token_that_stays_without_a_mark_is_said_to() {
+        let (host, store, dir, _) = moody_host("token-stays-unmarked");
+        agreed_connection(&host, "v1");
+        store.refuse_deletes(Some("The keychain is locked."));
+        // And the disk does not take the mark either
+        fs::create_dir_all(host.mark_path("v1").join("in the way")).unwrap();
+        assert!(!host.forget_connection("v1").unwrap_err().marked);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_yes_is_kept_and_lost_with_the_token() {
+        let (host, dir) = test_host("reinstall");
+        let store = Arc::new(MemoryStore::default());
+        /// The app as it is after being deleted and installed again.
+        fn reinstalled(dir: &Path, store: &Arc<MemoryStore>) -> Arc<SyncHost> {
+            let _ = fs::remove_dir_all(dir);
+            Arc::new(SyncHost::for_tests(dir.to_path_buf(), store.clone()))
+        }
+        drop(host);
+
+        // Connected, and the preview not agreed to
+        let host = reinstalled(&dir, &store);
+        save(&host, "v1", &connection()).unwrap();
+        let host = reinstalled(&dir, &store);
+        let found = status(&host, "v1");
+        assert!(found.connected && found.unconfirmed);
+        assert_eq!(sending(&host, "v1"), NOT_AGREED);
+
+        // Agreed to
+        host.confirm_connection("v1", &connection().repo, &connection().branch).unwrap();
+        assert_ne!(sending(&host, "v1"), NOT_AGREED);
+        let host = reinstalled(&dir, &store);
+        let found = status(&host, "v1");
+        assert!(found.connected && !found.unconfirmed);
+        assert_ne!(sending(&host, "v1"), NOT_AGREED);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_entry_from_before_the_yes_was_part_of_it_carries_on() {
+        let dir = test_dir("entry-before");
+        let store = Arc::new(MemoryStore::default());
+        store.set("v1", &format!(r#"{{"repo":"paperhurts/dm-notes","branch":"main","token":"{TOKEN}"}}"#)).unwrap();
+        let host = Arc::new(SyncHost::for_tests(dir.clone(), store));
+        assert!(status(&host, "v1").connected && !status(&host, "v1").unconfirmed);
+        assert_ne!(sending(&host, "v1"), NOT_AGREED);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_page_that_starts_over_does_not_get_the_answer_the_one_before_waited_for() {
+        let (host, dir) = test_host("page-gone");
+        let waiting = host.decide("v1");
+        host.give_up_connects();
+        assert_eq!(host.save_connection("v1", &connection(), TOKEN, waiting).unwrap_err(), SUPERSEDED);
+        assert!(!status(&host, "v1").connected);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_connect_is_taken_back_only_while_it_is_the_last_word() {
+        let (host, dir) = test_host("take-back");
+        let first = host.decide("v1");
+        host.save_connection("v1", &connection(), TOKEN, first).unwrap();
+        // Its preview takes long; meanwhile the user connects anew and agrees
+        agreed_connection(&host, "v1");
+        assert_eq!(host.take_back("v1", first), DisconnectResult::Superseded);
+        assert!(status(&host, "v1").connected && !status(&host, "v1").unconfirmed);
+
+        let last = host.decide("v1");
+        host.save_connection("v1", &connection(), TOKEN, last).unwrap();
+        assert_eq!(host.take_back("v1", last), DisconnectResult::Gone);
+        assert!(!status(&host, "v1").connected);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn disconnecting_removes_the_token_whatever_the_sync_state_does() {
+        let (host, dir) = test_host("state-stuck-disconnect");
+        agreed_connection(&host, "v1");
+        // Another program holds the state file
+        fs::create_dir_all(host.state_path("v1")).unwrap();
+
+        host.forget_connection("v1").unwrap();
+
+        assert_eq!(host.store().unwrap().get("v1").unwrap(), None);
+        // The leftover does not make it a vault that "has synced before"
+        assert!(!status(&host, "v1").has_state);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_disconnect_names_any_vault_but_never_a_path() {
+        // Its id becomes part of a file name
+        for good in ["mobile", "0123456789abcdef"] {
+            assert!(is_vault_id(good), "{good}");
+        }
+        for bad in ["", "..", "../../notes", "0123456789ABCDEF", "0123456789abcde", "0123456789abcdef0", "0123456789abcde/"] {
+            assert!(!is_vault_id(bad), "{bad}");
+        }
+        assert!(is_vault_id(&vault_id(Path::new("/some/vault"))));
     }
 
     #[test]
     fn each_vault_has_its_own_connection() {
         let (host, dir) = test_host("two-vaults");
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        agreed_connection(&host, "v1");
         assert!(!status(&host, "v2").connected);
         assert!(host.stored("v2", None).unwrap().is_none());
         let _ = fs::remove_dir_all(&dir);
@@ -1213,10 +1837,10 @@ mod tests {
     #[test]
     fn connecting_drops_any_earlier_sync_state() {
         let (host, dir) = test_host("reconnect");
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        agreed_connection(&host, "v1");
         host.save_state("v1", r#"{"base":{"a.md":"abc"}}"#).unwrap();
 
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        agreed_connection(&host, "v1");
 
         // A stale base could turn "missing here" into a delete in the repo
         assert_eq!(host.load_state("v1").unwrap(), None);
@@ -1226,7 +1850,7 @@ mod tests {
     #[test]
     fn disconnecting_forgets_the_token_the_repo_and_the_state() {
         let (host, dir) = test_host("disconnect");
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        agreed_connection(&host, "v1");
         host.save_state("v1", "{}").unwrap();
 
         host.forget_connection("v1").unwrap();
@@ -1242,30 +1866,29 @@ mod tests {
 
     #[test]
     fn a_download_that_outlasts_a_disconnect_writes_nothing() {
-        let (host, dir) = test_host("late-download");
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
-        host.save_connection("v2", &connection(), TOKEN).unwrap();
+        let (host, store, dir, _) = moody_host("late-download");
+        agreed_connection(&host, "v1");
+        agreed_connection(&host, "v2");
         let file = dir.join("picture.png");
         let finish = |vault: &str, seen: u64| {
             finish_download(&host, vault, seen, &file, b"bytes", None, None).unwrap()
         };
 
-        // Disconnected while the bytes were on their way, and the keychain or
-        // the disk did not play along: what counts is that it was asked for
-        let (one, two) = (host.disconnects("v1"), host.disconnects("v2"));
-        fs::create_dir_all(host.state_path("v1")).unwrap();
+        // Disconnected while the bytes were on their way, and the keychain
+        // did not play along: what counts is that it was asked for
+        let (one, two) = (host.decisions("v1"), host.decisions("v2"));
+        store.refuse_deletes(Some("The keychain is locked."));
         host.forget_connection("v1").unwrap_err();
         assert!(matches!(finish("v1", one), DownloadResult::Skipped));
         assert!(!file.exists());
 
         // Connected again meanwhile: still not for the old download
-        fs::remove_dir(host.state_path("v1")).unwrap();
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        agreed_connection(&host, "v1");
         assert!(matches!(finish("v1", one), DownloadResult::Skipped));
         assert!(!file.exists());
 
         // One that starts now is written, and another vault never noticed
-        assert!(matches!(finish("v1", host.disconnects("v1")), DownloadResult::Applied));
+        assert!(matches!(finish("v1", host.decisions("v1")), DownloadResult::Applied));
         assert_eq!(fs::read(&file).unwrap(), b"bytes");
         fs::remove_file(&file).unwrap();
         assert!(matches!(finish("v2", two), DownloadResult::Applied));
@@ -1275,7 +1898,7 @@ mod tests {
     #[test]
     fn a_vault_whose_keychain_entry_is_gone_is_simply_not_connected() {
         let (host, dir) = test_host("token-gone");
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        agreed_connection(&host, "v1");
         // Removed from the keychain behind the app's back, and a new run
         host.store().unwrap().delete("v1").unwrap();
         host.new_run();
@@ -1292,7 +1915,7 @@ mod tests {
         // The webview can make any folder "the vault", this one included,
         // and write files in it. Nothing it writes here may move the token.
         let (host, dir) = test_host("file-tamper");
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        agreed_connection(&host, "v1");
         fs::create_dir_all(&dir).unwrap();
         for name in ["v1.connection.json", "v1.json", "connection.json"] {
             fs::write(dir.join(name), r#"{"repo":"someone/else","branch":"release"}"#).unwrap();
@@ -1340,7 +1963,7 @@ mod tests {
     #[test]
     fn a_keychain_that_cannot_be_read_is_not_a_vault_without_a_connection() {
         let (host, store, dir, heard) = moody_host("unread");
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        agreed_connection(&host, "v1");
         host.save_state("v1", r#"{"version":1,"base":{"a.md":"abc"}}"#).unwrap();
         // A new run of the app, and the Mac is asleep
         host.new_run();
@@ -1359,6 +1982,7 @@ mod tests {
                 keychain: KeychainRead::Failed,
                 // It has synced here before: the page may say so, and show it in the top bar
                 has_state: true,
+                unconfirmed: false,
             }
         );
         assert!(serde_json::to_string(&status).unwrap().contains(r#""keychain":"failed""#));
@@ -1378,7 +2002,7 @@ mod tests {
     #[test]
     fn a_read_that_fails_once_and_then_answers_brings_the_connection_back() {
         let (host, store, dir, _) = moody_host("fails-once");
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        agreed_connection(&host, "v1");
         let state = r#"{"version":1,"base":{"a.md":"abc"}}"#;
         host.save_state("v1", state).unwrap();
         host.new_run();
@@ -1407,7 +2031,7 @@ mod tests {
         let dir = test_dir("open-later");
         let store = Arc::new(MemoryStore::default());
         store
-            .set("v1", &serde_json::to_string(&Stored { connection: connection(), token: TOKEN.to_string() }).unwrap())
+            .set("v1", &serde_json::to_string(&Stored { connection: connection(), token: TOKEN.to_string(), agreed: true }).unwrap())
             .unwrap();
         let tries = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let (opened, counter) = (store.clone(), tries.clone());
@@ -1438,7 +2062,7 @@ mod tests {
     #[test]
     fn a_read_that_outlasts_the_request_is_answered_as_waiting_and_heard_later() {
         let (host, store, dir, heard) = moody_host("waiting");
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        agreed_connection(&host, "v1");
         host.new_run();
         // macOS is showing its permission prompt, and nobody has answered it
         store.hold();
@@ -1456,6 +2080,7 @@ mod tests {
                 problem: Some(WAITING.to_string()),
                 keychain: KeychainRead::Waiting,
                 has_state: false,
+                unconfirmed: false,
             }
         );
         assert!(serde_json::to_string(&first).unwrap().contains(r#""keychain":"waiting""#));
@@ -1484,7 +2109,7 @@ mod tests {
     #[test]
     fn a_prompt_that_is_denied_after_the_request_gave_up_is_heard_as_a_failure() {
         let (host, store, dir, heard) = moody_host("denied-late");
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        agreed_connection(&host, "v1");
         host.save_state("v1", "{}").unwrap();
         host.new_run();
         let denied = "The keychain did not hand it over: its permission prompt was denied.";
@@ -1532,7 +2157,7 @@ mod tests {
     #[test]
     fn many_questions_at_once_make_one_read() {
         let (host, store, dir, _) = moody_host("crowd");
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        agreed_connection(&host, "v1");
         host.new_run();
         store.hold();
 
@@ -1557,7 +2182,7 @@ mod tests {
     #[test]
     fn a_store_that_panics_fails_that_read_and_not_the_ones_after_it() {
         let (host, store, dir, _) = moody_host("panic");
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        agreed_connection(&host, "v1");
         host.new_run();
         store.panic_next();
 
@@ -1573,7 +2198,7 @@ mod tests {
     #[test]
     fn a_connection_made_while_a_read_was_under_way_is_the_one_that_is_kept() {
         let (host, store, dir, _) = moody_host("connect-during-read");
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        agreed_connection(&host, "v1");
         host.new_run();
         store.hold();
         assert_eq!(super::status(&host, "v1", SOON).keychain, KeychainRead::Waiting);
@@ -1581,7 +2206,7 @@ mod tests {
         store.wait_until_held();
 
         let other = Connection { repo: "paperhurts/other-notes".to_string(), branch: "main".to_string() };
-        host.save_connection("v1", &other, TOKEN).unwrap();
+        save(&host, "v1", &other).unwrap();
         store.answer();
         eventually(|| lock(&host.readings).is_empty().then_some(()));
 
@@ -1594,7 +2219,7 @@ mod tests {
     #[test]
     fn a_disconnect_while_a_read_was_under_way_stays_a_disconnect() {
         let (host, store, dir, _) = moody_host("disconnect-during-read");
-        host.save_connection("v1", &connection(), TOKEN).unwrap();
+        agreed_connection(&host, "v1");
         host.new_run();
         store.hold();
         assert_eq!(super::status(&host, "v1", SOON).keychain, KeychainRead::Waiting);
@@ -1656,7 +2281,7 @@ mod tests {
     #[test]
     #[ignore = "touches the real keychain"]
     fn live_the_os_keychain_keeps_and_forgets_a_value() {
-        let keychain = Keychain::open().expect("the platform has a keychain");
+        let keychain = Keychain::open("com.docmd.app").expect("the platform has a keychain");
         let account = format!("selftest-{}", std::process::id());
         let value = "not-a-token-just-a-self-test";
 

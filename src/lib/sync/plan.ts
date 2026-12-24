@@ -76,7 +76,7 @@ export function caseClashes(paths: Iterable<RelPath>, isLocal: (path: RelPath) =
   for (const path of all) {
     const local = isLocal(path);
     for (const prefix of prefixes(path)) {
-      const key = prefix.normalize("NFC").toLowerCase();
+      const key = looseKey(prefix);
       const group = spellings.get(key) ?? new Map<string, boolean>();
       group.set(prefix, (group.get(prefix) ?? false) || local);
       spellings.set(key, group);
@@ -93,6 +93,99 @@ export function caseClashes(paths: Iterable<RelPath>, isLocal: (path: RelPath) =
   }
   if (rejected.size === 0) return [];
   return all.filter((path) => prefixes(path).some((prefix) => rejected.has(prefix)));
+}
+
+// --------------------------------------------------------------- one spelling
+
+/** The same for two names that may be one on some disk. */
+export const looseKey = (path: RelPath): string => path.normalize("NFC").toLowerCase();
+
+/**
+ * The folders on the way to `path` and its own name, each with a key for its
+ * place: `Inbox/a.md` is `Inbox/` at `inbox/`, and `a.md` at `inbox/a.md`.
+ * A path that ends in "/" is that of a folder.
+ */
+function namesOn(path: RelPath): { key: string; name: string }[] {
+  let key = "";
+  return (path.match(/[^/]*\/|[^/]+$/g) ?? []).map((name) => ({ name, key: (key += looseKey(name)) }));
+}
+
+/** For every place in `paths`, how the name there is spelled. */
+function spellings(paths: Iterable<RelPath>): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const path of paths) {
+    for (const { key, name } of namesOn(path)) out.set(key, (out.get(key) ?? new Set()).add(name));
+  }
+  return out;
+}
+
+/**
+ * How to spell every path, here and in the repository, so that a rename which
+ * changes nothing but capitals is one, and not a note deleted and another one
+ * made (#184, #230). A computer whose disk does not tell capitals apart cannot
+ * hold both. The other devices follow the same rule, or a note written here in
+ * `inbox`, which is `Inbox` by now, would be the first of a second folder.
+ *
+ * If the two sides spell a name differently that the last sync knew, one of
+ * them has renamed it: this device, if the repository still has the old name.
+ * Otherwise another one, and what the repository says goes. A name that the
+ * last sync did not know, or that one side has in two spellings, is left as it
+ * is: these are two notes, and a matter for `caseClashes`.
+ *
+ * `folders` are those here with something in them that sync leaves out, which
+ * may be all there is. Without a note in it that is sent, such a folder cannot
+ * be a second one: where capitals do not count, it takes the repository's name,
+ * or the notes from there would find no way into it (#253).
+ */
+export function oneSpelling(
+  base: Iterable<RelPath>,
+  local: Iterable<RelPath>,
+  remote: Iterable<RelPath>,
+  caseInsensitive: boolean,
+  folders: RelPath[] = [],
+): (path: RelPath) => RelPath {
+  const [before, withNotes, here, there] = [base, local, [...local, ...folders], remote].map(spellings);
+  const only = (names: Set<string> | undefined) => (names?.size === 1 ? [...names][0] : undefined);
+  const spell = ({ key, name }: { key: string; name: string }): string => {
+    const [old, mine, theirs] = [before.get(key), only(here.get(key)), only(there.get(key))];
+    if (mine === undefined || theirs === undefined) return name;
+    if (!old) return caseInsensitive && !withNotes.has(key) ? theirs : name;
+    // There were two, and one of them is gone
+    if (old.size > 1 && !caseInsensitive) return name;
+    return old.has(theirs) && !old.has(mine) ? mine : theirs;
+  };
+  return (path) => namesOn(path).map(spell).join("");
+}
+
+/**
+ * The record of the last sync (`base`), in the new spelling. `local` are the
+ * files here, as they were spelled before.
+ *
+ * Where capitals do not count, a disk that holds one of two spellings has never
+ * held the other. If the record has it all the same (doc-md once took such
+ * renames for new notes), it is dropped: "not here" would be read as "deleted
+ * here".
+ */
+export function respellBase(
+  base: Record<RelPath, Sha>,
+  spell: (path: RelPath) => RelPath,
+  local: Iterable<RelPath>,
+  caseInsensitive: boolean,
+): Record<RelPath, Sha> {
+  if (!caseInsensitive) return Object.fromEntries(Object.entries(base).map(([path, sha]) => [spell(path), sha]));
+  const paths = new Set(local);
+  const here = new Map([...paths].map((path) => [looseKey(path), spell(path)]));
+  const spelled = new Map<string, number>();
+  for (const path of Object.keys(base)) spelled.set(looseKey(path), (spelled.get(looseKey(path)) ?? 0) + 1);
+
+  const out: Record<RelPath, Sha> = {};
+  for (const [path, sha] of Object.entries(base)) {
+    const now = here.get(looseKey(path));
+    const to = spell(path);
+    if (paths.has(path)) out[to] = sha;
+    else if (now === undefined ? spelled.get(looseKey(path)) === 1 : now === to) out[to] ??= sha;
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ the table
@@ -175,10 +268,19 @@ function splitPath(path: RelPath): { dir: string; name: string } {
 }
 
 /**
+ * No file system in use takes a longer name than 255 bytes. A copy's name stays
+ * this far below, which leaves room for its number.
+ */
+const MAX_COPY_NAME = 250;
+
+const encoder = new TextEncoder();
+const bytes = (text: string) => encoder.encode(text).length;
+
+/**
  * Where to save the other device's version of `path`:
  * `Groceries (conflict from Mac 2026-12-11 2256).md`, next to the note,
  * numbered if that name is taken. `taken` lists every path already in use on
- * either side.
+ * either side. Of a very long name, the end is left out (#203).
  */
 export function conflictCopyPath(
   path: RelPath,
@@ -193,8 +295,10 @@ export function conflictCopyPath(
     const split = splitPath(other);
     if (split.dir === dir) siblings.push(split.name);
   }
-  const copyStem = `${stem} (conflict from ${cleanDevice(device)} ${timestampName(when)})`;
-  const copyName = uniqueFileName(copyStem, ext, siblings);
+  const mark = ` (conflict from ${cleanDevice(device)} ${timestampName(when)})`;
+  const start = [...stem];
+  while (bytes(start.join("") + mark + ext) > MAX_COPY_NAME && start.length > 1) start.pop();
+  const copyName = uniqueFileName(start.join("") + mark, ext, siblings);
   return dir ? `${dir}/${copyName}` : copyName;
 }
 
@@ -207,6 +311,16 @@ export function conflictSource(path: RelPath): RelPath | null {
   if (!m) return null;
   const source = `${m[1]}${m[2] ?? ""}`;
   return dir ? `${dir}/${source}` : source;
+}
+
+/** True if `copy` is a conflict copy of `path`, also when `path` was too long to be in its name whole. */
+export function isCopyOf(copy: RelPath, path: RelPath): boolean {
+  const source = conflictSource(copy);
+  if (source === null || source === path) return source === path;
+  const [cut, whole] = [source, path].map((p) => ({ ...splitPath(p), ...splitName(splitPath(p).name) }));
+  // A character takes four bytes at most: a name this long, or longer, was cut
+  const wasCut = bytes(splitPath(copy).name) > MAX_COPY_NAME - 4;
+  return wasCut && cut.dir === whole.dir && cut.ext === whole.ext && whole.stem.startsWith(cut.stem);
 }
 
 /** True for a file that sync wrote to hold the other side of a conflict. */

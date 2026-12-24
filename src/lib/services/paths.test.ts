@@ -6,6 +6,8 @@ import {
   joinPath,
   noteExt,
   noteStem,
+  pathKey,
+  stripUnc,
   toRelative,
   toAbsolute,
 } from "./paths";
@@ -28,6 +30,21 @@ describe("paths", () => {
   it("joins with the folder's own separator", () => {
     expect(joinPath("C:\\vault", "inbox", "a.md")).toBe("C:\\vault\\inbox\\a.md");
     expect(joinPath("/vault", "inbox", "a.md")).toBe("/vault/inbox/a.md");
+  });
+
+  it("a vault that is a whole drive has one path for each file (#224)", () => {
+    for (const [drive, note] of [["Z:\\", "Z:\\a.md"], ["/", "/a.md"]]) {
+      expect(joinPath(drive, "a.md")).toBe(note);
+      expect(joinPath(dirname(note), "a.md")).toBe(note);
+      expect(pathKey(dirname(note))).toBe(pathKey(drive));
+      expect(toAbsolute(drive, toRelative(drive, note)!)).toBe(note);
+    }
+  });
+
+  it("takes the long form off a Windows path, also for a network share (#222)", () => {
+    expect(stripUnc("\\\\?\\C:\\vault\\a.md")).toBe("C:\\vault\\a.md");
+    expect(stripUnc("\\\\?\\UNC\\server\\share\\a.md")).toBe("\\\\server\\share\\a.md");
+    expect(stripUnc("/v/a.md")).toBe("/v/a.md");
   });
 
   it("strips only markdown extensions for the stem", () => {

@@ -4,15 +4,16 @@
 //! Everything here works on plain paths and bytes, with no Tauri types, so it
 //! is tested on its own.
 
-use crate::commands::files::is_skipped_name;
+use crate::commands::files::{is_same_entry, is_skipped_name};
 use crate::commands::vault::canonicalize_or_parent;
 use serde::Serialize;
 use sha1::{Digest, Sha1};
 use std::collections::HashMap;
 use std::fs;
-use std::io::{ErrorKind, Write};
+use std::io::{ErrorKind, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Folders nested deeper than this are not scanned (the file tree has the
@@ -26,6 +27,15 @@ const TEMP_MARK: &str = ".docmd-sync-";
 const STALE_TEMP: Duration = Duration::from_secs(3600);
 
 static TEMP_SERIAL: AtomicU64 = AtomicU64::new(0);
+
+/// Held from the last look at a file until it is written or deleted, so that
+/// no two writers of ours (the main window, a sticky note, sync) come between
+/// each other's look and write (#203).
+static LAST_LOOK: Mutex<()> = Mutex::new(());
+
+fn last_look() -> MutexGuard<'static, ()> {
+    LAST_LOOK.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// The SHA git gives a file with these bytes (what `git hash-object` prints):
 /// SHA-1 over `"blob <length>\0"` and then the bytes. Sync compares files
@@ -55,64 +65,142 @@ pub struct ScanEntry {
     pub modified: u64,
 }
 
+/// Why a path is in `Scan::left_out`.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Why {
+    /// It could point outside the vault, or back into it.
+    Link,
+    Unreadable,
+    /// iCloud Drive has moved it off this disk (`only_in_icloud`).
+    Cloud,
+    /// It was listed, and no longer there when the scan got to it.
+    Gone,
+    /// A folder with a name that the file tree hides (`is_skipped_name`).
+    Hidden,
+}
+
+impl Why {
+    fn not_looked_at(e: &std::io::Error) -> Why {
+        if e.kind() == ErrorKind::NotFound { Why::Gone } else { Why::Unreadable }
+    }
+}
+
+/// A path that is there, but not (or not all of it) in `Scan::files`.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct LeftOut {
+    /// Vault-relative, `/`-separated. If it is a folder, everything in it is left out.
+    pub path: String,
+    pub why: Why,
+}
+
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Scan {
+    pub files: Vec<ScanEntry>,
+    pub left_out: Vec<LeftOut>,
+}
+
 /// Every file in the vault that sync may handle. Follows the file tree's own
-/// rule for what is hidden (dot-files, `node_modules`, `target`). Symlinks
-/// are left out: a link could point outside the vault, or back into it.
-pub fn scan(root: &Path) -> Result<Vec<ScanEntry>, String> {
-    let mut out = Vec::new();
-    walk(root, "", 0, &mut out)?;
+/// rule for what is hidden (dot-files, `node_modules`, `target`).
+///
+/// Whatever else is not in `files` counts as deleted, and sync then deletes
+/// it everywhere. So all that was skipped although it is there is named in
+/// `left_out`: links, and what could not be looked at (#200). That includes a
+/// name that is gone by the time it is looked at. It may have been deleted,
+/// but a drive that is pulled out in the middle of a scan answers the same;
+/// the next scan will tell. Hidden folders are named as well: a folder that
+/// has just been renamed to `target` is still there (#217).
+pub fn scan(root: &Path) -> Result<Scan, String> {
+    let mut out = Scan::default();
+    let entries = fs::read_dir(root).map_err(|e| format!("Read dir error: {}", e))?;
+    walk(entries, "", 0, &mut out).map_err(|e| format!("Entry error: {}", e))?;
     Ok(out)
 }
 
-fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<ScanEntry>) -> Result<(), String> {
-    if depth > MAX_DEPTH {
-        return Ok(());
-    }
-    let entries = fs::read_dir(dir).map_err(|e| format!("Read dir error: {}", e))?;
+/// The name of the file or folder that a hidden stand-in is there for. On macOS
+/// 13 and older, iCloud Drive leaves `.Plan.md.icloud` where it moved
+/// `Plan.md` off the disk to save space (#209).
+fn only_in_icloud(name: &str) -> Option<&str> {
+    let real = name.strip_prefix('.')?.strip_suffix(".icloud")?;
+    (!real.is_empty() && !is_skipped_name(real)).then_some(real)
+}
+
+/// Adds what is in one folder. An error means that its list broke off.
+fn walk(
+    entries: impl Iterator<Item = std::io::Result<fs::DirEntry>>,
+    prefix: &str,
+    depth: usize,
+    out: &mut Scan,
+) -> std::io::Result<()> {
     for entry in entries {
-        let entry = entry.map_err(|e| format!("Entry error: {}", e))?;
+        let entry = entry?;
         // A name that is not valid Unicode cannot be a path in the repo
         let Some(name) = entry.file_name().to_str().map(str::to_string) else {
             continue;
         };
         let path = entry.path();
         // `symlink_metadata` describes the link itself, not what it points to
-        let Ok(meta) = fs::symlink_metadata(&path) else {
+        let meta = fs::symlink_metadata(&path);
+        let below = |name: &str| if prefix.is_empty() { name.to_string() } else { format!("{}/{}", prefix, name) };
+        if let Some(real) = only_in_icloud(&name) {
+            out.left_out.push(LeftOut { path: below(real), why: Why::Cloud });
             continue;
-        };
+        }
         if is_skipped_name(&name) {
-            remove_if_stale_temp(&path, &name, &meta);
+            match meta {
+                Ok(meta) if meta.is_dir() => out.left_out.push(LeftOut { path: below(&name), why: Why::Hidden }),
+                Ok(meta) => remove_if_stale_temp(&path, &name, &meta),
+                Err(_) => {}
+            }
             continue;
         }
-        if meta.file_type().is_symlink() {
-            continue;
-        }
-        let rel = if prefix.is_empty() { name } else { format!("{}/{}", prefix, name) };
-        if meta.is_dir() {
-            walk(&path, &rel, depth + 1, out)?;
-        } else if meta.is_file() {
-            out.push(ScanEntry { path: rel, size: meta.len(), modified: modified_ms(&meta) });
-        }
+        let rel = below(&name);
+        let why = match meta {
+            Ok(meta) if meta.file_type().is_symlink() => Why::Link,
+            Ok(meta) if meta.is_file() => {
+                out.files.push(ScanEntry { path: rel, size: meta.len(), modified: modified_ms(&meta) });
+                continue;
+            }
+            // Deeper paths are left out by the sync core, on both sides
+            Ok(meta) if meta.is_dir() && depth == MAX_DEPTH => continue,
+            Ok(meta) if meta.is_dir() => {
+                match fs::read_dir(&path).and_then(|inside| walk(inside, &rel, depth + 1, out)) {
+                    Ok(()) => continue,
+                    Err(e) => Why::not_looked_at(&e),
+                }
+            }
+            Ok(_) => Why::Unreadable,
+            Err(e) => Why::not_looked_at(&e),
+        };
+        out.left_out.push(LeftOut { path: rel, why });
     }
     Ok(())
 }
 
 /// Git blob SHA of each vault-relative path. A path that does not exist is
 /// left out; a file that is there but cannot be read (in use by another
-/// program, no permission, or a path that leaves the vault) is `None`.
+/// program, no permission, moved to iCloud, or a path that leaves the vault)
+/// is `None`.
 /// The caller must not take "unreadable" for "gone": a gone file may be a
 /// delete to pass on, an unreadable one never is.
 pub fn hash_files(root: &Path, paths: Vec<String>) -> HashMap<String, Option<String>> {
     let mut out = HashMap::new();
     for rel in paths {
-        let sha = match inside(root, &rel).map(fs::read) {
-            Ok(Ok(bytes)) => Some(git_blob_sha(&bytes)),
-            Ok(Err(e)) if e.kind() == ErrorKind::NotFound => continue,
+        let sha = match inside(root, &rel).map(|file| (fs::read(&file), file)) {
+            Ok((Ok(bytes), _)) => Some(git_blob_sha(&bytes)),
+            Ok((Err(e), file)) if e.kind() == ErrorKind::NotFound && !stand_in(&file).exists() => continue,
             _ => None,
         };
         out.insert(rel, sha);
     }
     out
+}
+
+/// Where iCloud Drive would keep the stand-in for this file (`only_in_icloud`).
+fn stand_in(file: &Path) -> PathBuf {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    file.with_file_name(format!(".{}.icloud", name))
 }
 
 /// Clear away a temporary file that a cut-short write left behind.
@@ -180,6 +268,83 @@ pub fn inside(root: &Path, rel: &str) -> Result<PathBuf, String> {
     Ok(canonical)
 }
 
+/// `inside`, for a file that is about to be written. An empty folder on the way
+/// that is spelled in other capitals gets the wanted ones: where these do not
+/// tell names apart, a folder that was renamed on another device after its
+/// last note had gone from here would keep every new one out (#184). One that
+/// holds anything stays as it is, and in the way.
+pub fn way_in(root: &Path, rel: &str) -> Result<PathBuf, String> {
+    let file = resolve(root, rel)?;
+    let mut step = root.to_path_buf();
+    for part in file.parent().and_then(|dir| dir.strip_prefix(root).ok()).into_iter().flatten() {
+        let wanted = step.join(part);
+        // Nothing further on is touched unless the way there is a plain one,
+        // down from the vault: not through a link, nor into a hidden folder
+        if !is_plain_folder(&wanted) && !take_spelling(&wanted) {
+            break;
+        }
+        step = wanted;
+    }
+    // Says what is in the way, if anything is
+    inside(root, rel)
+}
+
+/// A folder of this very name is here, no link to one, and doc-md shows it.
+fn is_plain_folder(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| !is_skipped_name(&name.to_string_lossy()))
+        && fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
+        && fs::canonicalize(path).is_ok_and(|real| real == path)
+}
+
+/// Give the empty folder that is found at `wanted`, although it is spelled in
+/// other capitals, this name. A short name (`VSCODE~1`) differs in more.
+fn take_spelling(wanted: &Path) -> bool {
+    let Ok(on_disk) = fs::canonicalize(wanted) else { return false };
+    let lower = |path: &Path| path.file_name().map(|name| name.to_string_lossy().to_lowercase());
+    on_disk.parent() == wanted.parent()
+        && lower(&on_disk) == lower(wanted)
+        && is_plain_folder(&on_disk)
+        && holds_nothing(&on_disk)
+        && fs::rename(&on_disk, wanted).is_ok()
+}
+
+/// No file in here, in no folder below, but for hidden ones like `.DS_Store`.
+/// False if any of it cannot be looked at.
+fn holds_nothing(dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else { return false };
+    entries.into_iter().all(|entry| {
+        entry.is_ok_and(|entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => !is_skipped_name(&entry.file_name().to_string_lossy()) && holds_nothing(&entry.path()),
+            Ok(kind) => kind.is_file() && entry.file_name().to_string_lossy().starts_with('.'),
+            Err(_) => false,
+        })
+    })
+}
+
+/// Rename a file or folder to the same name in other capitals, as another
+/// device has done (`spellAlike` in src/lib/sync/engine.ts). False, and
+/// nothing is changed, if it is not there, something else has the name, or the
+/// system refuses: Windows does while a program has a file in the folder open.
+/// The next pass tries again, and the rest of this one goes on.
+pub fn respell(root: &Path, rel: &str, to: &str) -> Result<bool, String> {
+    let old = inside(root, rel)?;
+    let new = resolve(root, to)?;
+    let hidden = new.file_name().is_none_or(|name| is_skipped_name(&name.to_string_lossy()));
+    if old.parent() != new.parent() || hidden {
+        return Err(format!("Not another spelling of {}: {}", rel, to));
+    }
+    let _alone = last_look();
+    if fs::symlink_metadata(&old).is_err() || (fs::symlink_metadata(&new).is_ok() && !is_same_entry(&old, &new)) {
+        return Ok(false);
+    }
+    if let Err(e) = fs::rename(&old, &new) {
+        eprintln!("[sync] {} could not be renamed: {}", rel, e);
+        return Ok(false);
+    }
+    // A file system may say yes and leave the name as it was
+    Ok(inside(root, to).is_ok())
+}
+
 /// True when the file at `path` is what sync expects to find there:
 /// `Some(sha)` = a file with that blob SHA, `None` = nothing at all.
 /// A pull only replaces or deletes a file while this holds, so an edit made
@@ -197,29 +362,26 @@ pub fn matches_expected(path: &Path, expect: Option<&str>) -> bool {
 /// when the file is renamed or linked into place.
 fn write_temp(path: &Path, bytes: &[u8], modified_ms: Option<u64>) -> Result<PathBuf, String> {
     let parent = path.parent().ok_or_else(|| format!("No folder for {}", path.display()))?;
-    let name = path
-        .file_name()
-        .ok_or_else(|| format!("No file name in {}", path.display()))?
-        .to_string_lossy();
     fs::create_dir_all(parent).map_err(|e| format!("Create dir error: {}", e))?;
 
-    let serial = TEMP_SERIAL.fetch_add(1, Ordering::Relaxed);
-    let temp = parent.join(format!(".{}{}{}-{}.tmp", name, TEMP_MARK, std::process::id(), serial));
-
-    let written = (|| -> std::io::Result<()> {
+    let (temp, mut file) = loop {
+        // Not made from the file's own name, which may be as long as a name can be (#210)
+        let serial = TEMP_SERIAL.fetch_add(1, Ordering::Relaxed);
+        let temp = parent.join(format!("{}{}-{}.tmp", TEMP_MARK, std::process::id(), serial));
         // `create_new`: never write through something already sitting at the
         // temporary name (a link planted there would lead out of the vault)
-        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
-        write_and_stamp(&mut file, bytes, modified_ms)
-    })();
-
-    match written {
-        Ok(()) => Ok(temp),
-        Err(e) => {
-            let _ = fs::remove_file(&temp);
-            Err(format!("Write error: {}", e))
+        match fs::OpenOptions::new().write(true).create_new(true).open(&temp) {
+            Ok(file) => break (temp, file),
+            // Left by an earlier run that happened to have the same process id
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("Write error: {}", e)),
         }
-    }
+    };
+    write_and_stamp(&mut file, bytes, modified_ms).map(|()| temp.clone()).map_err(|e| {
+        drop(file);
+        let _ = fs::remove_file(&temp);
+        format!("Write error: {}", e)
+    })
 }
 
 /// Fill an open, empty file and set its last-modified time.
@@ -234,21 +396,165 @@ fn write_and_stamp(file: &mut fs::File, bytes: &[u8], modified_ms: Option<u64>) 
     file.sync_all()
 }
 
+/// Write a vault file, but only if it is what `expect` says
+/// (`matches_expected`). False when it is not, and then nothing is written.
+///
+/// Asked twice: at first, so that nothing, not even a folder, is made in
+/// vain; and once the bytes are on the disk and only the name is left to
+/// change, because writing a large file takes long enough for the user or
+/// another program to save the same one.
+pub fn replace_expected(
+    path: &Path,
+    expect: Option<&str>,
+    bytes: &[u8],
+    modified_ms: Option<u64>,
+) -> Result<bool, String> {
+    if !matches_expected(path, expect) {
+        return Ok(false);
+    }
+    write_atomic_if(path, bytes, modified_ms, || matches_expected(path, expect))
+}
+
 /// Write a file so that a reader sees either the old content or the new,
 /// never part of each: the bytes go to a temporary file beside the target,
 /// which is then renamed over it. `modified_ms` sets the file's
 /// last-modified time (a pulled note keeps the time it was edited on the
 /// other device).
 pub fn write_atomic(path: &Path, bytes: &[u8], modified_ms: Option<u64>) -> Result<(), String> {
+    write_atomic_if(path, bytes, modified_ms, || true).map(|_| ())
+}
+
+/// The same, unless `still_wanted` says no right before the rename. True if
+/// the file was written.
+fn write_atomic_if(
+    path: &Path,
+    bytes: &[u8],
+    modified_ms: Option<u64>,
+    still_wanted: impl FnOnce() -> bool,
+) -> Result<bool, String> {
     let temp = write_temp(path, bytes, modified_ms)?;
+    let _alone = last_look();
+    if !still_wanted() {
+        let _ = fs::remove_file(&temp);
+        return Ok(false);
+    }
     // The replacement keeps the old file's permissions
     if let Ok(meta) = fs::metadata(path) {
         let _ = fs::set_permissions(&temp, meta.permissions());
     }
-    fs::rename(&temp, path).map_err(|e| {
+    fs::rename(&temp, path).map(|()| true).map_err(|e| {
         let _ = fs::remove_file(&temp);
         format!("Write error: {}", e)
     })
+}
+
+/// Delete a vault file, but only if it still has the blob SHA `expect`.
+/// False when it does not, and then it stays.
+pub fn delete_expected(path: &Path, expect: &str) -> Result<bool, String> {
+    let _alone = last_look();
+    if !matches_expected(path, Some(expect)) {
+        return Ok(false);
+    }
+    fs::remove_file(path).map(|()| true).map_err(|e| format!("Delete file error: {}", e))
+}
+
+/// What came of `save_over`.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(tag = "kind", content = "text", rename_all = "lowercase")]
+pub enum Saved {
+    Saved,
+    /// Nothing was written: the note holds this text, which the editor has not seen.
+    Changed(String),
+    /// Nothing was written: there is no such file (any more).
+    Gone,
+}
+
+/// Save a note over the text that the editor last saw in it, and over nothing
+/// else (#203). A sticky note, sync or another program may have written to it
+/// since; what to do with both is for the page to decide. An error, and the
+/// note stays as it was, if what is there cannot be read as text or the save
+/// breaks off (#212).
+///
+/// On the computer the note is written in place, as any editor would: it stays
+/// the same file to other programs that have it open. The phone saves in one
+/// step (`write_atomic`), because iOS ends apps in the background.
+pub fn save_over(path: &Path, seen: &str, content: &str) -> Result<Saved, String> {
+    save_over_by(path, seen, content, cfg!(mobile))
+}
+
+fn save_over_by(path: &Path, seen: &str, content: &str, in_one_step: bool) -> Result<Saved, String> {
+    // `None`: the text last seen is there, so the note is to be written
+    let look = || match fs::read_to_string(path) {
+        Ok(now) if now == content => Ok(Some(Saved::Saved)),
+        Ok(now) if now != seen => Ok(Some(Saved::Changed(now))),
+        Ok(_) => Ok(None),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Some(Saved::Gone)),
+        Err(e) => Err(format!("Read error: {}", e)),
+    };
+    if in_one_step {
+        // Looked at twice, for the reasons `replace_expected` has
+        let mut found = look();
+        if matches!(found, Ok(None)) {
+            write_atomic_if(path, content.as_bytes(), None, || {
+                found = look();
+                matches!(found, Ok(None))
+            })?;
+        }
+        return Ok(found?.unwrap_or(Saved::Saved));
+    }
+    let _alone = last_look();
+    if let Some(answer) = look()? {
+        return Ok(answer);
+    }
+    let written = fs::OpenOptions::new().write(true).open(path);
+    written
+        .and_then(|mut file| write_over(&mut file, seen.as_bytes(), content.as_bytes()))
+        .map(|()| Saved::Saved)
+        .map_err(|e| format!("Write error: {}", e))
+}
+
+/// The text of a note, and never one that a save of ours is halfway through.
+pub fn read_text(path: &Path) -> Result<String, String> {
+    let _alone = last_look();
+    fs::read_to_string(path).map_err(|e| format!("Read error: {}", e))
+}
+
+/// What `write_over` writes to: an open file, or a full disk in its test.
+trait Place {
+    fn put(&mut self, at: usize, bytes: &[u8]) -> std::io::Result<()>;
+    fn cut(&mut self, len: usize) -> std::io::Result<()>;
+}
+
+impl Place for fs::File {
+    fn put(&mut self, at: usize, bytes: &[u8]) -> std::io::Result<()> {
+        self.seek(SeekFrom::Start(at as u64))?;
+        self.write_all(bytes)?;
+        // A network drive may say only now that it is full
+        self.sync_data()
+    }
+
+    fn cut(&mut self, len: usize) -> std::io::Result<()> {
+        self.set_len(len as u64)
+    }
+}
+
+/// Replace `old`, all that is in the file, by `new`. If that breaks off, `old`
+/// is there again: on a full disk always, on a failing one if it lets us.
+///
+/// What needs more room goes first, behind the old text. Once that is on the
+/// disk, the rest is written where the old text already has its room.
+fn write_over(file: &mut impl Place, old: &[u8], new: &[u8]) -> std::io::Result<()> {
+    let (start, more) = new.split_at(old.len().min(new.len()));
+    if !more.is_empty() {
+        file.put(old.len(), more).inspect_err(|_| {
+            let _ = file.cut(old.len());
+        })?;
+    }
+    let done = file.put(0, start).and_then(|()| file.cut(new.len()));
+    if done.is_err() {
+        let _ = file.put(0, old).and_then(|()| file.cut(old.len()));
+    }
+    done
 }
 
 /// How `write_new` can fail.
@@ -271,6 +577,11 @@ pub enum NewFileError {
 /// exFAT, some network shares) the file is created directly instead, which
 /// keeps the promise that matters here: nothing is replaced.
 pub fn write_new(path: &Path, bytes: &[u8], modified_ms: Option<u64>) -> Result<(), NewFileError> {
+    // Asked before anything is written: where nothing can be made, a file that
+    // is there must not come out as an error (#198)
+    if fs::symlink_metadata(path).is_ok() {
+        return Err(NewFileError::Exists);
+    }
     let temp = write_temp(path, bytes, modified_ms).map_err(NewFileError::Other)?;
     let linked = fs::hard_link(&temp, path);
     let _ = fs::remove_file(&temp);
@@ -371,7 +682,7 @@ mod tests {
         fs::write(root.join("inbox").join("Groceries.md"), "- [ ] Eggs\n").unwrap();
         fs::write(root.join("inbox").join("deep").join("tram.png"), [1u8, 2, 3]).unwrap();
 
-        let mut found = scan(&root).unwrap();
+        let mut found = scan(&root).unwrap().files;
         found.sort_by(|a, b| a.path.cmp(&b.path));
         let paths: Vec<&str> = found.iter().map(|e| e.path.as_str()).collect();
         assert_eq!(paths, ["Welcome.md", "inbox/Groceries.md", "inbox/deep/tram.png"]);
@@ -390,26 +701,125 @@ mod tests {
             fs::create_dir_all(root.join(dir)).unwrap();
             fs::write(root.join(dir).join("inside.md"), "x").unwrap();
         }
-        let found = scan(&root).unwrap();
+        let Scan { files: found, left_out } = scan(&root).unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].path, "note.md");
+        // Named all the same: one of them may have been an ordinary folder until now (#217)
+        let mut hidden: Vec<_> = left_out.iter().map(|out| (out.path.as_str(), out.why)).collect();
+        hidden.sort_by_key(|(path, _)| *path);
+        assert_eq!(hidden, [".git", ".obsidian", "node_modules", "target"].map(|name| (name, Why::Hidden)));
         let _ = fs::remove_dir_all(&root);
     }
 
-    #[cfg(unix)]
+    /// Leave a link to the folder `to` at `at`.
+    fn link_folder(to: &Path, at: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(to, at).unwrap();
+        // A junction: unlike a symlink it needs no special right, and it is what people use
+        #[cfg(windows)]
+        {
+            let done = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(at).arg(to).output().unwrap();
+            assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+        }
+    }
+
+    fn left_out(root: &Path) -> (Vec<String>, Vec<(String, Why)>) {
+        let found = scan(root).unwrap();
+        let mut files: Vec<_> = found.files.into_iter().map(|e| e.path).collect();
+        let mut left: Vec<_> = found.left_out.into_iter().map(|e| (e.path, e.why)).collect();
+        files.sort();
+        left.sort_by(|a, b| a.0.cmp(&b.0));
+        (files, left)
+    }
+
     #[test]
-    fn scan_leaves_symlinks_out() {
+    fn scan_leaves_links_out_and_says_so() {
         let root = temp_vault("scan-links");
         let outside = temp_vault("scan-links-outside");
         fs::write(outside.join("secret.md"), "not in the vault").unwrap();
         fs::write(root.join("real.md"), "x").unwrap();
+        fs::create_dir_all(root.join("a")).unwrap();
+        link_folder(&outside, &root.join("a").join("linked-folder"));
+        #[cfg(unix)]
         std::os::unix::fs::symlink(outside.join("secret.md"), root.join("link.md")).unwrap();
-        std::os::unix::fs::symlink(&outside, root.join("linked-folder")).unwrap();
 
-        let found = scan(&root).unwrap();
-        assert_eq!(found.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(), ["real.md"]);
+        let (files, left) = left_out(&root);
+        assert_eq!(files, ["real.md"]);
+        let mut expected = vec![("a/linked-folder".to_string(), Why::Link)];
+        if cfg!(unix) {
+            expected.push(("link.md".to_string(), Why::Link));
+        }
+        assert_eq!(left, expected);
+        // The link first: removing the folder must not reach through it
+        let _ = fs::remove_dir(root.join("a").join("linked-folder"));
         let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn scan_tells_gone_from_unreadable() {
+        let root = temp_vault("scan-gone");
+        for path in ["Work/One.md", "Home/Two.md", "a.md", "b.md"] {
+            fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+            fs::write(root.join(path), "x").unwrap();
+        }
+        // Listed, and deleted before the scan gets to them
+        let listed: Vec<_> = fs::read_dir(&root).unwrap().collect();
+        fs::remove_dir_all(root.join("Work")).unwrap();
+        fs::remove_file(root.join("a.md")).unwrap();
+        let mut found = Scan::default();
+        walk(listed.into_iter(), "", 0, &mut found).unwrap();
+
+        let mut files: Vec<_> = found.files.iter().map(|f| f.path.as_str()).collect();
+        files.sort();
+        assert_eq!(files, ["Home/Two.md", "b.md"]);
+        let mut left: Vec<_> = found.left_out.iter().map(|out| (out.path.as_str(), out.why)).collect();
+        left.sort_by_key(|(path, _)| *path);
+        assert_eq!(left, [("Work", Why::Gone), ("a.md", Why::Gone)]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn scan_names_a_folder_it_may_not_read_and_goes_on() {
+        let root = temp_vault("scan-forbidden");
+        fs::write(root.join("Welcome.md"), "x").unwrap();
+        let closed = root.join("Closed");
+        fs::create_dir_all(&closed).unwrap();
+        fs::write(closed.join("Plan.md"), "x").unwrap();
+        crate::commands::files::tests::forbid(&closed, true);
+        // As root (some containers) nothing is forbidden
+        let forbidden = fs::read_dir(&closed).is_err();
+        let (files, left) = left_out(&root);
+        crate::commands::files::tests::forbid(&closed, false);
+
+        if forbidden {
+            assert_eq!(files, ["Welcome.md"]);
+            assert_eq!(left, [("Closed".to_string(), Why::Unreadable)]);
+        }
+        // Not so the vault itself: then nothing is known at all
+        assert!(scan(&root.join("gone")).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// `chmod -R 644`: the names can be listed, and nothing behind them can be looked at.
+    #[cfg(unix)]
+    #[test]
+    fn scan_names_files_it_cannot_look_at() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = temp_vault("scan-644");
+        let folder = root.join("Projects");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("Plan.md"), "x").unwrap();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o644)).unwrap();
+        let blind = fs::symlink_metadata(folder.join("Plan.md")).is_err();
+        let (files, left) = left_out(&root);
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+
+        if blind {
+            assert!(files.is_empty());
+            assert_eq!(left, [("Projects/Plan.md".to_string(), Why::Unreadable)]);
+        }
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -530,7 +940,8 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("too-deep.md"), "x").unwrap();
 
-        let found = scan(&root).unwrap();
+        let Scan { files: found, left_out } = scan(&root).unwrap();
+        assert_eq!(left_out, []);
         // 20 folders down is read; 21 is not (src/lib/sync/plan.ts leaves such paths out)
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].path.split('/').count(), MAX_DEPTH + 1);
@@ -579,6 +990,148 @@ mod tests {
             assert!(inside(&root, "inbox/new.md").is_err());
         } else {
             assert!(inside(&root, "inbox/new.md").is_ok());
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Capitals do not count on the disk of `root`.
+    fn one_spelling(root: &Path) -> bool {
+        fs::write(root.join("probe"), "").unwrap();
+        let same = root.join("PROBE").exists();
+        fs::remove_file(root.join("probe")).unwrap();
+        same
+    }
+
+    #[test]
+    fn a_name_can_change_in_its_capitals_only() {
+        let root = fs::canonicalize(temp_vault("respell")).unwrap();
+        fs::create_dir_all(root.join("Trips/deep")).unwrap();
+        fs::write(root.join("Trips/deep/a.md"), "a").unwrap();
+        fs::write(root.join("Trips/photo.heic"), "large").unwrap();
+        fs::write(root.join("plan.md"), "the plan").unwrap();
+
+        assert_eq!(respell(&root, "Trips", "trips"), Ok(true));
+        assert_eq!(respell(&root, "trips/deep/a.md", "trips/deep/A.md"), Ok(true));
+        assert_eq!(respell(&root, "plan.md", "Plan.md"), Ok(true));
+
+        assert_eq!(names_in(&root), ["Plan.md", "trips"]);
+        assert_eq!(names_in(&root.join("trips")), ["deep", "photo.heic"]);
+        assert_eq!(names_in(&root.join("trips/deep")), ["A.md"]);
+        assert_eq!(fs::read_to_string(root.join("Plan.md")).unwrap(), "the plan");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_new_spelling_never_costs_another_file_and_leads_nowhere_else() {
+        let root = fs::canonicalize(temp_vault("respell-not")).unwrap();
+        for folder in ["a", "b", "Target"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        fs::write(root.join("a/one.md"), "one").unwrap();
+        fs::write(root.join("b/two.md"), "two").unwrap();
+        fs::write(root.join("a/other.md"), "other").unwrap();
+        let elsewhere = fs::canonicalize(temp_vault("respell-elsewhere")).unwrap();
+        fs::create_dir_all(elsewhere.join("Trips")).unwrap();
+        link_folder(&elsewhere, &root.join("link"));
+
+        // Something else has the name
+        assert_eq!(respell(&root, "a", "b"), Ok(false));
+        assert_eq!(respell(&root, "a/one.md", "a/other.md"), Ok(false));
+        assert_eq!(fs::read_to_string(root.join("a/other.md")).unwrap(), "other");
+        // Not through a link: that is somebody else's folder
+        assert!(respell(&root, "link/Trips", "link/trips").is_err());
+        assert_eq!(names_in(&elsewhere), ["Trips"]);
+        fs::remove_dir(root.join("link")).or_else(|_| fs::remove_file(root.join("link"))).unwrap();
+        assert_eq!(respell(&root, "gone.md", "Gone.md"), Ok(false));
+        // Another folder, out of the vault, a name that doc-md hides
+        assert!(respell(&root, "a/one.md", "b/one.md").is_err());
+        assert!(respell(&root, "a/one.md", "a/../../one.md").is_err());
+        assert!(respell(&root, "../a", "../A").is_err());
+        assert!(respell(&root, "Target", "target").is_err());
+
+        assert_eq!(names_in(&root), ["Target", "a", "b"]);
+        assert_eq!(fs::read_to_string(root.join("a/one.md")).unwrap(), "one");
+        assert_eq!(fs::read_to_string(root.join("b/two.md")).unwrap(), "two");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_folder_in_use_is_not_renamed_and_that_is_no_error() {
+        // An error would end the whole pass, for as long as a program is open
+        let root = fs::canonicalize(temp_vault("respell-busy")).unwrap();
+        fs::create_dir_all(root.join("Trips")).unwrap();
+        fs::write(root.join("Trips/a.md"), "a").unwrap();
+        let in_use = fs::File::open(root.join("Trips/a.md")).unwrap();
+        assert_eq!(respell(&root, "Trips", "trips"), Ok(false));
+        assert_eq!(names_in(&root), ["Trips"]);
+        drop(in_use);
+        assert_eq!(respell(&root, "Trips", "trips"), Ok(true));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_empty_folder_in_other_capitals_does_not_block_a_pull() {
+        // #184: the notes of `Trips` were deleted here, and there are new ones in `trips`
+        let root = fs::canonicalize(temp_vault("way-in")).unwrap();
+        fs::create_dir_all(root.join("Trips/2026/Rome")).unwrap();
+        // The Finder leaves one of these wherever it has been
+        fs::write(root.join("Trips/.DS_Store"), "").unwrap();
+
+        let file = way_in(&root, "trips/2026/rome/a.md").unwrap();
+        assert_eq!(replace_expected(&file, None, b"a", None), Ok(true));
+
+        assert!(inside(&root, "trips/2026/rome/a.md").is_ok());
+        let expected: &[&str] = if one_spelling(&root) { &["trips"] } else { &["Trips", "trips"] };
+        assert_eq!(names_in(&root), expected);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn nothing_is_renamed_behind_a_link_or_in_a_hidden_folder() {
+        let above = fs::canonicalize(temp_vault("way-in-link")).unwrap();
+        let root = above.join("vault");
+        for folder in ["elsewhere/Trips", "vault/node_modules/Lib", "vault/.vscode-settings/Lib", "vault/Long folder name"] {
+            fs::create_dir_all(above.join(folder)).unwrap();
+        }
+        link_folder(&above.join("elsewhere"), &root.join("link"));
+        // One that has the name of the empty folder it leads to
+        link_folder(&above.join("elsewhere/Trips"), &root.join("trips"));
+        assert!(way_in(&root, "trips/a.md").is_err());
+        // The short name of a folder is no other spelling of it
+        let _ = way_in(&root, "LONGFO~1/a.md");
+        assert!(root.join("Long folder name").is_dir());
+        assert!(names_in(&root).contains(&"Long folder name".to_string()));
+        for path in ["link/trips/a.md", "Link/trips/a.md", "node_modules/lib/a.md", "Node_Modules/lib/a.md", "VSCODE~1/lib/a.md"] {
+            let _ = way_in(&root, path);
+        }
+        assert!(way_in(&root, "link/trips/a.md").is_err());
+        assert_eq!(names_in(&above.join("elsewhere")), ["Trips"]);
+        assert_eq!(names_in(&root.join("node_modules")), ["Lib"]);
+        assert_eq!(names_in(&root.join(".vscode-settings")), ["Lib"]);
+        // Not through them: what they lead to is to stay
+        fs::remove_dir(root.join("trips")).or_else(|_| fs::remove_file(root.join("trips"))).unwrap();
+        fs::remove_dir(root.join("link")).or_else(|_| fs::remove_file(root.join("link"))).unwrap();
+        let _ = fs::remove_dir_all(&above);
+    }
+
+    #[test]
+    fn a_folder_that_holds_something_or_is_hidden_keeps_its_spelling() {
+        let root = fs::canonicalize(temp_vault("way-in-not")).unwrap();
+        if one_spelling(&root) {
+            fs::create_dir_all(root.join("Trips/2026")).unwrap();
+            fs::write(root.join("Trips/2026/a.md"), "a").unwrap();
+            fs::create_dir_all(root.join("Code/.git")).unwrap();
+            for hidden in ["node_modules", ".git", ".vscode-settings"] {
+                fs::create_dir_all(root.join(hidden)).unwrap();
+            }
+            let before = names_in(&root);
+            for path in ["trips/b.md", "code/b.md", "Node_Modules/b.md", ".Git/b.md", "../Trips/b.md"] {
+                assert!(way_in(&root, path).is_err(), "{}", path);
+            }
+            // Free, where Windows gives folders no short names
+            let _ = way_in(&root, "VSCODE~1/b.md");
+            assert_eq!(names_in(&root), before);
         }
         let _ = fs::remove_dir_all(&root);
     }
@@ -681,6 +1234,229 @@ mod tests {
     }
 
     #[test]
+    fn replace_expected_leaves_alone_what_somebody_else_saved() {
+        let root = temp_vault("replace-expected");
+        let note = root.join("note.md");
+        fs::write(&note, "hello\n").unwrap();
+        let sha = "ce013625030ba8dba906f756967f9e9ca394464a";
+        assert_eq!(replace_expected(&note, Some(sha), b"pulled", None), Ok(true));
+        assert_eq!(replace_expected(&note, Some(sha), b"again", None), Ok(false));
+        assert_eq!(fs::read(&note).unwrap(), b"pulled");
+
+        // Its folder was deleted meanwhile: it does not come back empty
+        assert_eq!(replace_expected(&root.join("gone").join("a.png"), Some(sha), b"x", None), Ok(false));
+        assert!(!root.join("gone").exists());
+
+        // Saved while the new bytes were being written to the disk
+        let saved = || {
+            fs::write(&note, "typed").unwrap();
+            false
+        };
+        assert_eq!(write_atomic_if(&note, b"too late", None, saved), Ok(false));
+        assert_eq!(fs::read(&note).unwrap(), b"typed");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1, "the temporary file is gone");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_note_is_saved_only_over_the_text_last_seen_in_it() {
+        let root = temp_vault("save-over");
+        let note = root.join("Plan.md");
+        fs::write(&note, "seen").unwrap();
+        assert_eq!(save_over(&note, "seen", "typed"), Ok(Saved::Saved));
+        assert_eq!(fs::read_to_string(&note).unwrap(), "typed");
+
+        // Somebody else wrote since
+        assert_eq!(save_over(&note, "seen", "more"), Ok(Saved::Changed("typed".into())));
+        assert_eq!(fs::read_to_string(&note).unwrap(), "typed");
+        // They wrote the same: nothing to do
+        assert_eq!(save_over(&note, "seen", "typed"), Ok(Saved::Saved));
+
+        fs::remove_file(&note).unwrap();
+        assert_eq!(save_over(&note, "typed", "more"), Ok(Saved::Gone));
+        assert!(!note.exists());
+
+        // There, and not text: neither "gone" nor something to write over
+        fs::write(&note, [0xff, 0xfe, 0x00]).unwrap();
+        assert!(save_over(&note, "typed", "more").is_err());
+        assert_eq!(fs::read(&note).unwrap(), [0xff, 0xfe, 0x00]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_note_is_saved_in_place_on_a_computer_and_in_one_step_on_the_phone() {
+        let root = temp_vault("save-how");
+        for (in_one_step, tag) in [(false, "place"), (true, "step")] {
+            let (note, other) = (root.join(format!("{tag}.md")), root.join(format!("{tag}-other.md")));
+            fs::write(&note, "seen").unwrap();
+            // A second name for the file: it shows what happens to that file
+            fs::hard_link(&note, &other).unwrap();
+            let save = |seen: &str, content: &str| save_over_by(&note, seen, content, in_one_step);
+            // Longer, shorter, empty, and from empty
+            for (seen, content) in [("seen", "seen, and more é"), ("seen, and more é", "less"), ("less", ""), ("", "new")] {
+                assert_eq!(save(seen, content), Ok(Saved::Saved));
+                assert_eq!(fs::read_to_string(&note).unwrap(), content);
+            }
+            assert_eq!(fs::read_to_string(&other).unwrap(), if in_one_step { "seen" } else { "new" });
+            assert_eq!(save("seen", "typed"), Ok(Saved::Changed("new".into())));
+            fs::remove_file(&note).unwrap();
+            assert_eq!(save("new", "typed"), Ok(Saved::Gone));
+            fs::remove_file(&other).unwrap();
+        }
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0, "something was left behind");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// A file on a disk with room for so many bytes, that fails for good after so many writes.
+    struct Disk {
+        file: Vec<u8>,
+        room: usize,
+        writes: usize,
+    }
+
+    impl Place for Disk {
+        fn put(&mut self, at: usize, bytes: &[u8]) -> std::io::Result<()> {
+            self.writes = self.writes.checked_sub(1).ok_or(ErrorKind::BrokenPipe)?;
+            let fits = bytes.len().min(self.room.saturating_sub(at));
+            // Like a real one: as much as fits is written
+            let end = self.file.len().max(at + fits);
+            self.file.resize(end, 0);
+            self.file[at..at + fits].copy_from_slice(&bytes[..fits]);
+            if fits == bytes.len() { Ok(()) } else { Err(ErrorKind::StorageFull.into()) }
+        }
+
+        fn cut(&mut self, len: usize) -> std::io::Result<()> {
+            self.file.resize(len, 0);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_save_that_does_not_fit_leaves_the_note_as_it_was() {
+        let old = b"one\ntwo\n";
+        for new in ["ONE\ntwo\nthree\n", "ONE", "", "ONE\nTWO\n"] {
+            for room in old.len()..old.len() + 10 {
+                let mut disk = Disk { file: old.to_vec(), room, writes: 9 };
+                let saved = write_over(&mut disk, old, new.as_bytes());
+                assert_eq!(saved.is_ok(), new.len() <= room, "{new:?} in {room}");
+                let there = if saved.is_ok() { new.as_bytes() } else { old };
+                assert_eq!(disk.file, there, "{new:?} in {room}");
+            }
+        }
+        // The drive goes away before the text that is there was touched
+        let mut disk = Disk { file: old.to_vec(), room: 99, writes: 1 };
+        assert!(write_over(&mut disk, old, b"ONE\ntwo\nthree\n").is_err());
+        assert!(disk.file.starts_with(old));
+    }
+
+    #[test]
+    fn what_the_page_is_told_about_a_save() {
+        let json = |saved: Saved| serde_json::to_string(&saved).unwrap();
+        assert_eq!(json(Saved::Saved), r#"{"kind":"saved"}"#);
+        assert_eq!(json(Saved::Changed("x".into())), r#"{"kind":"changed","text":"x"}"#);
+        assert_eq!(json(Saved::Gone), r#"{"kind":"gone"}"#);
+    }
+
+    #[test]
+    fn nobody_saves_between_the_last_look_and_the_write() {
+        // Two windows save the same note at the same moment, over and over: a
+        // text that was seen by nobody must never be written over
+        let root = temp_vault("both-at-once");
+        let note = root.join("Plan.md");
+        fs::write(&note, "").unwrap();
+        let add = |mark: char| {
+            let note = note.clone();
+            std::thread::spawn(move || {
+                let mut seen = String::new();
+                for _ in 0..200 {
+                    while let Saved::Changed(now) = save_over(&note, &seen, &format!("{seen}{mark}")).unwrap() {
+                        seen = now;
+                    }
+                    seen.push(mark);
+                }
+            })
+        };
+        let sticky = add('s');
+        add('m').join().unwrap();
+        sticky.join().unwrap();
+        assert_eq!(fs::read_to_string(&note).unwrap().len(), 400);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn delete_expected_leaves_alone_what_somebody_else_saved() {
+        let root = temp_vault("delete-expected");
+        let note = root.join("Plan.md");
+        fs::write(&note, "edited").unwrap();
+        assert_eq!(delete_expected(&note, &git_blob_sha(b"seen")), Ok(false));
+        assert!(note.exists());
+        assert_eq!(delete_expected(&note, &git_blob_sha(b"edited")), Ok(true));
+        assert!(!note.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_name_may_be_as_long_as_the_system_allows() {
+        let root = temp_vault("long-name");
+        let note = root.join(format!("{}.md", "n".repeat(252)));
+        assert_eq!(write_new(&note, b"new", None), Ok(()));
+        write_atomic(&note, b"pulled", None).unwrap();
+        assert_eq!(fs::read(&note).unwrap(), b"pulled");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_leftover_temporary_file_is_not_in_the_way() {
+        let root = temp_vault("leftover");
+        // The names the next writes would take, whatever the other tests do meanwhile
+        let next = TEMP_SERIAL.load(Ordering::Relaxed);
+        for serial in next..next + 200 {
+            fs::write(root.join(format!("{}{}-{}.tmp", TEMP_MARK, std::process::id(), serial)), "old").unwrap();
+        }
+        write_atomic(&root.join("Plan.md"), b"new", None).unwrap();
+        assert_eq!(fs::read(root.join("Plan.md")).unwrap(), b"new");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_file_that_is_there_is_found_even_where_none_can_be_made() {
+        let root = temp_vault("no-new-files");
+        let note = root.join("Today.md");
+        fs::write(&note, "x").unwrap();
+        crate::commands::files::tests::forbid_new(&root, true);
+        // As root (some containers) nothing is forbidden, and nothing is shown
+        let forbidden = fs::write(root.join("other.md"), "x").is_err();
+        let (there, other) = (write_new(&note, b"y", None), write_new(&root.join("new.md"), b"y", None));
+        crate::commands::files::tests::forbid_new(&root, false);
+
+        assert_eq!(there, Err(NewFileError::Exists));
+        if forbidden {
+            assert!(matches!(other, Err(NewFileError::Other(_))), "{other:?}");
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_note_that_is_only_in_icloud_is_named_and_never_gone() {
+        let root = temp_vault("icloud");
+        fs::create_dir_all(root.join("Work")).unwrap();
+        for name in ["Here.md", ".Plan.md.icloud", ".icloud", "..hidden.icloud", ".node_modules.icloud"] {
+            fs::write(root.join(name), "x").unwrap();
+        }
+        fs::write(root.join("Work").join(".Old.icloud"), "x").unwrap();
+
+        let Scan { files, mut left_out } = scan(&root).unwrap();
+        left_out.sort_by(|a, b| a.path.cmp(&b.path));
+        assert_eq!(files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["Here.md"]);
+        let cloud = |path: &str| LeftOut { path: path.into(), why: Why::Cloud };
+        assert_eq!(left_out, [cloud("Plan.md"), cloud("Work/Old")]);
+        // Moved off between the scan and the hash: there, but not to be read
+        let hashed = hash_files(&root, vec!["Plan.md".into(), "Work/Old".into(), "Gone.md".into()]);
+        assert_eq!(hashed, HashMap::from([("Plan.md".into(), None), ("Work/Old".into(), None)]));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn matches_expected_guards_against_a_changed_file() {
         let root = temp_vault("expect");
         let note = root.join("note.md");
@@ -706,20 +1482,23 @@ mod tests {
     #[test]
     fn scan_clears_only_old_temp_files_of_its_own() {
         let root = temp_vault("stale");
+        // The first is how 0.3 named them
         let stale = root.join(".note.md.docmd-sync-1-1.tmp");
+        let stale_too = root.join(".docmd-sync-1-3.tmp");
         let fresh = root.join(".other.md.docmd-sync-1-2.tmp");
         let unrelated = root.join(".hidden.tmp");
-        for path in [&stale, &fresh, &unrelated] {
+        for path in [&stale, &stale_too, &fresh, &unrelated] {
             fs::write(path, "x").unwrap();
         }
         let two_hours_ago = SystemTime::now() - Duration::from_secs(7200);
-        for path in [&stale, &unrelated] {
+        for path in [&stale, &stale_too, &unrelated] {
             fs::File::options().write(true).open(path).unwrap().set_modified(two_hours_ago).unwrap();
         }
 
-        assert!(scan(&root).unwrap().is_empty());
+        let found = scan(&root).unwrap();
+        assert!(found.files.is_empty() && found.left_out.is_empty());
 
-        assert!(!stale.exists());
+        assert!(!stale.exists() && !stale_too.exists());
         assert!(fresh.exists());
         assert!(unrelated.exists());
         let _ = fs::remove_dir_all(&root);

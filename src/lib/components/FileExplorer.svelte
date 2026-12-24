@@ -13,12 +13,15 @@
   async function openVault() {
     try {
       const selected = await open({ directory: true, multiple: false });
-      if (selected) {
-        await vaultStore.openVault(selected as string);
-      }
+      if (selected) await switchTo(selected as string);
     } catch (e) {
       console.error("Failed to open vault:", e);
     }
+  }
+
+  async function switchTo(path: string) {
+    const refusal = await vaultStore.openVault(path);
+    if (refusal) await dialogStore.alert(refusal);
   }
 
   async function createNote() {
@@ -65,6 +68,20 @@
   </div>
 
   <div class="flex-1 overflow-y-auto px-1 py-1">
+    {#if vaultStore.vault && vaultStore.error}
+      <div class="px-3 py-4 text-center" role="alert">
+        <p class="mb-2 text-sm" style="color: var(--text-secondary);">{vaultStore.error}</p>
+        {#if !vaultStore.listed}
+          <button
+            class="rounded px-3 py-1 text-sm"
+            style="background-color: var(--accent); color: var(--bg-primary);"
+            onclick={() => vaultStore.listAgain()}
+          >
+            Try again
+          </button>
+        {/if}
+      </div>
+    {/if}
     {#if !vaultStore.vault}
       <div class="px-3 py-8 text-center">
         <p class="mb-2 text-sm" style="color: var(--text-secondary);">No vault open</p>
@@ -78,6 +95,10 @@
           </button>
         {/if}
       </div>
+    {:else if vaultStore.tree.length === 0 && !vaultStore.listed}
+      {#if !vaultStore.error}
+        <p class="px-3 py-8 text-center text-sm" style="color: var(--text-secondary);">Opening your notes…</p>
+      {/if}
     {:else if vaultStore.tree.length === 0}
       <!-- Open but empty: a fresh phone vault on first launch, or a new folder -->
       <div class="px-3 py-8 text-center">
