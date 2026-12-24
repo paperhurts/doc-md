@@ -109,10 +109,13 @@ pub fn run() {
     // the tray if need be. "The same app" goes by the identifier: a plain
     // development build counts, one with an identifier of its own does not
     // (docs/TECHNICAL_CONTEXT.md). Has to be the first plugin.
+    //
+    // It may hear of a second start while the first is still busy with
+    // `setup` below, so what `show_main_window` needs is there before that.
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-        show_main_window(app);
-    }));
+    let builder = builder.manage(quit::QuitState::default()).plugin(tauri_plugin_single_instance::init(
+        |app, _args, _cwd| show_main_window(app),
+    ));
 
     builder
         .plugin(tauri_plugin_dialog::init())
@@ -153,7 +156,6 @@ pub fn run() {
             #[cfg(desktop)]
             {
                 app.manage(watcher::WatcherState::new());
-                app.manage(quit::QuitState::default());
                 setup_tray(app)?;
                 // Sync's clock: page timers stall in a hidden window (#21)
                 sync::heartbeat::start(&handle);
