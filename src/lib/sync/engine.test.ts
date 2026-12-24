@@ -521,6 +521,17 @@ describe("a pull never overwrites text the user has not synced", () => {
         mac.remove("Renew passport.md");
       }),
     ).toEqual({ "Call the dentist.md": false, "Renew passport.md": false });
+    // One of two that say the same; the other one was here all along
+    expect(
+      await movedOnThePhone({ "Packing list.md": "socks\n", "Rome.md": "socks\n" }, (mac) => mac.remove("Packing list.md")),
+    ).toEqual({ "Packing list.md": false });
+    // A copy made on this device is not where the other device moved it
+    expect(
+      await movedOnThePhone({ "a.md": "same\n" }, (mac, phone) => {
+        mac.remove("a.md");
+        phone.write("my copy.md", "same\n");
+      }),
+    ).toEqual({ "a.md": false });
     // The other one is changed on the Mac, but its new text has to wait here
     expect(
       await movedOnThePhone({ "a.md": "same\n", "b.md": "same\n" }, (mac, phone) => {
