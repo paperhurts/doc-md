@@ -99,6 +99,16 @@ struct Stored {
     #[serde(flatten)]
     connection: Connection,
     token: String,
+    /// The user has agreed to the first-connect preview of this repository.
+    /// Kept here because the keychain can outlive the app's data: iOS keeps
+    /// the entry of an app that is deleted (#195). Entries from before had no
+    /// such field; for those only the mark says no (`SyncHost::mark_path`).
+    #[serde(default = "yes")]
+    agreed: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Stored {
@@ -349,9 +359,9 @@ impl SyncHost {
     /// stored and before one is removed; taken away when the user agrees to
     /// the preview, and once the token is gone.
     ///
-    /// Not part of the keychain entry, because it must also hold when the
-    /// keychain does not let go of the entry, and because an entry from
-    /// before there was a mark counts as agreed to. It guards against the
+    /// The entry has a yes of its own (`Stored::agreed`), and both have to be
+    /// right: the mark must also hold when the keychain does not let go of
+    /// the entry, or lets nobody change it. It guards against the
     /// app's own mistakes, not against a hostile page: that could just as
     /// well say yes. What a page can never do is choose the repository
     /// (`Stored`), or connect without the system's dialog.
@@ -367,9 +377,10 @@ impl SyncHost {
     }
 
     /// True when the vault is known not to be marked. What sending and
-    /// writing go by: when in doubt, not now.
+    /// writing go by, after the entry has been read: when in doubt, not now.
     fn agreed(&self, vault_id: &str) -> bool {
-        matches!(self.mark_path(vault_id).try_exists(), Ok(false))
+        let agreed = lock(&self.known).entries.get(vault_id).is_some_and(|stored| stored.agreed);
+        agreed && matches!(self.mark_path(vault_id).try_exists(), Ok(false))
     }
 
     fn mark_unconfirmed(&self, vault_id: &str) -> Result<(), String> {
@@ -473,7 +484,8 @@ impl SyncHost {
 
     /// A read's answer as the page gets to see it.
     fn status_of(&self, vault_id: &str, answer: &ReadAnswer) -> SyncStatus {
-        let unconfirmed = self.unconfirmed(vault_id);
+        let refused = matches!(answer, Ok(Some(stored)) if !stored.agreed);
+        let unconfirmed = refused || self.unconfirmed(vault_id);
         // The preview leaves its hashes behind; that is not "has synced here"
         let has_state = !unconfirmed && self.state_path(vault_id).exists();
         SyncStatus { unconfirmed, ..SyncStatus::of(vault_id, answer, has_state) }
@@ -503,9 +515,9 @@ impl SyncHost {
         token: &str,
         decision: u64,
     ) -> Result<(), String> {
-        let stored = Stored { connection: connection.clone(), token: token.to_string() };
-        let secret = serde_json::to_string(&stored).map_err(|e| format!("Serialize error: {}", e))?;
-        let store = self.store()?;
+        let stored = Stored { connection: connection.clone(), token: token.to_string(), agreed: false };
+        // Before anything is changed: is there a keychain at all?
+        self.store()?;
         let turn = self.turn(vault_id);
         let _held = lock(&turn);
         if self.decisions(vault_id) != decision {
@@ -513,8 +525,15 @@ impl SyncHost {
         }
         self.mark_unconfirmed(vault_id)?;
         remove_if_present(&self.state_path(vault_id))?;
-        store.set(vault_id, &secret)?;
+        self.remember(vault_id, stored)?;
         self.forget_session(vault_id);
+        Ok(())
+    }
+
+    /// Put an entry into the keychain, and into this run's memory of it.
+    fn remember(&self, vault_id: &str, stored: Stored) -> Result<(), String> {
+        let secret = serde_json::to_string(&stored).map_err(|e| format!("Serialize error: {}", e))?;
+        self.store()?.set(vault_id, &secret)?;
         let mut known = lock(&self.known);
         known.entries.insert(vault_id.to_string(), stored);
         known.changes += 1;
@@ -522,13 +541,19 @@ impl SyncHost {
     }
 
     /// The user has agreed to the preview of this repository: from here on the
-    /// vault may sync with it.
+    /// vault may sync with it. The entry first, then the mark: if the app ends
+    /// in between, or the keychain refuses, the vault does not sync.
     fn confirm_connection(self: &Arc<Self>, vault_id: &str, repo: &str, branch: &str) -> Result<(), String> {
         let agreed = Connection { repo: repo.to_string(), branch: branch.to_string() };
         let turn = self.turn(vault_id);
         let _held = lock(&turn);
-        if self.connection(vault_id).map_err(Unread::message)? != Some(agreed) {
-            return Err("The connection has changed since the preview. Connect again.".to_string());
+        match self.stored(vault_id, None).map_err(Unread::message)? {
+            Some(stored) if stored.connection == agreed => {
+                if !stored.agreed {
+                    self.remember(vault_id, Stored { agreed: true, ..stored })?;
+                }
+            }
+            _ => return Err("The connection has changed since the preview. Connect again.".to_string()),
         }
         remove_if_present(&self.mark_path(vault_id))
     }
@@ -596,6 +621,14 @@ impl SyncHost {
         let decisions = known.decisions.entry(vault_id.to_string()).or_default();
         *decisions += 1;
         *decisions
+    }
+
+    /// The page that pressed Connect is gone, and with it whoever would show
+    /// the preview. An answer that is still out comes too late then.
+    pub fn give_up_connects(&self) {
+        for decisions in lock(&self.known).decisions.values_mut() {
+            *decisions += 1;
+        }
     }
 
     /// How often that has happened in this run. Work that takes its time
@@ -1515,8 +1548,8 @@ mod tests {
         host.confirm_connection("v1", "paperhurts/dm-notes", "main").unwrap();
         host.forget_connection("v1").unwrap();
 
-        // At the connect and at the disconnect
-        assert_eq!(*store.marked.lock().unwrap(), [true, true]);
+        // At the connect, at the yes and at the disconnect
+        assert_eq!(*store.marked.lock().unwrap(), [true, true, true]);
         // Gone with the token: the next connect starts clean
         assert!(!host.mark_path("v1").exists());
         let _ = fs::remove_dir_all(&dir);
@@ -1688,6 +1721,56 @@ mod tests {
         // And the disk does not take the mark either
         fs::create_dir_all(host.mark_path("v1").join("in the way")).unwrap();
         assert!(!host.forget_connection("v1").unwrap_err().marked);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_yes_is_kept_and_lost_with_the_token() {
+        let (host, dir) = test_host("reinstall");
+        let store = Arc::new(MemoryStore::default());
+        /// The app as it is after being deleted and installed again.
+        fn reinstalled(dir: &Path, store: &Arc<MemoryStore>) -> Arc<SyncHost> {
+            let _ = fs::remove_dir_all(dir);
+            Arc::new(SyncHost::for_tests(dir.to_path_buf(), store.clone()))
+        }
+        drop(host);
+
+        // Connected, and the preview not agreed to
+        let host = reinstalled(&dir, &store);
+        save(&host, "v1", &connection()).unwrap();
+        let host = reinstalled(&dir, &store);
+        let found = status(&host, "v1");
+        assert!(found.connected && found.unconfirmed);
+        assert_eq!(sending(&host, "v1"), NOT_AGREED);
+
+        // Agreed to
+        host.confirm_connection("v1", &connection().repo, &connection().branch).unwrap();
+        assert_ne!(sending(&host, "v1"), NOT_AGREED);
+        let host = reinstalled(&dir, &store);
+        let found = status(&host, "v1");
+        assert!(found.connected && !found.unconfirmed);
+        assert_ne!(sending(&host, "v1"), NOT_AGREED);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_entry_from_before_the_yes_was_part_of_it_carries_on() {
+        let dir = test_dir("entry-before");
+        let store = Arc::new(MemoryStore::default());
+        store.set("v1", &format!(r#"{{"repo":"paperhurts/dm-notes","branch":"main","token":"{TOKEN}"}}"#)).unwrap();
+        let host = Arc::new(SyncHost::for_tests(dir.clone(), store));
+        assert!(status(&host, "v1").connected && !status(&host, "v1").unconfirmed);
+        assert_ne!(sending(&host, "v1"), NOT_AGREED);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_page_that_starts_over_does_not_get_the_answer_the_one_before_waited_for() {
+        let (host, dir) = test_host("page-gone");
+        let waiting = host.decide("v1");
+        host.give_up_connects();
+        assert_eq!(host.save_connection("v1", &connection(), TOKEN, waiting).unwrap_err(), SUPERSEDED);
+        assert!(!status(&host, "v1").connected);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1941,7 +2024,7 @@ mod tests {
         let dir = test_dir("open-later");
         let store = Arc::new(MemoryStore::default());
         store
-            .set("v1", &serde_json::to_string(&Stored { connection: connection(), token: TOKEN.to_string() }).unwrap())
+            .set("v1", &serde_json::to_string(&Stored { connection: connection(), token: TOKEN.to_string(), agreed: true }).unwrap())
             .unwrap();
         let tries = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let (opened, counter) = (store.clone(), tries.clone());
