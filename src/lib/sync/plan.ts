@@ -131,18 +131,25 @@ function spellings(paths: Iterable<RelPath>): Map<string, Set<string>> {
  * Otherwise another one, and what the repository says goes. A name that the
  * last sync did not know, or that one side has in two spellings, is left as it
  * is: these are two notes, and a matter for `caseClashes`.
+ *
+ * `folders` are those here with something in them that sync leaves out, which
+ * may be all there is. Without a note in it that is sent, such a folder cannot
+ * be a second one: where capitals do not count, it takes the repository's name,
+ * or the notes from there would find no way into it (#253).
  */
 export function oneSpelling(
   base: Iterable<RelPath>,
   local: Iterable<RelPath>,
   remote: Iterable<RelPath>,
   caseInsensitive: boolean,
+  folders: RelPath[] = [],
 ): (path: RelPath) => RelPath {
-  const [before, here, there] = [base, local, remote].map(spellings);
+  const [before, withNotes, here, there] = [base, local, [...local, ...folders], remote].map(spellings);
   const only = (names: Set<string> | undefined) => (names?.size === 1 ? [...names][0] : undefined);
   const spell = ({ key, name }: { key: string; name: string }): string => {
     const [old, mine, theirs] = [before.get(key), only(here.get(key)), only(there.get(key))];
-    if (!old || mine === undefined || theirs === undefined) return name;
+    if (mine === undefined || theirs === undefined) return name;
+    if (!old) return caseInsensitive && !withNotes.has(key) ? theirs : name;
     // There were two, and one of them is gone
     if (old.size > 1 && !caseInsensitive) return name;
     return old.has(theirs) && !old.has(mine) ? mine : theirs;

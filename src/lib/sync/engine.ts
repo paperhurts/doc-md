@@ -38,7 +38,6 @@ import {
   updateRef,
   type EditStamp,
   type TreeChange,
-  type TreeEntry,
 } from "./github";
 import { merge3 } from "./merge3";
 import {
@@ -782,7 +781,7 @@ async function spellAlike(
 ): Promise<boolean> {
   const { caseInsensitive } = config;
   const inRepo = remote.files.map((file) => file.path);
-  const spell = oneSpelling(Object.keys(state.base), [...local.seen, ...local.folders], inRepo, caseInsensitive);
+  const spell = oneSpelling(Object.keys(state.base), local.seen, inRepo, caseInsensitive, local.folders);
 
   // Here: folders first, so that what is in them is found under the new name
   const done = new Set<RelPath>();

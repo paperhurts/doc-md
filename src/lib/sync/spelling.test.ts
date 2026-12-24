@@ -310,6 +310,26 @@ describe("a folder that holds more than notes (#250, #253)", () => {
     expect([removed, written]).toEqual([[], []]);
   });
 
+  it.each([["hidden", ".git"], ["link", "Photos"]] as const)("nothing in it was ever synced (%s): it gets the new notes all the same", async (why, name) => {
+    const { pc, phone, everywhere, github } = await inStep({ "b.md": "b\n" });
+    pc.leftOut.set(`Area/Deep/${name}`, why);
+    phone.write("area/deep/new.md", "new\n", NOON);
+    await everywhere();
+    expect(pc.paths()).toEqual(["area/deep/new.md", "b.md"]);
+    expect([...pc.leftOut.keys()]).toEqual([`area/deep/${name}`]);
+    expect(github.paths()).toEqual([".gitattributes", "area/deep/new.md", "b.md"]);
+  });
+
+  it("a note of its own is in it as well: still two folders, and no one's name is changed", async () => {
+    const { pc, phone, sync } = await inStep({ "b.md": "b\n" });
+    pc.leftOut.set("Area/.git", "hidden");
+    pc.write("Area/mine.md", "mine\n", NOON);
+    phone.write("area/new.md", "new\n", NOON);
+    ok(await sync.phone());
+    ok(await sync.pc());
+    expect(pc.paths()).toEqual(["Area/mine.md", "b.md"]);
+  });
+
   it("the link itself is renamed elsewhere: it is not touched here", async () => {
     const { pc, mac, everywhere } = await inStep({ "Area/Photos/x.md": "x\n", "Area/b.md": "b\n" });
     pc.remove("Area/Photos/x.md");
