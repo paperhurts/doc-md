@@ -89,6 +89,32 @@ async function lateTouch(label: string, held: number, moved = 0) {
   if (!moved) click(el); // after a scroll there is none
   await settle();
 }
+/**
+ * A touch on a page that became busy after the finger landed: the half second
+ * is over before the page hears that the finger went away long ago.
+ */
+async function touchWhileBusy(label: string, liftedAfter: number | null, moved = 0) {
+  const el = card(label)!;
+  const landed = performance.now();
+  const send = (type: string, x: number, at: number) => {
+    const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: 10 });
+    Object.defineProperty(event, "timeStamp", { value: at });
+    el.dispatchEvent(event);
+  };
+  send("pointerdown", 10, landed);
+  while (performance.now() - landed < 620);
+  if (liftedAfter !== null) {
+    setTimeout(() => {
+      if (moved) send("pointermove", 10 + moved, landed + liftedAfter);
+      else {
+        send("pointerup", 10, landed + liftedAfter);
+        click(el);
+      }
+    }, 0);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  await settle();
+}
 async function tap(label: string) {
   click(card(label));
   await settle(2);
@@ -161,6 +187,32 @@ describe("selecting", () => {
     await lateTouch("Ideas", 120);
     expect(isSelected("Ideas")).toBe(false);
     expect(vaultStore.activeFilePath).toBe(IDEAS);
+  });
+
+  it("on a page that became busy under the finger, a tap is no hold, a scroll neither, and a hold still is", async () => {
+    await touchWhileBusy("Ideas", 80, 40);
+    expect(isSelected("Ideas")).toBe(false);
+    expect(vaultStore.activeFilePath).toBeNull();
+
+    await touchWhileBusy("Ideas", null);
+    expect(isSelected("Ideas")).toBe(true);
+    await press("Stop selecting");
+
+    await touchWhileBusy("Ideas", 120);
+    expect(isSelected("Ideas")).toBe(false);
+    expect(vaultStore.activeFilePath).toBe(IDEAS);
+  });
+
+  it("a finger that is lifted far from where it landed did not hold, also when nobody heard it move", async () => {
+    const send = (type: string, x: number, at: number) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: 10 });
+      Object.defineProperty(event, "timeStamp", { value: at });
+      card("Ideas")!.dispatchEvent(event);
+    };
+    send("pointerdown", 10, 5000);
+    send("pointerup", 80, 5650);
+    await settle();
+    expect(isSelected("Ideas")).toBe(false);
   });
 
   it("taps add and take away instead of opening the note; the last one off ends it", async () => {

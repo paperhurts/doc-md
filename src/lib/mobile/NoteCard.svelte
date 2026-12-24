@@ -21,6 +21,8 @@
 
   const MAX_CHIPS = 3;
   const LONG_PRESS_MS = 500;
+  /** How long a late timer waits for touches that are still on their way to the page. */
+  const LATE_MS = 50;
   /** A finger that travels further than this is scrolling, not pressing. */
   const MOVE_TOLERANCE = 10;
 
@@ -45,7 +47,17 @@
     longPressed = false;
     pressStart = { x: e.clientX, y: e.clientY, at: e.timeStamp };
     cancelPress();
-    pressTimer = setTimeout(heardHold, LONG_PRESS_MS);
+    pressTimer = setTimeout(timeIsUp, LONG_PRESS_MS);
+  }
+
+  /**
+   * The half second is over. A page that was busy hears of that late, and
+   * perhaps before it hears that the finger was lifted or moved long ago. So
+   * then those get a moment to be heard first.
+   */
+  function timeIsUp() {
+    if (performance.now() - pressStart.at > LONG_PRESS_MS + LATE_MS) pressTimer = setTimeout(heardHold, LATE_MS);
+    else heardHold();
   }
 
   function heardHold() {
@@ -61,15 +73,16 @@
    * hold would open the note.
    */
   function handlePointerUp(e: PointerEvent) {
-    if (pressTimer && e.timeStamp - pressStart.at >= LONG_PRESS_MS) heardHold();
+    if (pressTimer && e.timeStamp - pressStart.at >= LONG_PRESS_MS && !travelled(e)) heardHold();
     else cancelPress();
   }
 
   function handlePointerMove(e: PointerEvent) {
-    if (!pressTimer) return;
-    if (Math.hypot(e.clientX - pressStart.x, e.clientY - pressStart.y) > MOVE_TOLERANCE) {
-      cancelPress();
-    }
+    if (pressTimer && travelled(e)) cancelPress();
+  }
+
+  function travelled(e: PointerEvent): boolean {
+    return Math.hypot(e.clientX - pressStart.x, e.clientY - pressStart.y) > MOVE_TOLERANCE;
   }
 
   function handleClick() {

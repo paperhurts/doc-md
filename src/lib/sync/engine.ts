@@ -559,6 +559,13 @@ function timeFor(at: Attempt, path: RelPath): number {
   return at.history.edits.get(path)?.time ?? (at.history.headDate || at.host.now());
 }
 
+/** How often each SHA occurs. */
+function tally(shas: Sha[]): Map<Sha, number> {
+  const counts = new Map<Sha, number>();
+  for (const sha of shas) counts.set(sha, (counts.get(sha) ?? 0) + 1);
+  return counts;
+}
+
 /** Pull, merge and keep-both: everything that writes into the vault. */
 async function applyRemoteChanges(at: Attempt, actions: Action[]): Promise<void> {
   const merges = actions.filter((a): a is Extract<Action, { kind: "merge" }> => a.kind === "merge");
@@ -582,16 +589,22 @@ async function applyRemoteChanges(at: Attempt, actions: Action[]): Promise<void>
   });
 
   // A note renamed or moved on another device arrives as a new file and a
-  // delete. What was pulled is in `localNow` by now, so this knows whether
-  // the text is really here under its new name
-  const going = new Set(deletes.map((action) => action.path));
-  const staying = new Set([...at.localNow].flatMap(([path, sha]) => (going.has(path) ? [] : [sha])));
+  // delete. So: did a note with this text arrive since the last sync, and is
+  // it on both sides now? A note that was here all along is another note,
+  // also when it says the same (many are only a title). Each arrival accounts
+  // for one delete; when there are too few, none of them counts as moved
+  const arrived = tally(
+    [...at.localNow]
+      .filter(([path, sha]) => isNotePath(path) && at.state.base[path] !== sha && at.remoteNow.get(path) === sha)
+      .map(([, sha]) => sha),
+  );
+  const going = tally(deletes.map((action) => action.localSha));
   for (const action of deletes) {
     const outcome = await at.host.applyLocal({
       kind: "delete",
       path: action.path,
       expect: action.localSha,
-      moved: staying.has(action.localSha),
+      moved: (arrived.get(action.localSha) ?? 0) >= (going.get(action.localSha) ?? 0),
     });
     if (outcome === "applied") {
       at.localNow.delete(action.path);

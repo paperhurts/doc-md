@@ -63,7 +63,7 @@ export type LocalChange =
       kind: "delete";
       path: RelPath;
       expect: Sha;
-      /** The same content is in the vault under another name: it was moved there, not deleted. */
+      /** A note with the same text arrived under another name: it was moved there, not deleted. */
       moved: boolean;
     };
 
