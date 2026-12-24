@@ -235,8 +235,10 @@
     font-size: 15px;
     font-weight: 600;
   }
+  /* A red edge, not red letters: those are hard to read in the light themes */
   .deleted-actions button.danger {
-    color: var(--error, #ef4444);
+    border-color: var(--error, #ef4444);
+    color: var(--text-primary);
   }
   .deleted-actions button:disabled {
     opacity: 0.4;

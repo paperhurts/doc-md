@@ -75,7 +75,8 @@
   .action:disabled {
     opacity: 0.4;
   }
-  .danger {
+  /* The icon only: small red letters are hard to read in the light themes */
+  .danger :global(svg) {
     color: var(--error, #ef4444);
   }
 </style>
