@@ -199,6 +199,27 @@ function* upTo(path: RelPath): Generator<RelPath> {
   yield path;
 }
 
+/** What the last pass left out, and every note and folder it had in step. */
+const knownFrom = (state: SyncState) =>
+  new Set([...(state.leftOut ?? []), ...Object.keys(state.base).flatMap((path) => [...upTo(path)])]);
+
+/**
+ * What the next pass has to know was left out (`SyncState.leftOut`). Not what
+ * was gone when the scan got to it: if it is still missing then, it was
+ * deleted (#200). But the next pass is the one to decide about that, so it
+ * must know what this one knew: what was left out in there before, and that
+ * whatever is new now is new.
+ */
+function toRemember(found: LocalScan, state: SyncState): RelPath[] {
+  const left = found.leftOut.filter(({ why }) => why !== "gone").map(({ path }) => path);
+  const gone = found.leftOut.filter(({ why }) => why === "gone").map(({ path }) => path);
+  if (gone.length === 0) return left;
+  const known = knownFrom(state);
+  const within = (path: RelPath, folder: RelPath) => path === folder || path.startsWith(`${folder}/`);
+  const before = (state.leftOut ?? []).filter((path) => gone.some((at) => within(path, at) || within(at, path)));
+  return [...new Set([...left.filter((path) => known.has(path)), ...before])];
+}
+
 /**
  * Which of the `missing` paths of the last sync may well be there still, just
  * not where the scan could see them. Taken for deleted, they would be deleted
@@ -225,7 +246,7 @@ function outOfSight(
   const others = config.caseInsensitive ? [] : found.files;
   const wasLeftOut = insideAny(before.map((path) => ({ path, why: "link" })), others);
 
-  const known = new Set([...before, ...Object.keys(state.base).flatMap((path) => [...upTo(path)])]);
+  const known = knownFrom(state);
   const arrived = found.leftOut.filter(({ path, why }) => why !== "gone" && !known.has(path));
   const nameOf = (path: RelPath) => looseKey(path.slice(path.lastIndexOf("/") + 1));
   const names = new Set(arrived.filter(({ why }) => why !== "hidden").map(({ path }) => nameOf(path)));
@@ -276,8 +297,6 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
   }
   const { lostSight, renamedTo } = outOfSight(missing, found, state, config);
   for (const folder of renamedTo) excluded.set(folder, LEFT_OUT.hidden);
-  // Gone when the scan got to it: missing next time, it was deleted (#200)
-  const leftOutPaths = found.leftOut.filter(({ why }) => why !== "gone").map(({ path }) => path);
 
   for (const file of found.files) {
     if (isIgnoredPath(file.path)) continue;
@@ -314,7 +333,7 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
       .filter((f) => scannedAt - f.modified >= RACY_WINDOW_MS)
       .map((f) => [f.path, { size: f.size, modified: f.modified, sha: manifest.get(f.path) as Sha }]),
   );
-  return { files, manifest, hashes, excluded, leftOut, leftOutPaths, lostSight };
+  return { files, manifest, hashes, excluded, leftOut, leftOutPaths: toRemember(found, state), lostSight };
 }
 
 interface RemoteSide {

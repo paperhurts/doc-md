@@ -997,6 +997,41 @@ describe("which files take part", () => {
   });
 
   it.each([
+    ["a link", "Projects", "Projects", "Projects/Plan.md"],
+    ["a folder with a link in it", "Work/Projects", "Work", "Work/Projects/Plan.md"],
+  ])("%s that is renamed while a pass looks at the vault: its notes are not deleted by the next one either", async (_, link, gone, note) => {
+    const { github, mac } = await inStep({ "a.md": "alpha\n", [note]: "the plan\n" });
+    mac.remove(note);
+    mac.leftOut.set(link, "link");
+    ok(await sync(mac, "Mac"));
+    mac.leftOut.clear();
+    mac.leftOut.set(gone, "gone");
+    ok(await sync(mac, "Mac"));
+    mac.leftOut.clear();
+    ok(await sync(mac, "Mac"));
+    expect(github.text(note)).toBe("the plan\n");
+  });
+
+  it.each([
+    ["target", "hidden", "goals/Q1.md"],
+    ["Jobs/goals", "link", "goals/Q1.md"],
+  ] as const)("a folder that becomes %s (%s) while a pass looks at the vault is not deleted by the next one", async (now, why, note) => {
+    const { github, mac } = await inStep({ "a.md": "alpha\n", [note]: "one\n" });
+    mac.remove(note);
+    // Both names were listed; the old one was gone when the scan got to it
+    mac.leftOut.set("goals", "gone");
+    mac.leftOut.set(now, why);
+    ok(await sync(mac, "Mac"));
+    mac.leftOut.delete("goals");
+    ok(await sync(mac, "Mac"));
+    expect(github.text(note)).toBe("one\n");
+    // And known from then on
+    mac.remove(note);
+    ok(await sync(mac, "Mac"));
+    expect(github.paths()).not.toContain(note);
+  });
+
+  it.each([
     ["a note that iCloud moves off the disk", "Work/Plan.md", "Jobs/Plan.md", "cloud"],
     ["a folder that becomes a link", "Work/Projects/Plan.md", "Jobs/projects", "link"],
   ] as const)("%s while the folder above it is renamed is not taken for deleted (#209)", async (_, before, after, why) => {
