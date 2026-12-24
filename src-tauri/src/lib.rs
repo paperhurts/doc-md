@@ -41,6 +41,10 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter};
 use tauri::Manager;
 
+/// Held while the main window is being built anew.
+#[cfg(desktop)]
+static REOPENING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Bring the main window forward, out of the tray if need be.
 #[cfg(desktop)]
 fn show_main_window(app: &AppHandle) {
@@ -56,11 +60,17 @@ fn show_main_window(app: &AppHandle) {
     // for the very loop it is holding up).
     let app = app.clone();
     std::thread::spawn(move || {
+        // One at a time: Tauri looks whether the name is free and takes it
+        // later, so three quick starts would get two main windows, both syncing
+        let _building = REOPENING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if app.get_webview_window("main").is_some() {
+            show_main_window(&app);
+            return;
+        }
         let Some(config) = app.config().app.windows.iter().find(|window| window.label == "main") else {
             return;
         };
         let opened = tauri::WebviewWindowBuilder::from_config(&app, config).and_then(|window| window.build());
-        // Two quick starts ask twice; the second finds the name taken
         if let Err(e) = opened {
             eprintln!("[window] could not open the main window again: {}", e);
         }
