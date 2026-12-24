@@ -1,4 +1,4 @@
-# #182: Disconnect did not stop a sync that was already running. Fixed, not pushed yet
+# #182: Disconnect did not stop a sync that was already running. Fixed, and merged on your word (2026-12-24)
 
 I had told you that Cancel and Disconnect stop syncing the moment you click. That was true for the next sync, not for one already running: it went on until the token was removed, and to its end if the token could not be removed. The automatic security check found it right after #181 had merged.
 
@@ -6,7 +6,7 @@ I had told you that Cancel and Disconnect stop syncing the moment you click. Tha
 
 **Checked:** five new tests that press Disconnect in the middle of a sync; three failed before the fix, with four uploads each. All 1178 frontend tests and the build pass. **Not checked:** the real app with a real token.
 
-**What I need from you:** the word to push.
+**Nothing left for you.** It reaches your PC, phone and Mac with their next build.
 
 ---
 
