@@ -34,8 +34,10 @@ export interface LocalScan {
   /**
    * A file, or a folder with everything in it: a link, something that could
    * not be looked at, or a file that iCloud has moved off the disk (#209).
+   * `gone`: listed, and no longer there a moment later, so probably being
+   * deleted or renamed. `hidden`: a folder whose name doc-md hides (#217).
    */
-  leftOut: { path: RelPath; why: "link" | "unreadable" | "cloud" }[];
+  leftOut: { path: RelPath; why: "link" | "unreadable" | "cloud" | "gone" | "hidden" }[];
 }
 
 export type HttpMethod = "GET" | "POST" | "PATCH" | "PUT";
@@ -100,7 +102,7 @@ export interface SyncState {
    */
   waiting?: RelPath[];
   /**
-   * What the last scan left out. If it is gone by the next one (a link that
+   * What the last scan left out, hidden folders too. If it is gone by the next one (a link that
    * was renamed, say), that says nothing about the notes in it, and they must
    * not be taken for deleted.
    */

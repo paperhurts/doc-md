@@ -966,6 +966,92 @@ describe("which files take part", () => {
     expect(mac.text("Projects/Plan.md")).toBe("the plan\n");
   });
 
+  it("a link spelled in small letters, then the folder comes back bit by bit, where capitals do not count (#200)", async () => {
+    const { github, mac: pc } = await inStep({ "Projects/Plan.md": "the plan\n", "Projects/Ideas.md": "ideas\n" });
+    const pass = () => sync(pc, "PC", { caseInsensitive: true });
+    pc.remove("Projects/Plan.md");
+    pc.remove("Projects/Ideas.md");
+    pc.leftOut.set("projects", "link");
+    ok(await pass());
+    pc.leftOut.clear();
+    pc.write("Projects/Ideas.md", "ideas\n");
+    ok(await pass());
+    expect(github.text("Projects/Plan.md")).toBe("the plan\n");
+    expect(pc.text("Projects/Plan.md")).toBe("the plan\n");
+  });
+
+  it.each([
+    ["deleted", [], ["a.md"]],
+    ["renamed", ["Jobs/One.md"], ["Jobs/One.md", "a.md"]],
+  ])("a folder that is %s while a pass looks at the vault: this pass leaves it, the next one passes it on (#200)", async (_, now, expected) => {
+    const { github, mac } = await inStep({ "a.md": "alpha\n", "Work/One.md": "one\n" });
+    mac.remove("Work/One.md");
+    for (const path of now) mac.write(path, "one\n");
+    mac.leftOut.set("Work", "gone");
+    ok(await sync(mac, "Mac"));
+    expect(github.text("Work/One.md")).toBe("one\n");
+    mac.leftOut.clear();
+    ok(await sync(mac, "Mac"));
+    expect(mac.paths()).toEqual(expected);
+    expect(github.paths()).toEqual([".gitattributes", ...expected]);
+  });
+
+  it.each([
+    ["a note that iCloud moves off the disk", "Work/Plan.md", "Jobs/Plan.md", "cloud"],
+    ["a folder that becomes a link", "Work/Projects/Plan.md", "Jobs/projects", "link"],
+  ] as const)("%s while the folder above it is renamed is not taken for deleted (#209)", async (_, before, after, why) => {
+    const { github, phone, mac } = await inStep({ "a.md": "alpha\n", [before]: "the plan\n", "Old/Plan.md": "old\n" });
+    mac.remove(before);
+    mac.leftOut.set(after, why);
+    ok(await sync(mac, "Mac"));
+    ok(await sync(phone));
+    expect(github.text(before)).toBe("the plan\n");
+    expect(phone.text(before)).toBe("the plan\n");
+
+    // It is known from then on, and no reason to keep another note of that name
+    mac.remove("Old/Plan.md");
+    ok(await sync(mac, "Mac"));
+    expect(github.paths()).not.toContain("Old/Plan.md");
+  });
+
+  it("a note that is only in iCloud, in its old place, keeps no other one of that name from being deleted", async () => {
+    const { github, mac } = await inStep({ "Work/Plan.md": "the plan\n", "Old/Plan.md": "old\n" });
+    mac.leftOut.set("Work/Plan.md", "cloud");
+    mac.remove("Old/Plan.md");
+    ok(await sync(mac, "Mac"));
+    expect(github.paths()).toEqual([".gitattributes", "Work/Plan.md"]);
+  });
+
+  it.each([
+    ["at the top", "", "target"],
+    ["further down", "Work/", "Work/.goals"],
+  ])("a folder that gets a name that is hidden, %s, is not taken for deleted (#217)", async (_, at, hidden) => {
+    const { github, phone, mac } = await inStep({
+      [`${at}goals/Q1.md`]: "one\n",
+      [`${at}goals/2026/Q2.md`]: "two\n",
+      [`${at}other/Q1.md`]: "another folder\n",
+      [`${at}b.md`]: "beta\n",
+    });
+    // Another program renames `goals`. A note and one of the other folder's are deleted as well
+    for (const path of ["goals/Q1.md", "goals/2026/Q2.md", "b.md"]) mac.remove(at + path);
+    mac.write(`${at}other/Q3.md`, "three\n");
+    mac.remove(`${at}other/Q1.md`);
+    mac.leftOut.set(hidden, "hidden");
+    const result = ok(await sync(mac, "Mac"));
+    expect(result.excluded).toEqual([{ path: hidden, reason: "hidden in doc-md because of its name" }]);
+    ok(await sync(phone));
+    const kept = [`${at}goals/2026/Q2.md`, `${at}goals/Q1.md`, `${at}other/Q3.md`];
+    expect(github.paths()).toEqual([".gitattributes", ...kept]);
+    expect(phone.paths()).toEqual(kept);
+    expect(mac.paths()).toEqual(kept);
+
+    // From then on it is a hidden folder like any other: nothing to report, nothing to keep
+    expect(ok(await sync(mac, "Mac")).excluded).toEqual([]);
+    for (const path of ["goals/Q1.md", "goals/2026/Q2.md"]) mac.remove(at + path);
+    ok(await sync(mac, "Mac"));
+    expect(github.paths()).toEqual([".gitattributes", `${at}other/Q3.md`]);
+  });
+
   it("the preview of a first connect counts nothing in a folder that is left out", async () => {
     const { github, phone, mac } = devices();
     phone.write("Projects/Plan.md", "the plan\n");

@@ -145,6 +145,8 @@ const LEFT_OUT = {
   link: "a link; what it leads to is not synced",
   unreadable: "could not be read",
   cloud: "in iCloud only at the moment",
+  gone: "was being changed just then",
+  hidden: "hidden in doc-md because of its name",
 } as const;
 
 interface LocalSide {
@@ -161,10 +163,7 @@ interface LocalSide {
   leftOut: (path: RelPath) => string | undefined;
   /** What the scan left out, for the next state. */
   leftOutPaths: RelPath[];
-  /**
-   * Paths of the last sync that were in something left out then, and are
-   * neither here nor in anything left out now.
-   */
+  /** Paths of the last sync that are missing, which may not mean that they were deleted (`outOfSight`). */
   lostSight: RelPath[];
 }
 
@@ -179,23 +178,71 @@ const cannotSync = (local: LocalSide, path: RelPath) => local.excluded.has(path)
  */
 function insideAny(left: LocalScan["leftOut"], files: LocalFile[]): (path: RelPath) => string | undefined {
   if (left.length === 0) return () => undefined;
-  const key = (path: RelPath) => path.normalize("NFC").toLowerCase();
   const exact = new Map(left.map(({ path, why }) => [path, LEFT_OUT[why]]));
-  const loose = new Map(left.map(({ path, why }) => [key(path), LEFT_OUT[why]]));
+  const loose = new Map(left.map(({ path, why }) => [looseKey(path), LEFT_OUT[why]]));
   const found = new Set(files.flatMap((file) => [...upTo(file.path)]));
   return (path) => {
     for (const part of upTo(path)) {
-      const reason = exact.get(part) ?? (found.has(part) ? undefined : loose.get(key(part)));
+      const reason = exact.get(part) ?? (found.has(part) ? undefined : loose.get(looseKey(part)));
       if (reason) return reason;
     }
     return undefined;
   };
 }
 
+/** The same for two names that may be one on some disk. */
+const looseKey = (path: RelPath) => path.normalize("NFC").toLowerCase();
+
 /** `a/b/c.md`: `a`, `a/b`, `a/b/c.md`. */
 function* upTo(path: RelPath): Generator<RelPath> {
   for (let end = path.indexOf("/"); end !== -1; end = path.indexOf("/", end + 1)) yield path.slice(0, end);
   yield path;
+}
+
+/**
+ * Which of the `missing` paths of the last sync may well be there still, just
+ * not where the scan could see them. Taken for deleted, they would be deleted
+ * everywhere; so rather one that comes back once too often.
+ *
+ * - It was in something left out last time (#200).
+ * - Something is left out that was not there before, and has its name, or that
+ *   of a folder it was in: moved and then left out, all since the last pass (#209).
+ * - There is a hidden folder that was not there before, and beside it the
+ *   whole folder is missing that this path was in: renamed (#217).
+ *
+ * `renamedTo` are the hidden folders of the last kind.
+ */
+function outOfSight(
+  missing: RelPath[],
+  found: LocalScan,
+  state: SyncState,
+  config: SyncConfig,
+): { lostSight: RelPath[]; renamedTo: Set<RelPath> } {
+  const renamedTo = new Set<RelPath>();
+  if (missing.length === 0) return { lostSight: [], renamedTo };
+  const before = state.leftOut ?? [];
+  // Where capitals do not count, a folder that is back is the one that was left out, however spelled
+  const others = config.caseInsensitive ? [] : found.files;
+  const wasLeftOut = insideAny(before.map((path) => ({ path, why: "link" })), others);
+
+  const known = new Set([...before, ...Object.keys(state.base).flatMap((path) => [...upTo(path)])]);
+  const arrived = found.leftOut.filter(({ path, why }) => why !== "gone" && !known.has(path));
+  const nameOf = (path: RelPath) => looseKey(path.slice(path.lastIndexOf("/") + 1));
+  const names = new Set(arrived.filter(({ why }) => why !== "hidden").map(({ path }) => nameOf(path)));
+  const hidden = arrived.filter(({ why }) => why === "hidden").map(({ path }) => path);
+  const there = new Set(found.files.flatMap((file) => [...upTo(file.path)]));
+  const moved = (path: RelPath) => [...upTo(path)].some((part) => !there.has(part) && names.has(nameOf(part)));
+  const renamed = (path: RelPath) => {
+    const to = hidden.filter((folder) => {
+      const beside = folder.slice(0, folder.lastIndexOf("/") + 1);
+      const end = path.startsWith(beside) ? path.indexOf("/", beside.length) : -1;
+      return end !== -1 && !there.has(path.slice(0, end));
+    });
+    for (const folder of to) renamedTo.add(folder);
+    return to.length > 0;
+  };
+  const lostSight = missing.filter((path) => wasLeftOut(path) || moved(path) || renamed(path));
+  return { lostSight, renamedTo };
 }
 
 /** What the user is told was left out: a folder, and not each file in it as well. */
@@ -215,17 +262,22 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
   const toHash: RelPath[] = [];
 
   const found = await host.scan();
-  const leftOut = insideAny(found.leftOut, found.files);
-  const wasLeftOut = insideAny((state.leftOut ?? []).map((path) => ({ path, why: "link" })), found.files);
-  for (const { path, why } of found.leftOut) excluded.set(path, LEFT_OUT[why]);
+  // What has a hidden name does not sync on any side (`isIgnoredPath`), and nobody needs to be told
+  const left = found.leftOut.filter(({ why }) => why !== "hidden");
+  const leftOut = insideAny(left, found.files);
+  for (const { path, why } of left) excluded.set(path, LEFT_OUT[why]);
   // In step until now, so without this they would count as deleted (#200)
   const here = new Set(found.files.map((file) => file.path));
-  const lostSight: RelPath[] = [];
+  const missing: RelPath[] = [];
   for (const path of Object.keys(state.base)) {
     const reason = leftOut(path);
     if (reason) excluded.set(path, reason);
-    else if (!here.has(path) && wasLeftOut(path)) lostSight.push(path);
+    else if (!here.has(path)) missing.push(path);
   }
+  const { lostSight, renamedTo } = outOfSight(missing, found, state, config);
+  for (const folder of renamedTo) excluded.set(folder, LEFT_OUT.hidden);
+  // Gone when the scan got to it: missing next time, it was deleted (#200)
+  const leftOutPaths = found.leftOut.filter(({ why }) => why !== "gone").map(({ path }) => path);
 
   for (const file of found.files) {
     if (isIgnoredPath(file.path)) continue;
@@ -262,7 +314,7 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
       .filter((f) => scannedAt - f.modified >= RACY_WINDOW_MS)
       .map((f) => [f.path, { size: f.size, modified: f.modified, sha: manifest.get(f.path) as Sha }]),
   );
-  return { files, manifest, hashes, excluded, leftOut, leftOutPaths: found.leftOut.map(({ path }) => path), lostSight };
+  return { files, manifest, hashes, excluded, leftOut, leftOutPaths, lostSight };
 }
 
 interface RemoteSide {

@@ -74,6 +74,16 @@ pub enum Why {
     Unreadable,
     /// iCloud Drive has moved it off this disk (`only_in_icloud`).
     Cloud,
+    /// It was listed, and no longer there when the scan got to it.
+    Gone,
+    /// A folder with a name that the file tree hides (`is_skipped_name`).
+    Hidden,
+}
+
+impl Why {
+    fn not_looked_at(e: &std::io::Error) -> Why {
+        if e.kind() == ErrorKind::NotFound { Why::Gone } else { Why::Unreadable }
+    }
 }
 
 /// A path that is there, but not (or not all of it) in `Scan::files`.
@@ -98,7 +108,9 @@ pub struct Scan {
 /// it everywhere. So all that was skipped although it is there is named in
 /// `left_out`: links, and what could not be looked at (#200). That includes a
 /// name that is gone by the time it is looked at. It may have been deleted,
-/// but a drive that is pulled out in the middle of a scan answers the same.
+/// but a drive that is pulled out in the middle of a scan answers the same;
+/// the next scan will tell. Hidden folders are named as well: a folder that
+/// has just been renamed to `target` is still there (#217).
 pub fn scan(root: &Path) -> Result<Scan, String> {
     let mut out = Scan::default();
     let entries = fs::read_dir(root).map_err(|e| format!("Read dir error: {}", e))?;
@@ -115,7 +127,12 @@ fn only_in_icloud(name: &str) -> Option<&str> {
 }
 
 /// Adds what is in one folder. An error means that its list broke off.
-fn walk(entries: fs::ReadDir, prefix: &str, depth: usize, out: &mut Scan) -> std::io::Result<()> {
+fn walk(
+    entries: impl Iterator<Item = std::io::Result<fs::DirEntry>>,
+    prefix: &str,
+    depth: usize,
+    out: &mut Scan,
+) -> std::io::Result<()> {
     for entry in entries {
         let entry = entry?;
         // A name that is not valid Unicode cannot be a path in the repo
@@ -131,8 +148,10 @@ fn walk(entries: fs::ReadDir, prefix: &str, depth: usize, out: &mut Scan) -> std
             continue;
         }
         if is_skipped_name(&name) {
-            if let Ok(meta) = meta {
-                remove_if_stale_temp(&path, &name, &meta);
+            match meta {
+                Ok(meta) if meta.is_dir() => out.left_out.push(LeftOut { path: below(&name), why: Why::Hidden }),
+                Ok(meta) => remove_if_stale_temp(&path, &name, &meta),
+                Err(_) => {}
             }
             continue;
         }
@@ -148,10 +167,11 @@ fn walk(entries: fs::ReadDir, prefix: &str, depth: usize, out: &mut Scan) -> std
             Ok(meta) if meta.is_dir() => {
                 match fs::read_dir(&path).and_then(|inside| walk(inside, &rel, depth + 1, out)) {
                     Ok(()) => continue,
-                    Err(_) => Why::Unreadable,
+                    Err(e) => Why::not_looked_at(&e),
                 }
             }
-            _ => Why::Unreadable,
+            Ok(_) => Why::Unreadable,
+            Err(e) => Why::not_looked_at(&e),
         };
         out.left_out.push(LeftOut { path: rel, why });
     }
@@ -607,7 +627,10 @@ mod tests {
         let Scan { files: found, left_out } = scan(&root).unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].path, "note.md");
-        assert_eq!(left_out, []);
+        // Named all the same: one of them may have been an ordinary folder until now (#217)
+        let mut hidden: Vec<_> = left_out.iter().map(|out| (out.path.as_str(), out.why)).collect();
+        hidden.sort_by_key(|(path, _)| *path);
+        assert_eq!(hidden, [".git", ".obsidian", "node_modules", "target"].map(|name| (name, Why::Hidden)));
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -654,6 +677,29 @@ mod tests {
         let _ = fs::remove_dir(root.join("a").join("linked-folder"));
         let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn scan_tells_gone_from_unreadable() {
+        let root = temp_vault("scan-gone");
+        for path in ["Work/One.md", "Home/Two.md", "a.md", "b.md"] {
+            fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+            fs::write(root.join(path), "x").unwrap();
+        }
+        // Listed, and deleted before the scan gets to them
+        let listed: Vec<_> = fs::read_dir(&root).unwrap().collect();
+        fs::remove_dir_all(root.join("Work")).unwrap();
+        fs::remove_file(root.join("a.md")).unwrap();
+        let mut found = Scan::default();
+        walk(listed.into_iter(), "", 0, &mut found).unwrap();
+
+        let mut files: Vec<_> = found.files.iter().map(|f| f.path.as_str()).collect();
+        files.sort();
+        assert_eq!(files, ["Home/Two.md", "b.md"]);
+        let mut left: Vec<_> = found.left_out.iter().map(|out| (out.path.as_str(), out.why)).collect();
+        left.sort_by_key(|(path, _)| *path);
+        assert_eq!(left, [("Work", Why::Gone), ("a.md", Why::Gone)]);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
