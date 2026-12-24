@@ -1,6 +1,6 @@
 # Session scratchpad
 
-## 2026-12-23: #164, the share card says when a share syncs. PASSED on Sid's iPhone (TestFlight 0.3.0.10, from `issue-164-share-card-says-when`); the merge waits for her word
+## 2026-12-23: #164, the share card says when a share syncs. DONE: passed on Sid's iPhone (TestFlight 0.3.0.10), merges on her word ("automerge after ci") as pull request #177
 
 Sid chose option A of the options on #164 ("A.", 2026-12-23, 5:59 pm): the card says "Syncs when you open doc-md", nothing else changes. Branch from `main` at `01563f6`.
 
@@ -14,7 +14,7 @@ Sid chose option A of the options on #164 ("A.", 2026-12-23, 5:59 pm): the card 
 - [x] Docs: `README.md`, `CHANGELOG.md`, `docs/MOBILE.md`, `PLAN.md` (40a), `PROJECT_STATUS.md`, `tasks/user.md`
 - [x] Branch pushed and TestFlight build 0.3.0.10 uploaded on her word (2026-12-23, 8:32 pm)
 - [x] Sid's look: "164 passed" (2026-12-23, 11:16 pm). The opening time she read out from the same build: 473 ms (reading 464), one start; the first release-build number for #168, noted there and in the docs
-- [ ] Pull request ("Closes #164"), merge on her word
+- [x] Pull request #177 ("Closes #164"), set to merge once CI has passed, on her word
 
 ## 2026-12-22 (late): #170, a shared note on its way; #164, plan only. DONE: Sid's iPhone test passed, merged on her word ("merge both", 2026-12-23) as pull request #175 (2026-12-23)
 
