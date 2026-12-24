@@ -56,6 +56,7 @@ import {
   type Action,
 } from "./plan";
 import type {
+  Arrived,
   ConflictInfo,
   LocalChange,
   LocalFile,
@@ -173,8 +174,8 @@ interface LocalSide {
    * undefined if it is not. For paths that only the repository knows.
    */
   leftOut: (path: RelPath) => string | undefined;
-  /** What the scan left out, for the next state. */
-  leftOutPaths: RelPath[];
+  /** What the next pass has to know about this scan. */
+  remember: Pick<SyncState, "leftOut" | "unsure">;
   /** Paths of the last sync that are missing, which may not mean that they were deleted (`outOfSight`). */
   lostSight: RelPath[];
 }
@@ -208,25 +209,44 @@ function* upTo(path: RelPath): Generator<RelPath> {
   yield path;
 }
 
-/** What the last pass left out, and every note and folder it had in step. */
-const knownFrom = (state: SyncState) =>
-  new Set([...(state.leftOut ?? []), ...Object.keys(state.base).flatMap((path) => [...upTo(path)])]);
+/** The last name in a path, for comparing. */
+const nameOf = (path: RelPath) => looseKey(path.slice(path.lastIndexOf("/") + 1));
+
+/** What the scan left out that the last pass neither left out nor had in step. */
+function arrivedNow(found: LocalScan, state: SyncState): Arrived[] {
+  const known = new Set([...(state.leftOut ?? []), ...Object.keys(state.base).flatMap((path) => [...upTo(path)])]);
+  return found.leftOut
+    .filter(({ path, why }) => why !== "gone" && !known.has(path))
+    .map(({ path, why }) => ({ path, hidden: why === "hidden" }));
+}
 
 /**
- * What the next pass has to know was left out (`SyncState.leftOut`). Not what
- * was gone when the scan got to it: if it is still missing then, it was
- * deleted (#200). But the next pass is the one to decide about that, so it
- * must know what this one knew: what was left out in there before, and that
- * whatever is new now is new.
+ * What the next pass has to know. What was gone when the scan got to it, or
+ * right after (`vanished`), was not left out: if it is still missing then, it
+ * was deleted (#200). But the next pass is the one to decide about that, and
+ * must know what this one knew (`SyncState.unsure`).
  */
-function toRemember(found: LocalScan, state: SyncState): RelPath[] {
+function toRemember(found: LocalScan, vanished: RelPath[], state: SyncState): LocalSide["remember"] {
   const left = found.leftOut.filter(({ why }) => why !== "gone").map(({ path }) => path);
-  const gone = found.leftOut.filter(({ why }) => why === "gone").map(({ path }) => path);
-  if (gone.length === 0) return left;
-  const known = knownFrom(state);
+  const arrived = arrivedNow(found, state);
+  // Listed, and a new link by the same name somewhere else: moved while the
+  // scan was under way. Only links, which somebody makes: iCloud takes notes
+  // off the disk all the time, and "Plan.md" may be the name of many
+  const links = new Set(found.leftOut.filter(({ why }) => why === "link").map(({ path }) => path));
+  const names = new Set(arrived.filter(({ path }) => links.has(path)).map(({ path }) => nameOf(path)));
+  const parts = names.size > 0 ? Object.keys(state.base).flatMap((path) => [...upTo(path)]) : [];
+  const gone = [
+    ...found.leftOut.filter(({ why }) => why === "gone").map(({ path }) => path),
+    ...vanished,
+    ...new Set(parts.filter((part) => names.has(nameOf(part)))),
+  ];
+  if (gone.length === 0) return { leftOut: left, unsure: undefined };
+
   const within = (path: RelPath, folder: RelPath) => path === folder || path.startsWith(`${folder}/`);
-  const before = (state.leftOut ?? []).filter((path) => gone.some((at) => within(path, at) || within(at, path)));
-  return [...new Set([...left.filter((path) => known.has(path)), ...before])];
+  const concerned = (path: RelPath) => gone.some((at) => within(path, at) || within(at, path));
+  const before = [...(state.leftOut ?? []), ...(state.unsure?.before ?? [])].filter(concerned);
+  const earlier = state.unsure?.gone.some(concerned) ? state.unsure.arrived : [];
+  return { leftOut: left, unsure: { gone, before: [...new Set(before)], arrived: [...arrived, ...earlier] } };
 }
 
 /**
@@ -239,8 +259,9 @@ function toRemember(found: LocalScan, state: SyncState): RelPath[] {
  *   of a folder it was in: moved and then left out, all since the last pass (#209).
  * - There is a hidden folder that was not there before, and beside it the
  *   whole folder is missing that this path was in: renamed (#217).
+ * - Either of these two was so in the last pass, which saw the path go (#234).
  *
- * `renamedTo` are the hidden folders of the last kind.
+ * `renamedTo` are the hidden folders that are there now.
  */
 function outOfSight(
   missing: RelPath[],
@@ -250,28 +271,33 @@ function outOfSight(
 ): { lostSight: RelPath[]; renamedTo: Set<RelPath> } {
   const renamedTo = new Set<RelPath>();
   if (missing.length === 0) return { lostSight: [], renamedTo };
-  const before = state.leftOut ?? [];
+  const before = [...(state.leftOut ?? []), ...(state.unsure?.before ?? [])];
   // Where capitals do not count, a folder that is back is the one that was left out, however spelled
   const others = config.caseInsensitive ? [] : found.files;
-  const wasLeftOut = insideAny(before.map((path) => ({ path, why: "link" })), others);
+  const hiddenNow = new Set(found.leftOut.filter(({ why }) => why === "hidden").map(({ path }) => path));
+  // Where capitals do count, a hidden folder that is still there is no other one (#235)
+  const wasThere = config.caseInsensitive ? before : before.filter((path) => !hiddenNow.has(path));
+  const wasLeftOut = insideAny(wasThere.map((path) => ({ path, why: "link" })), others);
 
-  const known = knownFrom(state);
-  const arrived = found.leftOut.filter(({ path, why }) => why !== "gone" && !known.has(path));
-  const nameOf = (path: RelPath) => looseKey(path.slice(path.lastIndexOf("/") + 1));
-  const names = new Set(arrived.filter(({ why }) => why !== "hidden").map(({ path }) => nameOf(path)));
-  const hidden = arrived.filter(({ why }) => why === "hidden").map(({ path }) => path);
   const there = new Set(found.files.flatMap((file) => [...upTo(file.path)]));
-  const moved = (path: RelPath) => [...upTo(path)].some((part) => !there.has(part) && names.has(nameOf(part)));
-  const renamed = (path: RelPath) => {
-    const to = hidden.filter((folder) => {
-      const beside = folder.slice(0, folder.lastIndexOf("/") + 1);
-      const end = path.startsWith(beside) ? path.indexOf("/", beside.length) : -1;
-      return end !== -1 && !there.has(path.slice(0, end));
-    });
-    for (const folder of to) renamedTo.add(folder);
-    return to.length > 0;
+  /** Answers whether a missing path may be in one of `arrived`, as far as nothing `isHere` in its place. */
+  const mayBeIn = (arrived: Arrived[], isHere: (path: RelPath) => boolean) => {
+    const names = new Set(arrived.filter(({ hidden }) => !hidden).map(({ path }) => nameOf(path)));
+    const folders = arrived.filter(({ hidden }) => hidden).map(({ path }) => path);
+    return (path: RelPath): boolean => {
+      const renamed = folders.filter((folder) => {
+        const beside = folder.slice(0, folder.lastIndexOf("/") + 1);
+        const end = path.startsWith(beside) ? path.indexOf("/", beside.length) : -1;
+        return end !== -1 && !isHere(path.slice(0, end));
+      });
+      for (const folder of renamed) if (hiddenNow.has(folder)) renamedTo.add(folder);
+      return renamed.length > 0 || [...upTo(path)].some((part) => !isHere(part) && names.has(nameOf(part)));
+    };
   };
-  const lostSight = missing.filter((path) => wasLeftOut(path) || moved(path) || renamed(path));
+  const wasGone = insideAny((state.unsure?.gone ?? []).map((path) => ({ path, why: "gone" })), []);
+  const now = mayBeIn(arrivedNow(found, state), (path) => there.has(path));
+  const then = mayBeIn(state.unsure?.arrived ?? [], (path) => there.has(path) && !wasGone(path));
+  const lostSight = missing.filter((path) => wasLeftOut(path) || now(path) || (wasGone(path) && then(path)));
   return { lostSight, renamedTo };
 }
 
@@ -294,7 +320,8 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
   const found = await host.scan();
   // What has a hidden name does not sync on any side (`isIgnoredPath`), and nobody needs to be told
   const left = found.leftOut.filter(({ why }) => why !== "hidden");
-  const leftOut = insideAny(left, found.files);
+  // But where capitals do not count, a hidden `target` is where `Target` would have to be (#235)
+  const leftOut = insideAny(config.caseInsensitive ? found.leftOut : left, found.files);
   for (const { path, why } of left) excluded.set(path, LEFT_OUT[why]);
   // In step until now, so without this they would count as deleted (#200)
   // Where capitals do not count, a file that was renamed in nothing else is not missing (#230)
@@ -307,6 +334,10 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
     else if (!here.has(place(path))) missing.push(path);
   }
   const { lostSight, renamedTo } = outOfSight(missing, found, state, config);
+  if (config.caseInsensitive) {
+    const inStep = new Set(Object.keys(state.base).flatMap((path) => [...upTo(path)]).map(looseKey));
+    for (const { path, why } of found.leftOut) if (why === "hidden" && inStep.has(looseKey(path))) renamedTo.add(path);
+  }
   for (const folder of renamedTo) excluded.set(folder, LEFT_OUT.hidden);
 
   for (const file of found.files) {
@@ -336,8 +367,13 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
       else excluded.set(path, "could not be read");
     }
   }
-  // A file that vanished between the scan and the hash is simply not there
-  for (const path of [...files.keys()]) if (!manifest.has(path)) files.delete(path);
+  // One that vanished between the scan and the hash is not there. Whether it
+  // was deleted is for the next pass to say, as for what the scan saw go (#234)
+  const vanished = [...files.keys()].filter((path) => !manifest.has(path));
+  for (const path of vanished) {
+    files.delete(path);
+    if (path in state.base && !excluded.has(path)) excluded.set(path, LEFT_OUT.gone);
+  }
 
   const hashes: SyncState["hashes"] = Object.fromEntries(
     [...files.values()]
@@ -345,7 +381,7 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
       .map((f) => [f.path, { size: f.size, modified: f.modified, sha: manifest.get(f.path) as Sha }]),
   );
   const seen = found.files.map((file) => file.path).filter((path) => !isIgnoredPath(path));
-  return { seen, files, manifest, hashes, excluded, leftOut, leftOutPaths: toRemember(found, state), lostSight };
+  return { seen, files, manifest, hashes, excluded, leftOut, remember: toRemember(found, vanished, state), lostSight };
 }
 
 interface RemoteSide {
@@ -626,7 +662,7 @@ async function runAttempt(
     (state.waiting ?? []).every((path) => cannotSync(local, path)) &&
     sameManifest(without(local.manifest, local.excluded), baseHere)
   ) {
-    await host.saveState({ ...state, refEtag, hashes: local.hashes, leftOut: local.leftOutPaths });
+    await host.saveState({ ...state, refEtag, hashes: local.hashes, ...local.remember });
     result.excluded = toReport(local.excluded, local);
     return "done";
   }
@@ -800,7 +836,7 @@ async function saveProgress(at: Attempt, base: Manifest): Promise<void> {
     hashes,
     settled,
     ...(waiting.length > 0 && { waiting }),
-    leftOut: at.local.leftOutPaths,
+    ...at.local.remember,
   };
   at.state = state;
   await at.host.saveState(state);

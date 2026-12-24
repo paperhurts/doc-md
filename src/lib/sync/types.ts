@@ -118,6 +118,20 @@ export interface SyncState {
    * not be taken for deleted.
    */
   leftOut?: RelPath[];
+  /**
+   * Only if the last pass saw something go (`gone`) and left the question to
+   * this one, whether it was deleted. For that, this one has to know what the
+   * last one knew (#234): what was left out in there `before`, and what had
+   * just `arrived`, in which it may be now.
+   */
+  unsure?: { gone: RelPath[]; before: RelPath[]; arrived: Arrived[] };
+}
+
+/** Something that a scan left out, and the one before did not. */
+export interface Arrived {
+  path: RelPath;
+  /** A folder with a name that doc-md hides. */
+  hidden: boolean;
 }
 
 /** Everything the engine needs from outside. */
