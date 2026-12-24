@@ -4,12 +4,17 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 use tokio::sync::Mutex;
 
-fn refuse_streams(path: &str) -> Result<(), String> {
-    let into_a_stream = |part: std::path::Component| {
-        matches!(part, std::path::Component::Normal(name) if name.to_string_lossy().contains(':'))
+/// Names that are none on Windows, and lead somewhere else: into a hidden
+/// stream (`:`, #202), or out of the vault. In a path of the long form
+/// (`\\?\C:\…`) a `/` does not separate names, neither for Rust nor in
+/// Windows' own rules, but `canonicalize` treats it as if it did: what was
+/// checked and what is then opened would be two different files (#231).
+fn refuse_no_names(path: &str) -> Result<(), String> {
+    let no_name = |part: std::path::Component| {
+        matches!(part, std::path::Component::Normal(name) if name.to_string_lossy().contains([':', '/']))
     };
-    if cfg!(windows) && Path::new(path).components().any(into_a_stream) {
-        return Err(format!("A name cannot contain \":\" on Windows: {}", path));
+    if cfg!(windows) && Path::new(path).components().any(no_name) {
+        return Err(format!("A name cannot contain \":\" or \"/\" on Windows: {}", path));
     }
     Ok(())
 }
@@ -26,7 +31,7 @@ fn refuse_streams(path: &str) -> Result<(), String> {
 /// file but a hidden stream of one called `Meeting`: it can be written and
 /// read, and no list ever shows it (#202).
 pub(crate) fn canonicalize_or_parent(path: &str) -> Result<PathBuf, String> {
-    refuse_streams(path)?;
+    refuse_no_names(path)?;
     if let Ok(canon) = fs::canonicalize(path) {
         return Ok(canon);
     }
@@ -74,12 +79,18 @@ pub(crate) fn resolve_within(vault_root: &Path, path: &str) -> Result<PathBuf, S
 /// that a link is a link and not what it leads to (#218), and so that a new
 /// name may differ from the old one in nothing but its capitals (#220).
 pub(crate) fn entry_within(vault_root: &Path, path: &str) -> Result<PathBuf, String> {
-    refuse_streams(path)?;
+    refuse_no_names(path)?;
     let entry = Path::new(path);
     let (Some(folder), Some(name)) = (entry.parent(), entry.file_name()) else {
         return Err(format!("Cannot resolve path: {}", path));
     };
-    Ok(resolve_within(vault_root, &folder.to_string_lossy())?.join(name))
+    let folder = resolve_within(vault_root, &folder.to_string_lossy())?;
+    let entry = folder.join(name);
+    // Whatever the name was: what comes out is one more step down
+    if entry.parent() != Some(folder.as_path()) {
+        return Err(format!("Path is outside the vault: {}", path));
+    }
+    Ok(entry)
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -317,6 +328,32 @@ mod tests {
 
     fn wait<T>(future: impl std::future::Future<Output = T>) -> T {
         tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(future)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_slash_in_a_long_form_path_leads_nowhere() {
+        // In `\\?\C:\…` it is part of a name to Rust, and to Windows, but
+        // `canonicalize` takes it for a separator (#231)
+        let above = fs::canonicalize(unique_temp_dir("slash")).unwrap();
+        let root = above.join("vault");
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(above.join("victim.md"), "not in the vault").unwrap();
+        fs::write(root.join("sub").join("note.md"), "in the vault").unwrap();
+
+        let long = root.to_string_lossy().to_string();
+        assert!(long.starts_with(r"\\?\"));
+        for tail in [r"\x/../../victim.md", r"\x/../../", r"\x/..", r"\sub/note.md", r"\sub/../../victim.md", "/../victim.md"] {
+            let path = format!("{long}{tail}");
+            assert!(entry_within(&root, &path).is_err(), "delete, rename: {path}");
+            assert!(resolve_within(&root, &path).is_err(), "read, write: {path}");
+        }
+        // As it is written everywhere else, a slash is a separator
+        let short = long.trim_start_matches(r"\\?\").to_string();
+        let note = root.join("sub").join("note.md");
+        assert_eq!(resolve_within(&root, &format!("{short}/sub/note.md")), Ok(note.clone()));
+        assert_eq!(entry_within(&root, &format!("{short}/sub/note.md")), Ok(note));
+        let _ = fs::remove_dir_all(&above);
     }
 
     #[test]
