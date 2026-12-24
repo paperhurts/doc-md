@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import Editor from "./Editor.svelte";
-  import { readFile, writeFile, getCurrentVault } from "../services/tauri";
+  import { readFile, getCurrentVault } from "../services/tauri";
   import { resolveImageSrc } from "../services/images";
   import { isTauri } from "../services/env";
   import { stickyStore, labelForPath } from "../stores/stickies.svelte";
@@ -10,9 +10,8 @@
   import { themeStore } from "../stores/theme.svelte";
   import { settingsStore } from "../stores/settings.svelte";
   import { listenEvent } from "../services/events";
-  import { basename, dirname, joinPath, pathKey } from "../services/paths";
-  import { reconcileStickySave } from "../services/stickySync";
-  import { conflictCopyPath } from "../sync/plan";
+  import { pathKey } from "../services/paths";
+  import { saveNote } from "../services/noteSave";
 
   let { path }: { path: string } = $props();
 
@@ -122,13 +121,7 @@
    * changed, the other version is kept beside the note as a copy.
    */
   async function save(typed: string) {
-    const disk = await readFile(path).catch(() => null);
-    const result = reconcileStickySave(lastSeen, typed, disk);
-    if (result.kind === "both") {
-      const copy = conflictCopyPath(basename(path), "another window", new Date(), []);
-      await writeFile(joinPath(dirname(path), copy), result.other);
-    }
-    await writeFile(path, result.text);
+    const { text } = await saveNote(path, lastSeen, typed);
     if (content !== typed) {
       // More was typed meanwhile, and is still to be saved. It continues
       // `typed`, not the merged text: with that as the common ground, the
@@ -136,8 +129,8 @@
       lastSeen = typed;
       return;
     }
-    lastSeen = result.text;
-    content = result.text;
+    lastSeen = text;
+    content = text;
     unsaved = false;
   }
 

@@ -6,6 +6,8 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 const app = vi.hoisted(() => ({
   label: "main",
   calls: [] as unknown[][],
+  /** What the backend says to `is_quitting`. */
+  quitting: async () => false,
   onClose: null as null | ((event: { preventDefault(): void }) => Promise<void>),
   heard: new Map<string, () => Promise<void>>(),
 }));
@@ -15,7 +17,7 @@ vi.mock("./events", () => ({
   listenEvent: async (name: string, cb: () => Promise<void>) => void app.heard.set(name, cb),
 }));
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: async (...call: unknown[]) => void app.calls.push(call),
+  invoke: async (...call: unknown[]) => (call[0] === "is_quitting" ? app.quitting() : void app.calls.push(call)),
 }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
@@ -40,6 +42,8 @@ async function pressX() {
 beforeEach(() => {
   app.label = "main";
   app.calls = [];
+  app.quitting = async () => false;
+  document.body.removeAttribute("inert");
   app.onClose = null;
   app.heard.clear();
   saveAll.mockReset().mockResolvedValue([]);
@@ -103,5 +107,41 @@ describe("Quit", () => {
     await answerQuit(saveAll);
     await app.heard.get("quitting")!();
     expect(app.calls).toEqual([["ready_to_quit", { unsaved: ["your last changes"] }]]);
+  });
+
+  it("nothing can be typed from the question on, until doc-md goes on after all", async () => {
+    const editor = document.body.appendChild(document.createElement("textarea"));
+    editor.focus();
+    const locked = () => document.body.hasAttribute("inert");
+    // Locked before it is saved: what is typed in between would be in neither
+    saveAll.mockImplementation(async () => (expect(locked()).toBe(true), []));
+    await answerQuit(saveAll);
+    expect(locked()).toBe(false);
+    await app.heard.get("quitting")!();
+    expect(saveAll).toHaveBeenCalledOnce();
+    expect(locked()).toBe(true);
+
+    editor.blur(); // what a browser does with an editor that is locked
+    app.heard.get("staying")!();
+    expect(locked()).toBe(false);
+    expect(document.activeElement).toBe(editor);
+    editor.remove();
+  });
+
+  it("is answered by a page that was loading when it was asked", async () => {
+    app.quitting = async () => true;
+    await answerQuit(saveAll);
+    expect(app.calls).toEqual([["ready_to_quit", { unsaved: [] }]]);
+    expect(document.body.hasAttribute("inert")).toBe(true);
+  });
+
+  it("and not if doc-md went on before the answer to that was here", async () => {
+    app.quitting = async () => {
+      app.heard.get("staying")!();
+      return true;
+    };
+    await answerQuit(saveAll);
+    expect(app.calls).toEqual([]);
+    expect(document.body.hasAttribute("inert")).toBe(false);
   });
 });

@@ -31,8 +31,11 @@ export interface LocalFile {
  */
 export interface LocalScan {
   files: LocalFile[];
-  /** A file, or a folder with everything in it: a link, or something that could not be looked at. */
-  leftOut: { path: RelPath; why: "link" | "unreadable" }[];
+  /**
+   * A file, or a folder with everything in it: a link, something that could
+   * not be looked at, or a file that iCloud has moved off the disk (#209).
+   */
+  leftOut: { path: RelPath; why: "link" | "unreadable" | "cloud" }[];
 }
 
 export type HttpMethod = "GET" | "POST" | "PATCH" | "PUT";
@@ -96,6 +99,12 @@ export interface SyncState {
    * if nothing else has moved.
    */
   waiting?: RelPath[];
+  /**
+   * What the last scan left out. If it is gone by the next one (a link that
+   * was renamed, say), that says nothing about the notes in it, and they must
+   * not be taken for deleted.
+   */
+  leftOut?: RelPath[];
 }
 
 /** Everything the engine needs from outside. */

@@ -1305,11 +1305,7 @@ pub async fn sync_delete(
     let vault = bound_vault(&vault_state, &vault).await?;
     blocking(move || {
         let file = files::inside(&vault.root, &path)?;
-        if !files::matches_expected(&file, Some(&expect)) {
-            return Ok(false);
-        }
-        fs::remove_file(&file).map_err(|e| format!("Delete file error: {}", e))?;
-        Ok(true)
+        files::delete_expected(&file, &expect)
     })
     .await
 }

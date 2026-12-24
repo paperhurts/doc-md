@@ -2,7 +2,7 @@
  * Read-only walks over the vault file tree (`VaultEntry[]` from `list_files`).
  */
 import type { VaultEntry } from "../types";
-import { noteExt, pathKey, stripUnc } from "./paths";
+import { noteExt, pathKey, stripUnc, toAbsolute } from "./paths";
 
 /**
  * The tree with every path spelled the way the rest of the app spells it:
@@ -72,6 +72,17 @@ export function folderAsOnDisk(tree: VaultEntry[], relDir: string): string {
       return hit ? hit.name : part;
     })
     .join("/");
+}
+
+/**
+ * A folder that somebody typed (a setting, or in front of a note's name), as
+ * an absolute path spelled the way the disk spells it. Any other spelling
+ * opens the same file as a second note, which neither sync nor a change by
+ * another program finds (#206).
+ */
+export function dirAsOnDisk(tree: VaultEntry[], vaultPath: string, typed: string): string {
+  const relDir = folderAsOnDisk(tree, typed.trim().replace(/\\/g, "/"));
+  return relDir ? toAbsolute(vaultPath, relDir) : vaultPath;
 }
 
 /** A markdown file in the vault tree. */

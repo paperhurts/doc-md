@@ -43,13 +43,30 @@ export function askBeforeReload(hasUnsaved: () => boolean, saveAll: SaveAll): ()
   return () => window.removeEventListener("beforeunload", onBeforeUnload);
 }
 
+/** Whatever had the cursor when the page was locked. */
+let focused: Element | null = null;
+
+/** Take no more typing and clicks in this window, or take them again. */
+function lockPage(locked: boolean) {
+  if (locked && !document.body.hasAttribute("inert")) focused = document.activeElement;
+  document.body.toggleAttribute("inert", locked);
+  if (locked) return;
+  if (focused instanceof HTMLElement) focused.focus();
+  focused = null;
+}
+
 /**
  * Take part in Quit: doc-md ends when every window has answered (`quit.rs`).
  * A window that has something it could not save says so, and the user is asked.
+ *
+ * From the question on, nothing can be typed here: another window may take
+ * its time, and what is typed after the answer would be lost. If doc-md goes
+ * on after all, the backend says so.
  */
 export async function answerQuit(saveAll: SaveAll): Promise<void> {
   if (!isTauri()) return;
-  await listenEvent("quitting", async () => {
+  const answer = async () => {
+    lockPage(true);
     let unsaved: string[];
     try {
       unsaved = await saveAll();
@@ -58,5 +75,14 @@ export async function answerQuit(saveAll: SaveAll): Promise<void> {
       unsaved = ["your last changes"];
     }
     await invoke("ready_to_quit", { unsaved });
+  };
+  let stays = 0;
+  await listenEvent("staying", () => {
+    stays++;
+    lockPage(false);
   });
+  await listenEvent("quitting", answer);
+  // It may have been said before this page could hear it: while it was
+  // loading, or because it was loaded again
+  if ((await invoke("is_quitting")) && stays === 0) await answer();
 }

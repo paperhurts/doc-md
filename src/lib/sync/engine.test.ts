@@ -826,6 +826,7 @@ describe("which files take part", () => {
   it.each([
     ["link", "a link; what it leads to is not synced"],
     ["unreadable", "could not be read"],
+    ["cloud", "in iCloud only at the moment"],
   ] as const)("a folder that is now left out (%s) is left alone on both sides, never taken for deleted (#200)", async (why, reason) => {
     const { github, phone, mac } = await inStep({
       "a.md": "alpha\n",
@@ -901,6 +902,56 @@ describe("which files take part", () => {
     phone.write("a.md", "alpha, edited\n");
     ok(await sync(phone, "iPhone", { caseInsensitive: true }));
     expect(github.text("Projects/Plan.md")).toBe("the plan\n");
+  });
+
+  it("a link does not stop a real folder that is spelled differently, where capitals count (#200)", async () => {
+    const { github, phone } = await inStep({ "a.md": "alpha\n", "Projects/Plan.md": "the plan\n", "Projects/Old.md": "old\n" });
+    phone.leftOut.set("projects", "link");
+    phone.write("Projects/Plan.md", "the plan, edited\n");
+    phone.remove("Projects/Old.md");
+    ok(await sync(phone));
+    expect(github.text("Projects/Plan.md")).toBe("the plan, edited\n");
+    expect(github.paths()).not.toContain("Projects/Old.md");
+  });
+
+  it.each([
+    ["renamed", (mac: MemoryVault) => mac.leftOut.set("Work", "link")],
+    ["taken away", () => {}],
+    ["a folder again, with nothing of it in there", (mac: MemoryVault) => mac.write("Projects/Other.md", "other\n")],
+  ])("a link that is then %s: its notes come back from the repository, and are deleted nowhere (#200)", async (_, change) => {
+    const { github, phone, mac } = await inStep({ "a.md": "alpha\n", "Projects/Plan.md": "the plan\n" });
+    mac.remove("Projects/Plan.md");
+    mac.leftOut.set("Projects", "link");
+    ok(await sync(mac, "Mac"));
+    // Also when passes in between had nothing to do
+    ok(await sync(mac, "Mac"));
+
+    mac.leftOut.clear();
+    change(mac);
+    ok(await sync(mac, "Mac"));
+    expect(github.text("Projects/Plan.md")).toBe("the plan\n");
+    expect(mac.text("Projects/Plan.md")).toBe("the plan\n");
+    ok(await sync(phone));
+    expect(phone.text("Projects/Plan.md")).toBe("the plan\n");
+
+    // From then on they are notes like any other
+    mac.remove("Projects/Plan.md");
+    ok(await sync(mac, "Mac"));
+    expect(github.paths()).not.toContain("Projects/Plan.md");
+  });
+
+  it("the same when the connection fails at that moment", async () => {
+    const { github, mac } = await inStep({ "a.md": "alpha\n", "Projects/Plan.md": "the plan\n" });
+    mac.remove("Projects/Plan.md");
+    mac.leftOut.set("Projects", "link");
+    ok(await sync(mac, "Mac"));
+    mac.leftOut.clear();
+    mac.offline = true;
+    expect((await sync(mac, "Mac")).status).toBe("offline");
+    mac.offline = false;
+    ok(await sync(mac, "Mac"));
+    expect(github.text("Projects/Plan.md")).toBe("the plan\n");
+    expect(mac.text("Projects/Plan.md")).toBe("the plan\n");
   });
 
   it("the preview of a first connect counts nothing in a folder that is left out", async () => {

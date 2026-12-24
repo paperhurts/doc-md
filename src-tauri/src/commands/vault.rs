@@ -11,7 +11,17 @@ use tokio::sync::Mutex;
 /// canonicalization, so any `.`/`..` in it is refused rather than resolved —
 /// on Windows a lexical `..` after a nonexistent component would otherwise
 /// escape the vault before the containment check.
+///
+/// A `:` in a name is refused on Windows. There, `Meeting: plan.md` is not a
+/// file but a hidden stream of one called `Meeting`: it can be written and
+/// read, and no list ever shows it (#202).
 pub(crate) fn canonicalize_or_parent(path: &str) -> Result<PathBuf, String> {
+    let into_a_stream = |part: std::path::Component| {
+        matches!(part, std::path::Component::Normal(name) if name.to_string_lossy().contains(':'))
+    };
+    if cfg!(windows) && Path::new(path).components().any(into_a_stream) {
+        return Err(format!("A name cannot contain \":\" on Windows: {}", path));
+    }
     if let Ok(canon) = fs::canonicalize(path) {
         return Ok(canon);
     }
@@ -289,6 +299,24 @@ mod tests {
 
     fn wait<T>(future: impl std::future::Future<Output = T>) -> T {
         tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(future)
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_colon_never_leads_into_a_hidden_stream() {
+        let root = unique_temp_dir("colon");
+        fs::write(root.join("Meeting"), "").unwrap();
+        // It works, and that is the trap
+        fs::write(root.join("Meeting: plan.md"), "hidden").unwrap();
+        let canonical = fs::canonicalize(&root).unwrap();
+        for dir in [&root, &canonical] {
+            let refused = |name: &str| resolve_within(&canonical, &dir.join(name).to_string_lossy()).unwrap_err();
+            assert!(refused("Meeting: plan.md").contains("cannot contain"), "{}", refused("Meeting: plan.md"));
+            assert!(refused("New: folder\\Plan.md").contains("cannot contain"));
+            // The one after the drive letter is none in a name
+            assert!(resolve_within(&canonical, &dir.join("Plan.md").to_string_lossy()).is_ok());
+        }
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

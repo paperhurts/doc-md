@@ -6,6 +6,10 @@
 //! asked to save, answers with the names of the notes it could not save, and
 //! only then doc-md ends. If something could not be saved, or a window does
 //! not answer, the person decides.
+//!
+//! A window takes no more typing from the moment it is asked ("quitting") until
+//! it hears that doc-md goes on ("staying"): its answer has to stay true, also
+//! while another window takes its time (`answerQuit` in appWindow.ts).
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,8 +28,8 @@ struct Attempt {
     /// Labels of the windows that have not answered yet.
     waiting: HashSet<String>,
     unsaved: Vec<String>,
-    /// The question is on the screen.
-    asked: bool,
+    /// The question is on the screen, and names this many notes.
+    asked: Option<usize>,
 }
 
 /// What an answer, or patience running out, leads to.
@@ -33,20 +37,23 @@ struct Attempt {
 enum Next {
     Wait,
     End,
-    Ask(String),
+    Ask { attempt: u64, question: String },
+    /// "Quit anyway", to a question that is out of date.
+    StartOver,
 }
 
 impl Attempt {
     fn ask(&mut self) -> Next {
-        self.asked = true;
+        self.asked = Some(self.unsaved.len());
         let mut says = String::new();
         if !self.unsaved.is_empty() {
             says += &format!("Could not save {}.\n\n", self.unsaved.join(", "));
         }
         if !self.waiting.is_empty() {
-            says += "doc-md is still busy saving what you typed last.\n\n";
+            says += "doc-md is still busy saving what you typed last.";
+            says += if self.unsaved.is_empty() { " It ends by itself when that is done.\n\n" } else { "\n\n" };
         }
-        Next::Ask(says + "If you quit now, what is not saved is lost.")
+        Next::Ask { attempt: self.number, question: says + "If you quit now, what is not saved is lost." }
     }
 }
 
@@ -71,7 +78,7 @@ impl QuitState {
         }
         attempt.0 += 1;
         let number = attempt.0;
-        attempt.1 = Some(Attempt { number, waiting: windows, unsaved: Vec::new(), asked: false });
+        attempt.1 = Some(Attempt { number, waiting: windows, unsaved: Vec::new(), asked: None });
         Some(number)
     }
 
@@ -88,7 +95,8 @@ impl QuitState {
         } else if open.unsaved.is_empty() {
             // Also when the question is on the screen: there is nothing left to ask
             Next::End
-        } else if open.asked {
+        } else if open.asked.is_some() {
+            // Said when the person answers it: see `insist`
             Next::Wait
         } else {
             open.ask()
@@ -98,14 +106,27 @@ impl QuitState {
     /// Patience has run out for that click.
     fn give_up(&self, number: u64) -> Next {
         match self.lock().1.as_mut() {
-            Some(open) if open.number == number && !open.asked => open.ask(),
+            Some(open) if open.number == number && open.asked.is_none() => open.ask(),
             _ => Next::Wait,
         }
     }
 
-    fn stay(&self) {
+    /// "Quit anyway" was the answer to the question of that click. It is only
+    /// good for what the question said: more may have turned out not to be
+    /// saved since, or doc-md went on and more was typed.
+    fn insist(&self, number: u64) -> Next {
+        match self.lock().1.as_mut() {
+            Some(open) if open.number != number => Next::StartOver,
+            Some(open) if open.asked.is_some_and(|named| open.unsaved.len() > named) => open.ask(),
+            Some(_) => Next::End,
+            None => Next::StartOver,
+        }
+    }
+
+    /// True if doc-md was about to end.
+    fn stay(&self) -> bool {
         self.leaving.store(false, Ordering::SeqCst);
-        self.lock().1 = None;
+        self.lock().1.take().is_some()
     }
 }
 
@@ -130,7 +151,9 @@ pub fn close_main_window(app: AppHandle, state: tauri::State<'_, QuitState>) {
 
 /// The main window is wanted again, so doc-md does not end now.
 pub fn stay(app: &AppHandle) {
-    app.state::<QuitState>().stay();
+    if app.state::<QuitState>().stay() {
+        let _ = app.emit("staying", ());
+    }
 }
 
 /// A window is gone. If it was the last sticky note and the main window was
@@ -163,23 +186,24 @@ pub fn quit(app: &AppHandle) {
 }
 
 fn go_on(app: &AppHandle, next: Next) {
-    let question = match next {
+    let (attempt, question) = match next {
         Next::Wait => return,
         Next::End => return app.exit(0),
-        Next::Ask(question) => question,
+        Next::StartOver => return quit(app),
+        Next::Ask { attempt, question } => (attempt, question),
     };
     // Asked on a thread of its own: a dialog must not hold up the event loop
     let app = app.clone();
     std::thread::spawn(move || {
         use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
-        let quit = app
+        let insists = app
             .dialog()
             .message(question)
             .title("Quit doc-md?")
             .buttons(MessageDialogButtons::OkCancelCustom("Quit anyway".to_string(), "Go back".to_string()))
             .blocking_show();
-        if quit {
-            app.exit(0);
+        if insists {
+            go_on(&app, app.state::<QuitState>().insist(attempt));
         } else {
             crate::show_main_window(&app);
         }
@@ -197,6 +221,13 @@ pub fn ready_to_quit(
     go_on(&app, state.answer(window.label(), unsaved));
 }
 
+/// For a page that has just loaded: "quitting" may have been said before it
+/// could hear it.
+#[tauri::command]
+pub fn is_quitting(state: tauri::State<'_, QuitState>) -> bool {
+    state.lock().1.is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,7 +241,7 @@ mod tests {
     }
 
     fn asks(next: Next, about: &str) {
-        let Next::Ask(question) = next else { panic!("{:?}", next) };
+        let Next::Ask { question, .. } = next else { panic!("{:?}", next) };
         assert!(question.contains(about), "{}", question);
     }
 
@@ -237,7 +268,8 @@ mod tests {
         assert_eq!(state.begin(windows(&["main"])), None);
 
         // "Go back". A late answer does not end doc-md after that, and Quit works again
-        state.stay();
+        assert!(state.stay());
+        assert!(!state.stay());
         assert_eq!(state.answer("main", vec![]), Next::Wait);
         assert_eq!(state.give_up(click), Next::Wait);
         assert!(state.begin(windows(&["main"])).is_some());
@@ -250,8 +282,9 @@ mod tests {
         // A second click does not start the wait over
         assert_eq!(state.begin(windows(&["main"])), None);
         assert_eq!(state.answer("main", names(&["Plan.md"])), Next::Wait);
-        let Next::Ask(question) = state.give_up(click) else { panic!() };
+        let Next::Ask { question, .. } = state.give_up(click) else { panic!() };
         assert!(question.contains("Plan.md") && question.contains("still busy saving"), "{}", question);
+        assert!(!question.contains("ends by itself"), "{}", question);
         // The others answer while the question is on the screen
         assert_eq!(state.answer("sticky-1", names(&["Ideas.md"])), Next::Wait);
         assert_eq!(state.answer("sticky-2", vec![]), Next::Wait);
@@ -259,8 +292,28 @@ mod tests {
         // Nothing but slow: it ends by itself, there is nothing left to decide
         state.stay();
         let slow = state.begin(windows(&["main"])).unwrap();
-        asks(state.give_up(slow), "still busy saving");
+        asks(state.give_up(slow), "ends by itself");
         assert_eq!(state.answer("main", vec![]), Next::End);
+    }
+
+    #[test]
+    fn quit_anyway_is_good_only_for_what_the_question_said() {
+        let state = QuitState::default();
+        let click = state.begin(windows(&["main", "sticky-1"])).unwrap();
+        asks(state.give_up(click), "still busy saving");
+        // It turns out while the question is on the screen
+        assert_eq!(state.answer("main", names(&["Plan.md"])), Next::Wait);
+        asks(state.insist(click), "Plan.md");
+        // Now they know. The other window may go on trying
+        assert_eq!(state.insist(click), Next::End);
+
+        // The main window was brought back meanwhile, and more was typed
+        state.stay();
+        assert_eq!(state.insist(click), Next::StartOver);
+        let next = state.begin(windows(&["main"])).unwrap();
+        assert_eq!(state.insist(click), Next::StartOver);
+        asks(state.give_up(next), "still busy saving");
+        assert_eq!(state.insist(next), Next::End);
     }
 
     #[test]

@@ -3,7 +3,7 @@ import {
   setCurrentVault,
   listFiles,
   readFile,
-  writeFile,
+  saveFile,
   createFile,
   deleteFile,
   renameFile,
@@ -30,12 +30,13 @@ import {
   pathKey,
   stripUnc,
 } from "../services/paths";
-import { sanitizeTitle, timestampName, uniqueFileName } from "../services/noteNames";
+import { legalPath, sanitizeTitle, timestampName, uniqueFileName } from "../services/noteNames";
+import { createFree, saveNote } from "../services/noteSave";
 import { isBlankNote } from "../services/noteCards";
-import { childNames, collectNotes, findEntry, type NoteFile } from "../services/vaultTree";
+import { childNames, collectNotes, dirAsOnDisk, findEntry, type NoteFile } from "../services/vaultTree";
 import { loadSession, saveSession } from "../services/session";
 import { syncDelete, syncDownloadBlob, syncWriteText } from "../services/syncBackend";
-import { toAbsolute } from "../services/paths";
+import { toAbsolute, toRelative } from "../services/paths";
 import { toError } from "../sync/github";
 import type { ApplyResult, LocalChange } from "../sync/types";
 import type { VaultEntry, Backlink, NoteName } from "../types";
@@ -56,7 +57,14 @@ export interface OpenFile {
   /** A new note that is not on disk yet. The first save that has something
    * worth keeping creates the file; an untouched draft leaves nothing behind. */
   draft?: boolean;
+  /** The note was deleted here: a save that was still waiting must not bring it back. */
+  deleted?: boolean;
+  /** Auto-save failed, and the user has been told (#211). */
+  saveFailed?: boolean;
 }
+
+/** What went wrong, in the backend's words. */
+const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 class VaultStore {
   vault = $state<VaultConfig | null>(null);
@@ -106,6 +114,8 @@ class VaultStore {
   private writeQueue: Promise<unknown> = Promise.resolve();
   /** The last write handed to the queue for each path (by `pathKey`), ended or not: see `readNote`. */
   private lastWrite = new Map<string, Promise<unknown>>();
+  /** Counts what was asked to the front: of two notes on their way, the one asked for last gets there. */
+  private asked = 0;
   /** How many notes have been closed and are not saved yet. */
   private closing = 0;
   /** Tail of the downloads sync makes. They take turns too, but not with the writes. */
@@ -135,6 +145,7 @@ class VaultStore {
 
   setActiveFile(path: string) {
     if (this.openFiles.some((f) => f.path === path)) {
+      this.asked++;
       this.activeFilePath = path;
       this.refreshBacklinks();
       this.persistSession();
@@ -218,6 +229,7 @@ class VaultStore {
     this.indexed = false;
     this.vault = config;
     const { vault } = this;
+    const alreadyOpen = [...this.openFiles];
     // Nothing of the vault before may pass for this one's (#193)
     this.tree = [];
     this.listed = false;
@@ -233,6 +245,9 @@ class VaultStore {
       this.listed = true;
       // Reopen first: the note you were in shows up while the index builds
       await this.restoreSession();
+      if (this.vault !== vault) return;
+      // Listed again: nobody told these notes what happened to them meanwhile
+      if (alreadyOpen.length > 0) await this.enqueue(() => this.showAsOnDisk(alreadyOpen));
       if (this.vault !== vault) return;
     } else {
       this.error = `The notes in this folder could not be listed: ${problem}`;
@@ -311,10 +326,8 @@ class VaultStore {
     const { vault } = this;
     if (!vault) return;
     const saved = loadSession(vault.path);
-    // Opened while the vault was being listed: that one stays in front
-    const wanted = this.activeFilePath;
     if (!saved || saved.open.length === 0) {
-      if (wanted) this.persistSession();
+      if (this.activeFilePath) this.persistSession();
       return;
     }
 
@@ -324,13 +337,12 @@ class VaultStore {
       for (const path of saved.open) {
         // Deleted or renamed while the app was closed: skip it quietly
         const note = onDisk.get(pathKey(path));
-        if (note) await this.tryOpen(path, note.name);
+        // Behind the others: the user may be typing in a note already (#193)
+        if (note) await this.tryOpen(path, note.name, false);
         if (this.vault !== vault) return;
+        if (path === saved.active && this.openAt(path)) this.activeFilePath ??= path;
       }
-      const active = wanted ?? saved.active;
-      if (active && this.openFiles.some((f) => f.path === active)) {
-        this.activeFilePath = active;
-      }
+      this.activeFilePath ??= this.openFiles[this.openFiles.length - 1]?.path ?? null;
     } finally {
       this.restoringSession = false;
     }
@@ -339,11 +351,11 @@ class VaultStore {
 
   // ------------------------------------------------------------ write queue
 
-  /** Run `task` once every earlier write has finished. `path`: the note it writes. */
-  private enqueue<T>(task: () => Promise<T>, path?: string): Promise<T> {
+  /** Run `task` once every earlier write has finished. `paths`: the notes it writes. */
+  private enqueue<T>(task: () => Promise<T>, ...paths: string[]): Promise<T> {
     const run = this.writeQueue.then(task);
     this.writeQueue = run.catch(() => {});
-    if (path !== undefined) this.lastWrite.set(pathKey(path), this.writeQueue);
+    for (const path of paths) this.lastWrite.set(pathKey(path), this.writeQueue);
     return run;
   }
 
@@ -384,8 +396,19 @@ class VaultStore {
       path,
       setTimeout(() => {
         this.saveTimers.delete(path);
-        this.saveFile(path).catch((e) => console.error("[vault] auto-save failed:", e));
+        this.saveFile(path).catch((e) => this.autoSaveFailed(path, e));
       }, settingsStore.settings.autoSaveDelay),
+    );
+  }
+
+  /** Say so, but not again with every key (#211). */
+  private autoSaveFailed(path: string, e: unknown) {
+    console.error("[vault] auto-save failed:", e);
+    const file = this.openAt(path);
+    if (!file || file.saveFailed) return;
+    file.saveFailed = true;
+    void dialogStore.alert(
+      `${file.name} could not be saved: ${reason(e)}. What you typed is still here, and doc-md tries again when you go on typing.`,
     );
   }
 
@@ -447,31 +470,51 @@ class VaultStore {
     if (file) await this.enqueue(() => this.persist(file), file.path);
   }
 
-  /** Write one open note to disk if it has anything new, then re-index it. */
+  /**
+   * Write one open note to disk if it has anything new, then re-index it. If
+   * somebody else has written to it since we last looked, the note then shows
+   * both (`saveNote`, #203).
+   */
   private async persist(file: OpenFile) {
-    const written = file.content;
+    if (file.deleted) return;
+    const typed = file.content;
+    let text = typed;
     if (file.draft) {
       // Nothing typed yet: no file
-      if (isBlankNote(written)) return;
+      if (isBlankNote(typed)) return;
       // The name was free when the draft opened; it may be taken by now
-      this.retarget(file, await this.createFree(file.path, () => written));
-    } else if (written === file.lastSynced) {
+      this.retarget(file, await createFree(file.path, () => typed));
+    } else if (typed === file.lastSynced) {
       // Unchanged: writing anyway would only bump the note's "last edited"
       file.dirty = false;
       return;
     } else {
-      await writeFile(file.path, written);
+      const saved = await saveNote(file.path, file.lastSynced, typed);
+      text = saved.text;
+      if (saved.copy) {
+        void dialogStore.alert(
+          `${file.name} was changed somewhere else at the same time, in the same lines. The note has your text; the other version is in "${basename(saved.copy)}", next to it.`,
+        );
+        // The phone has no file watcher that would list it. Not waited for:
+        // it takes its turn on the write queue, and this is on it
+        this.refreshFromDisk().catch((e) => console.error("[vault] refresh failed:", e));
+      }
     }
-    file.lastSynced = written;
-    // Keep dirty if the user typed while the write was in flight
-    file.dirty = file.content !== written;
+    file.saveFailed = false;
+    // If the user typed while the write was in flight, there is more to save.
+    // It continues `typed`, not what the file holds now: with that as the
+    // common ground, the next save would take the other side's lines for
+    // deleted here
+    file.dirty = file.content !== typed;
+    file.lastSynced = file.dirty ? typed : text;
+    if (!file.dirty) file.content = text;
 
     if (file.draft) {
       file.draft = false;
       await this.refreshTree();
       this.persistSession();
     }
-    await this.reindex(file.path, written);
+    await this.reindex(file.path, text);
   }
 
   /** Update the indexes for a note we just wrote. */
@@ -491,26 +534,42 @@ class VaultStore {
 
   /** Point an open note at a new path. */
   private retarget(file: OpenFile, newPath: string) {
-    if (file.path === newPath) return;
-    if (this.activeFilePath === file.path) this.activeFilePath = newPath;
+    const oldPath = file.path;
+    if (oldPath === newPath) return;
+    if (this.activeFilePath === oldPath) this.activeFilePath = newPath;
     file.path = newPath;
     file.name = basename(newPath);
+    // Its auto-save would look for the note under the old path (#208)
+    if (this.saveTimers.has(oldPath)) {
+      this.cancelSave(oldPath);
+      this.scheduleSave(newPath);
+    }
+  }
+
+  /** The open note at `path`, however that is written. */
+  private openAt(path: string): OpenFile | undefined {
+    return this.openFiles.find((f) => pathKey(f.path) === pathKey(path));
+  }
+
+  /** The open notes that go along when `path`, a note or a folder, is moved or deleted. */
+  private openBelow(path: string): OpenFile[] {
+    const key = pathKey(path);
+    return this.openFiles.filter((f) => pathKey(f.path) === key || pathKey(f.path).startsWith(`${key}/`));
   }
 
   /**
-   * Create a note at `path`, or at the first numbered variant of it that is
-   * free. Resolves to where it is. Looking for the name and taking it are one
-   * step in the backend, so nothing that is there is ever written over (#198).
+   * On the write queue, so that nothing of ours is half-way through: have
+   * these open notes show what their files hold now, except where something
+   * was typed. The next save brings that together with the file.
    */
-  private async createFree(path: string, contentFor: (path: string) => string): Promise<string> {
-    const dir = dirname(path);
-    const stem = noteStem(path);
-    const ext = noteExt(path);
-    let candidate = path;
-    for (let n = 2; !(await createFile(candidate, contentFor(candidate))); n++) {
-      candidate = joinPath(dir, `${stem} ${n}${ext}`);
+  private async showAsOnDisk(files: OpenFile[]) {
+    for (const file of files) {
+      if (file.draft || file.dirty) continue;
+      const content = await readFile(file.path).catch(() => null);
+      if (content === null || file.dirty || content === file.lastSynced) continue;
+      file.content = content;
+      file.lastSynced = content;
     }
-    return candidate;
   }
 
   /** Names already in use in a folder, open drafts included. */
@@ -532,23 +591,30 @@ class VaultStore {
 
   // ------------------------------------------------------- delete / rename
 
-  /** Delete a note (or, from the desktop tree, a folder). Resolves false if the delete failed. */
+  /**
+   * Delete a note (or, from the desktop tree, a folder). Open notes are closed
+   * only once their files are gone. If that fails, they stay as they are, the
+   * user is told, and this resolves to false.
+   */
   async deleteNote(path: string): Promise<boolean> {
-    const open = this.openFiles.find((f) => f.path === path);
+    const { vault } = this;
+    const note = this.openAt(path);
     const isDir = findEntry(this.tree, path)?.is_dir ?? false;
-
-    // Drop the buffer and its pending save first: a save landing after the
-    // delete would bring the file straight back
-    this.cancelSave(path);
-    if (open) this.dropOpenFile(path);
-
-    if (!open?.draft) {
-      try {
-        await this.enqueue(() => deleteFile(path), path);
-      } catch (e) {
-        console.error("Failed to delete note:", e);
-        return false;
-      }
+    try {
+      await this.enqueue(async () => {
+        // A new note may have been saved, and got its final name, just now
+        path = note?.path ?? path;
+        if (!note?.draft) await deleteFile(path);
+        for (const file of this.openBelow(path)) {
+          this.cancelSave(file.path);
+          file.deleted = true;
+          this.dropOpenFile(file.path);
+        }
+      }, path);
+    } catch (e) {
+      console.error("Failed to delete note:", e);
+      if (!this.hasLeft(vault)) void dialogStore.alert(`${basename(path)} could not be deleted: ${reason(e)}`);
+      return false;
     }
 
     if (isDir) {
@@ -569,31 +635,30 @@ class VaultStore {
   }
 
   /**
-   * Rename (or move) a note. Edits still waiting on auto-save are written
-   * under the old name first. Never replaces an existing file: the backend
-   * refuses, and this resolves false.
+   * Rename (or move) a note or a folder. Edits still waiting on auto-save are
+   * written under the old name first, and the open notes go along. Never
+   * replaces an existing file: the backend refuses, and this resolves false.
    */
   async renameNote(oldPath: string, newPath: string): Promise<boolean> {
-    const openFile = this.openFiles.find((f) => f.path === oldPath);
-
-    if (openFile?.draft) {
-      // Not on disk yet: only the name it will be saved under changes
-      this.cancelSave(oldPath);
-      this.retarget(openFile, newPath);
-      if (openFile.dirty) this.scheduleSave(newPath);
-      return true;
-    }
-
+    const openFile = this.openAt(oldPath);
     const isNote = !(findEntry(this.tree, oldPath)?.is_dir ?? false) && noteExt(oldPath) !== "";
+    let onDisk = true;
     try {
-      if (openFile) await this.flush(oldPath);
-      await this.enqueue(() => renameFile(oldPath, newPath), oldPath);
+      for (const file of this.openBelow(oldPath)) if (!file.draft) await this.flush(file.path);
+      await this.enqueue(async () => {
+        // A new note may have been saved, and got its final name, just now
+        oldPath = openFile?.path ?? oldPath;
+        // Not on disk yet: only the name it will be saved under changes
+        onDisk = !openFile?.draft;
+        if (onDisk) await renameFile(oldPath, newPath);
+        // Before anything else is written: it has to go to the new place
+        for (const file of this.openBelow(oldPath)) this.retarget(file, newPath + file.path.slice(oldPath.length));
+      }, oldPath, newPath);
     } catch (e) {
       console.error("Failed to rename note:", e);
       return false;
     }
-
-    if (openFile) this.retarget(openFile, newPath);
+    if (!onDisk) return true;
 
     if (isNote && noteExt(newPath) !== "") {
       // Move the note's index entries instead of re-reading the whole vault
@@ -718,18 +783,18 @@ class VaultStore {
       try {
         const content = await this.readNote(filePath);
         if (this.vault !== vault) return;
-        await linkIndex.indexFile(filePath, content);
-        const parts = filePath.replace(/\\/g, "/").split("/");
-        searchIndex.updateFile(filePath, parts[parts.length - 1] ?? "", content);
 
         // Update open file content if changed externally. Skip when the read
         // matches what we last wrote — that's the watcher echoing our own
         // save, and pushing it into the editor disturbs the user for nothing.
-        const openFile = this.openFiles.find((f) => f.path === filePath);
+        const openFile = this.openAt(filePath);
         if (openFile && !openFile.dirty && content !== openFile.lastSynced) {
           openFile.content = content;
           openFile.lastSynced = content;
         }
+
+        await linkIndex.indexFile(filePath, content);
+        searchIndex.updateFile(filePath, basename(filePath), content);
       } catch {
         // File was likely deleted
         if (this.vault !== vault) return;
@@ -766,20 +831,8 @@ class VaultStore {
       searchIndex.updateFile(path, basename(path), linkIndex.getContent(path) ?? "");
     }
 
-    for (const file of [...this.openFiles]) {
-      if (file.draft) continue;
-      if (!findEntry(this.tree, file.path)) {
-        // Deleted outside the app. Text typed since then is kept (the next
-        // save writes the note back); otherwise the note closes.
-        if (!file.dirty) this.dropOpenFile(file.path);
-        continue;
-      }
-      const content = linkIndex.getContent(file.path);
-      if (content !== undefined && !file.dirty && content !== file.lastSynced) {
-        file.content = content;
-        file.lastSynced = content;
-      }
-    }
+    await this.enqueue(() => this.updateOpenNotes(vault));
+    if (this.vault !== vault) return;
 
     if (changed.length || removed.length) {
       this.noteNames = linkIndex.getAllNoteNames();
@@ -787,6 +840,25 @@ class VaultStore {
     }
     this.refreshBacklinks();
     this.persistSession();
+  }
+
+  /**
+   * `refreshFromDisk` for the open notes. What was listed and read there is
+   * older by now than what sync, a rename or the first save of a new note may
+   * have written (#207). So it only says which notes to look at again, here on
+   * the write queue, where none of these can happen meanwhile.
+   */
+  private async updateOpenNotes(vault: VaultConfig) {
+    const missing = () => this.openFiles.filter((f) => !f.draft && !findEntry(this.tree, f.path));
+    // "Could not look" is not "gone"
+    if (missing().length > 0 && (await this.refreshTree()) !== null) return;
+    if (this.vault !== vault) return;
+    // Deleted outside the app. Text typed since then is kept (the next save
+    // writes the note back); otherwise the note closes
+    for (const file of missing()) if (!file.dirty) this.dropOpenFile(file.path);
+    await this.showAsOnDisk(
+      this.openFiles.filter((f) => (linkIndex.getContent(f.path) ?? f.lastSynced) !== f.lastSynced),
+    );
   }
 
   // ------------------------------------------------------------------- sync
@@ -892,25 +964,38 @@ class VaultStore {
   /**
    * Create a note in `folder` (absolute dir path inside the vault; defaults
    * to the vault root — e.g. the file tree's per-folder "New note") and open
-   * it. An existing note is never written over: a taken name gets a number.
-   * Resolves to the new note's path, or null on failure.
+   * it. `name` is what the user typed: it may lead into a folder
+   * ("Work/Plan"), and what no file name can have is taken out (#202). An
+   * existing note is never written over: a taken name gets a number.
+   * Resolves to the new note's path, or null on failure; the user is told.
    */
   async createNote(name: string, template?: string, folder?: string): Promise<string | null> {
-    if (!this.vault) return null;
-    const dir = folder ?? this.vault.path;
-    const ext = noteExt(name) || ".md";
-    const stem = name.slice(0, name.length - noteExt(name).length);
+    const { vault } = this;
+    if (!vault) return null;
+    const folders = legalPath(name);
+    const last = folders.pop();
+    if (!last) {
+      void dialogStore.alert(`A note cannot be called "${name}".`);
+      return null;
+    }
+    let dir = folder ?? vault.path;
+    if (folders.length > 0) {
+      const typedDir = [toRelative(vault.path, dir) ?? "", ...folders].join("/");
+      dir = dirAsOnDisk(this.tree, vault.path, typedDir);
+    }
     try {
-      const fileName = uniqueFileName(stem, ext, this.namesIn(dir));
-      const filePath = await this.createFree(joinPath(dir, fileName), (path) =>
+      const fileName = uniqueFileName(noteStem(last), noteExt(last) || ".md", this.namesIn(dir));
+      const filePath = await createFree(joinPath(dir, fileName), (path) =>
         applyTemplate(template ?? NEW_NOTE_TEMPLATE, getTemplateVars(noteStem(path))),
       );
       this.announceChange();
       await this.refreshTree();
+      if (this.hasLeft(vault)) return null;
       await this.openFile(filePath, basename(filePath));
       return filePath;
     } catch (e) {
       console.error("Failed to create note:", e);
+      if (!this.hasLeft(vault)) void dialogStore.alert(`"${name}" could not be created: ${reason(e)}`);
       return null;
     }
   }
@@ -918,8 +1003,7 @@ class VaultStore {
   /** Folder new quick notes go to (Settings → quick-notes folder; "" = the vault itself). */
   quickNoteDir(): string | null {
     if (!this.vault) return null;
-    const parts = settingsStore.settings.quickNoteFolder.split(/[/\\]/).filter(Boolean);
-    return joinPath(this.vault.path, ...parts);
+    return dirAsOnDisk(this.tree, this.vault.path, settingsStore.settings.quickNoteFolder);
   }
 
   /**
@@ -933,6 +1017,7 @@ class VaultStore {
     const name = uniqueFileName(timestampName(), ".md", this.namesIn(dir));
     const path = joinPath(dir, name);
     this.openFiles.push({ path, name, content, dirty: false, lastSynced: content, draft: true });
+    this.asked++;
     this.activeFilePath = path;
     this.refreshBacklinks();
     return this.openFiles[this.openFiles.length - 1];
@@ -955,11 +1040,8 @@ class VaultStore {
         return true;
       }
       await this.enqueue(async () => {
-        const current = await readFile(path);
-        const next = edit(current);
-        if (next === current) return;
-        await writeFile(path, next);
-        await this.reindex(path, next);
+        const text = await this.rewrite(path, edit);
+        if (text !== null) await this.reindex(path, text);
       }, path);
       return true;
     } catch (e) {
@@ -968,11 +1050,25 @@ class VaultStore {
     }
   }
 
+  /**
+   * On the write queue: change the text of a note that is not open. Resolves
+   * to the new text, or to null if `edit` leaves it as it is. If somebody
+   * else writes to it in between, `edit` gets their text (#203).
+   */
+  private async rewrite(path: string, edit: (content: string) => string): Promise<string | null> {
+    for (;;) {
+      const current = await readFile(path);
+      const next = edit(current);
+      if (next === current) return null;
+      if ((await saveFile(path, next, current)).kind === "saved") return next;
+    }
+  }
+
   /** Create today's daily note if it is not there (no UI open). */
   private async ensureDailyNote(): Promise<{ filePath: string; fileName: string } | null> {
     if (!this.vault) return null;
-    const folder = settingsStore.settings.dailyNoteFolder;
-    const { filePath, fileName, title } = getDailyNotePath(this.vault.path, folder);
+    const folder = dirAsOnDisk(this.tree, this.vault.path, settingsStore.settings.dailyNoteFolder);
+    const { filePath, fileName, title } = getDailyNotePath(folder, "");
     if (await createFile(filePath, applyTemplate(DAILY_NOTE_TEMPLATE, getTemplateVars(title)))) {
       this.announceChange();
       await this.refreshTree();
@@ -981,12 +1077,13 @@ class VaultStore {
   }
 
   async openDailyNote() {
+    const { vault } = this;
     try {
       const note = await this.ensureDailyNote();
-      if (note) await this.openFile(note.filePath, note.fileName);
+      if (note && !this.hasLeft(vault)) await this.openFile(note.filePath, note.fileName);
     } catch (e) {
       console.error("Failed to open daily note:", e);
-      void dialogStore.alert(`Today's daily note could not be created: ${e}`);
+      if (!this.hasLeft(vault)) void dialogStore.alert(`Today's daily note could not be created: ${reason(e)}`);
     }
   }
 
@@ -997,14 +1094,14 @@ class VaultStore {
    * never fights the editor.
    */
   async appendToNote(path: string, text: string) {
-    const file = this.openFiles.find((f) => f.path === path);
+    const file = this.openAt(path);
     if (file) {
       file.content = file.content + text;
       file.dirty = true;
-      await this.saveFile(path);
+      await this.saveFile(file.path);
       return;
     }
-    await this.enqueue(async () => writeFile(path, (await readFile(path)) + text), path);
+    await this.enqueue(() => this.rewrite(path, (content) => content + text), path);
     this.announceChange();
   }
 
@@ -1016,7 +1113,7 @@ class VaultStore {
       if (note) await this.appendToNote(note.filePath, text);
     } catch (e) {
       console.error("Failed to append to daily note:", e);
-      void dialogStore.alert(`Nothing could be added to today's daily note: ${e}`);
+      void dialogStore.alert(`Nothing could be added to today's daily note: ${reason(e)}`);
     }
   }
 
@@ -1043,6 +1140,7 @@ class VaultStore {
       await this.createNote(noteName, templateContent);
     } catch (e) {
       console.error("Failed to create from template:", e);
+      void dialogStore.alert(`${basename(templatePath)} could not be read: ${reason(e)}`);
     }
   }
 
@@ -1060,7 +1158,7 @@ class VaultStore {
       return null;
     } catch (e) {
       console.error("[vault] refreshTree error:", e);
-      return e instanceof Error ? e.message : String(e);
+      return reason(e);
     }
   }
 
@@ -1100,16 +1198,20 @@ class VaultStore {
 
   /** Open a note, or bring it to the front. If it cannot be read, the user is told (#201). */
   async openFile(path: string, name: string) {
-    const problem = await this.tryOpen(path, name);
+    const problem = await this.tryOpen(path, name, true);
     if (problem !== null) void dialogStore.alert(`${name} could not be opened: ${problem}`);
   }
 
-  /** The same without a message: resolves to what went wrong, or null. */
-  private async tryOpen(path: string, name: string): Promise<string | null> {
+  /**
+   * The same without a message: resolves to what went wrong, or null. In
+   * front only if `front`, and if nothing else was asked for while it was read.
+   */
+  private async tryOpen(path: string, name: string, front: boolean): Promise<string | null> {
     path = stripUnc(path);
-    const existing = this.openFiles.find((f) => f.path === path);
+    const asked = front ? ++this.asked : -1;
+    const existing = this.openAt(path);
     if (existing) {
-      this.activeFilePath = path;
+      if (front) this.activeFilePath = existing.path;
       this.refreshBacklinks();
       this.persistSession();
       return null;
@@ -1120,26 +1222,27 @@ class VaultStore {
       const content = await this.readNote(path);
       // Another vault was opened: this note is not one of its notes
       if (!this.isOpen(vault)) return null;
-      if (!this.openFiles.some((f) => f.path === path)) {
-        this.openFiles.push({ path, name, content, dirty: false, lastSynced: content });
-      }
-      this.activeFilePath = path;
+      if (!this.openAt(path)) this.openFiles.push({ path, name, content, dirty: false, lastSynced: content });
+      if (asked === this.asked) this.activeFilePath = this.openAt(path)?.path ?? null;
       this.refreshBacklinks();
       this.persistSession();
       return null;
     } catch (e) {
       console.error("[vault] openFile error:", e);
-      return e instanceof Error ? e.message : String(e);
+      // Refused because another vault is being opened: not worth a word (#201)
+      return this.hasLeft(vault) ? null : reason(e);
     }
   }
 
   /** Open a note as the only open one: the phone shows one note at a time. */
   async openOnly(path: string, name: string) {
-    const target = stripUnc(path);
-    for (const other of [...this.openFiles]) {
-      if (other.path !== target) this.closeFile(other.path);
-    }
+    const closeAllBut = (front: string | null) => {
+      for (const other of [...this.openFiles]) if (other.path !== front) this.closeFile(other.path);
+    };
+    closeAllBut(this.openAt(path)?.path ?? null);
     await this.openFile(path, name);
+    // Another one may have been tapped meanwhile
+    closeAllBut(this.activeFilePath);
   }
 
   async navigateToNote(noteName: string) {
@@ -1169,7 +1272,7 @@ class VaultStore {
           console.error("[vault] save on close failed:", e);
           if (!this.isOpen(vault)) return;
           this.reopen(file);
-          void dialogStore.alert(`Could not save ${file.name}: ${e}. It is open again, with what you typed.`);
+          void dialogStore.alert(`Could not save ${file.name}: ${reason(e)}. It is open again, with what you typed.`);
         })
         .finally(() => this.closing--);
     }
@@ -1181,6 +1284,11 @@ class VaultStore {
   /** `vault` is still the open one, perhaps listed again since (`listAgain`). */
   private isOpen(vault: VaultConfig | null): boolean {
     return this.vault?.path === vault?.path;
+  }
+
+  /** Another vault is being opened, or is open by now: nothing about `vault` is worth a message any more. */
+  private hasLeft(vault: VaultConfig | null): boolean {
+    return this.handingOver || !this.isOpen(vault);
   }
 
   /** Put a closed note back, as it was: it could not be saved. */

@@ -11,7 +11,7 @@ mod watcher;
 
 use commands::{
     create_directory, create_file, delete_file, get_current_vault, list_files, read_file, read_files,
-    rename_file, set_current_vault, write_binary_file, write_file,
+    rename_file, save_file, set_current_vault, write_binary_file,
 };
 use commands::vault::VaultState;
 use keep_import::{
@@ -167,7 +167,7 @@ pub fn run() {
             list_files,
             read_file,
             read_files,
-            write_file,
+            save_file,
             create_file,
             write_binary_file,
             delete_file,
@@ -184,6 +184,8 @@ pub fn run() {
             trigger_capture,
             #[cfg(desktop)]
             quit::ready_to_quit,
+            #[cfg(desktop)]
+            quit::is_quitting,
             #[cfg(desktop)]
             quit::close_main_window,
             set_capture_shortcut,

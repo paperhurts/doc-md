@@ -1,5 +1,5 @@
 use super::vault::{resolve_within, VaultState};
-use crate::sync::files::{write_new, NewFileError};
+use crate::sync::files::{save_over, write_new, NewFileError, Saved};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
@@ -150,18 +150,17 @@ pub async fn read_files(
     Ok(read_many(&vault_root, &file_paths))
 }
 
+/// Save a note, but only over `seen`, the text it had when the page last looked
+/// (`save_over`). For a note that is not there, there is `create_file`.
 #[tauri::command]
-pub async fn write_file(
+pub async fn save_file(
     file_path: String,
     content: String,
+    seen: String,
     vault_state: tauri::State<'_, VaultState>,
-) -> Result<(), String> {
+) -> Result<Saved, String> {
     let validated = vault_state.validate_path(&file_path).await?;
-    // Ensure parent directory exists
-    if let Some(parent) = validated.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("Create dir error: {}", e))?;
-    }
-    fs::write(&validated, content).map_err(|e| format!("Write error: {}", e))
+    save_over(&validated, &seen, &content)
 }
 
 /// Create a file, never replacing anything: false, and nothing is written, if
@@ -308,16 +307,28 @@ pub(crate) mod tests {
 
     /// Let nobody list this folder, or everybody again.
     pub(crate) fn forbid(dir: &std::path::Path, forbidden: bool) {
+        deny(dir, "RD", 0o000, forbidden);
+    }
+
+    /// Let nobody create a file in this folder, or everybody again.
+    pub(crate) fn forbid_new(dir: &std::path::Path, forbidden: bool) {
+        deny(dir, "WD", 0o555, forbidden);
+    }
+
+    fn deny(dir: &std::path::Path, right: &str, mode: u32, forbidden: bool) {
+        // One of the two is for the other system
+        let _ = (right, mode);
         #[cfg(windows)]
         {
-            let rule = if forbidden { ["/deny", "*S-1-1-0:(RD)"] } else { ["/remove:d", "*S-1-1-0"] };
+            let everybody = format!("*S-1-1-0:({right})");
+            let rule = if forbidden { ["/deny", everybody.as_str()] } else { ["/remove:d", "*S-1-1-0"] };
             let done = std::process::Command::new("icacls").arg(dir).args(rule).output().unwrap();
             assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
         }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(dir, fs::Permissions::from_mode(if forbidden { 0o000 } else { 0o755 })).unwrap();
+            fs::set_permissions(dir, fs::Permissions::from_mode(if forbidden { mode } else { 0o755 })).unwrap();
         }
     }
 

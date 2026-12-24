@@ -39,7 +39,7 @@ export class MemoryVault implements SyncHost {
   /** Files that exist but cannot be read right now (locked by another program, no permission). */
   unreadable = new Set<RelPath>();
   /** Files or folders that the scan leaves out, with everything in them: a link, or not to be looked at. */
-  leftOut = new Map<RelPath, "link" | "unreadable">();
+  leftOut = new Map<RelPath, LocalScan["leftOut"][number]["why"]>();
   /** Sizes to report from the scan instead of the real ones (a "60 MB" file without 60 MB). */
   reportedSize = new Map<RelPath, number>();
   /** Every change made to the vault by sync, in order. */

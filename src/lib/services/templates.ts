@@ -1,6 +1,7 @@
 /**
  * Daily notes and template engine.
  */
+import { joinPath } from "./paths";
 
 /** Replace template variables in content. */
 export function applyTemplate(template: string, vars: Record<string, string>): string {
@@ -31,16 +32,19 @@ export function getTemplateVars(title: string): Record<string, string> {
   return { date, time, title, datetime: `${date} ${time}`, year, month, day };
 }
 
-/** Get today's daily note filename ("today" being the user's local date). */
+/**
+ * Get today's daily note filename ("today" being the user's local date).
+ * `folder` is what stands in Settings, with either slash, more of them than
+ * needed, or empty for the vault itself (#206).
+ */
 export function getDailyNotePath(vaultPath: string, folder = "daily"): {
   filePath: string;
   fileName: string;
   title: string;
 } {
   const dateStr = formatLocalDate(new Date());
-  const sep = vaultPath.includes("\\") ? "\\" : "/";
   const fileName = `${dateStr}.md`;
-  const filePath = `${vaultPath}${sep}${folder}${sep}${fileName}`;
+  const filePath = joinPath(vaultPath, ...folder.split(/[/\\]/).filter(Boolean), fileName);
   return { filePath, fileName, title: dateStr };
 }
 

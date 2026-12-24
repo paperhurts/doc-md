@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { sanitizeTitle, timestampName, isTimestampName, uniqueFileName } from "./noteNames";
+import { legalPath, sanitizeTitle, timestampName, isTimestampName, uniqueFileName } from "./noteNames";
 
 describe("sanitizeTitle", () => {
   it("keeps ordinary titles as typed", () => {
@@ -49,6 +49,30 @@ describe("sanitizeTitle", () => {
     const emoji = sanitizeTitle("🛒".repeat(100));
     expect(new TextEncoder().encode(emoji).length).toBeLessThanOrEqual(200);
     expect([...emoji].every((c) => c === "🛒")).toBe(true);
+  });
+});
+
+describe("legalPath: a name as typed, perhaps with folders in front (#202)", () => {
+  it.each([
+    ["Meeting: plan.md", ["Meeting plan.md"]],
+    ["what?.md", ["what.md"]],
+    ["Work/Q1: goals", ["Work", "Q1 goals"]],
+    ["Work\\Plan", ["Work", "Plan"]],
+    // Allowed in a file name; only a link cannot have them
+    ["C# [draft] ^1.md", ["C# [draft] ^1.md"]],
+    ["../../secret", ["secret"]],
+    ["C:\\Windows\\x", ["C", "Windows", "x"]],
+    ["nul.md", ["nul_.md"]],
+    ["???", []],
+    ["", []],
+  ])("%s", (typed, parts) => {
+    expect(legalPath(typed)).toEqual(parts);
+  });
+
+  it("a name that is too long keeps its ending (#210)", () => {
+    const [name] = legalPath(`${"ä".repeat(300)}.md`);
+    expect(new TextEncoder().encode(name).length).toBeLessThanOrEqual(200);
+    expect(name).toMatch(/^ä+\.md$/);
   });
 });
 

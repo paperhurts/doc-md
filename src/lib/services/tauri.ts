@@ -47,12 +47,19 @@ export async function readFiles(filePaths: string[]): Promise<FileRead[]> {
   return await invoke("read_files", { filePaths });
 }
 
-export async function writeFile(filePath: string, content: string): Promise<void> {
-  if (!isTauri()) return mockBackend.writeFile(filePath, content);
-  return await invoke("write_file", { filePath, content });
+/** What came of `saveFile`: `changed` and `gone` mean that nothing was written. */
+export type SaveAnswer = { kind: "saved" } | { kind: "changed"; text: string } | { kind: "gone" };
+
+/**
+ * Write a note, but only if it still holds `seen`, the text it had when the
+ * page last looked. If it holds something else by now, the answer is that
+ * text. `saveNote` (noteSave.ts) knows what to do then; use it instead.
+ */
+export async function saveFile(filePath: string, content: string, seen: string): Promise<SaveAnswer> {
+  if (!isTauri()) return mockBackend.saveFile(filePath, content, seen);
+  return await invoke("save_file", { filePath, content, seen });
 }
 
-/** Write binary content (base64-encoded) — used for pasted images. */
 /**
  * Create a file, unless something has that name already: resolves to false
  * then, and nothing is written. Also when what is there cannot be read (#198).
@@ -62,6 +69,7 @@ export async function createFile(filePath: string, content: string): Promise<boo
   return await invoke("create_file", { filePath, content });
 }
 
+/** Write binary content (base64-encoded) — used for pasted images. */
 export async function writeBinaryFile(filePath: string, contentsBase64: string): Promise<void> {
   if (!isTauri()) return mockBackend.writeBinaryFile(filePath, contentsBase64);
   return await invoke("write_binary_file", { filePath, contentsBase64 });

@@ -13,6 +13,7 @@ use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Folders nested deeper than this are not scanned (the file tree has the
@@ -26,6 +27,15 @@ const TEMP_MARK: &str = ".docmd-sync-";
 const STALE_TEMP: Duration = Duration::from_secs(3600);
 
 static TEMP_SERIAL: AtomicU64 = AtomicU64::new(0);
+
+/// Held from the last look at a file until it is written or deleted, so that
+/// no two writers of ours (the main window, a sticky note, sync) come between
+/// each other's look and write (#203).
+static LAST_LOOK: Mutex<()> = Mutex::new(());
+
+fn last_look() -> MutexGuard<'static, ()> {
+    LAST_LOOK.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// The SHA git gives a file with these bytes (what `git hash-object` prints):
 /// SHA-1 over `"blob <length>\0"` and then the bytes. Sync compares files
@@ -62,6 +72,8 @@ pub enum Why {
     /// It could point outside the vault, or back into it.
     Link,
     Unreadable,
+    /// iCloud Drive has moved it off this disk (`only_in_icloud`).
+    Cloud,
 }
 
 /// A path that is there, but not (or not all of it) in `Scan::files`.
@@ -94,6 +106,14 @@ pub fn scan(root: &Path) -> Result<Scan, String> {
     Ok(out)
 }
 
+/// The name of the file or folder that a hidden stand-in is there for. On macOS
+/// 13 and older, iCloud Drive leaves `.Plan.md.icloud` where it moved
+/// `Plan.md` off the disk to save space (#209).
+fn only_in_icloud(name: &str) -> Option<&str> {
+    let real = name.strip_prefix('.')?.strip_suffix(".icloud")?;
+    (!real.is_empty() && !is_skipped_name(real)).then_some(real)
+}
+
 /// Adds what is in one folder. An error means that its list broke off.
 fn walk(entries: fs::ReadDir, prefix: &str, depth: usize, out: &mut Scan) -> std::io::Result<()> {
     for entry in entries {
@@ -105,13 +125,18 @@ fn walk(entries: fs::ReadDir, prefix: &str, depth: usize, out: &mut Scan) -> std
         let path = entry.path();
         // `symlink_metadata` describes the link itself, not what it points to
         let meta = fs::symlink_metadata(&path);
+        let below = |name: &str| if prefix.is_empty() { name.to_string() } else { format!("{}/{}", prefix, name) };
+        if let Some(real) = only_in_icloud(&name) {
+            out.left_out.push(LeftOut { path: below(real), why: Why::Cloud });
+            continue;
+        }
         if is_skipped_name(&name) {
             if let Ok(meta) = meta {
                 remove_if_stale_temp(&path, &name, &meta);
             }
             continue;
         }
-        let rel = if prefix.is_empty() { name } else { format!("{}/{}", prefix, name) };
+        let rel = below(&name);
         let why = match meta {
             Ok(meta) if meta.file_type().is_symlink() => Why::Link,
             Ok(meta) if meta.is_file() => {
@@ -135,20 +160,27 @@ fn walk(entries: fs::ReadDir, prefix: &str, depth: usize, out: &mut Scan) -> std
 
 /// Git blob SHA of each vault-relative path. A path that does not exist is
 /// left out; a file that is there but cannot be read (in use by another
-/// program, no permission, or a path that leaves the vault) is `None`.
+/// program, no permission, moved to iCloud, or a path that leaves the vault)
+/// is `None`.
 /// The caller must not take "unreadable" for "gone": a gone file may be a
 /// delete to pass on, an unreadable one never is.
 pub fn hash_files(root: &Path, paths: Vec<String>) -> HashMap<String, Option<String>> {
     let mut out = HashMap::new();
     for rel in paths {
-        let sha = match inside(root, &rel).map(fs::read) {
-            Ok(Ok(bytes)) => Some(git_blob_sha(&bytes)),
-            Ok(Err(e)) if e.kind() == ErrorKind::NotFound => continue,
+        let sha = match inside(root, &rel).map(|file| (fs::read(&file), file)) {
+            Ok((Ok(bytes), _)) => Some(git_blob_sha(&bytes)),
+            Ok((Err(e), file)) if e.kind() == ErrorKind::NotFound && !stand_in(&file).exists() => continue,
             _ => None,
         };
         out.insert(rel, sha);
     }
     out
+}
+
+/// Where iCloud Drive would keep the stand-in for this file (`only_in_icloud`).
+fn stand_in(file: &Path) -> PathBuf {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    file.with_file_name(format!(".{}.icloud", name))
 }
 
 /// Clear away a temporary file that a cut-short write left behind.
@@ -233,29 +265,26 @@ pub fn matches_expected(path: &Path, expect: Option<&str>) -> bool {
 /// when the file is renamed or linked into place.
 fn write_temp(path: &Path, bytes: &[u8], modified_ms: Option<u64>) -> Result<PathBuf, String> {
     let parent = path.parent().ok_or_else(|| format!("No folder for {}", path.display()))?;
-    let name = path
-        .file_name()
-        .ok_or_else(|| format!("No file name in {}", path.display()))?
-        .to_string_lossy();
     fs::create_dir_all(parent).map_err(|e| format!("Create dir error: {}", e))?;
 
-    let serial = TEMP_SERIAL.fetch_add(1, Ordering::Relaxed);
-    let temp = parent.join(format!(".{}{}{}-{}.tmp", name, TEMP_MARK, std::process::id(), serial));
-
-    let written = (|| -> std::io::Result<()> {
+    let (temp, mut file) = loop {
+        // Not made from the file's own name, which may be as long as a name can be (#210)
+        let serial = TEMP_SERIAL.fetch_add(1, Ordering::Relaxed);
+        let temp = parent.join(format!("{}{}-{}.tmp", TEMP_MARK, std::process::id(), serial));
         // `create_new`: never write through something already sitting at the
         // temporary name (a link planted there would lead out of the vault)
-        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
-        write_and_stamp(&mut file, bytes, modified_ms)
-    })();
-
-    match written {
-        Ok(()) => Ok(temp),
-        Err(e) => {
-            let _ = fs::remove_file(&temp);
-            Err(format!("Write error: {}", e))
+        match fs::OpenOptions::new().write(true).create_new(true).open(&temp) {
+            Ok(file) => break (temp, file),
+            // Left by an earlier run that happened to have the same process id
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("Write error: {}", e)),
         }
-    }
+    };
+    write_and_stamp(&mut file, bytes, modified_ms).map(|()| temp.clone()).map_err(|e| {
+        drop(file);
+        let _ = fs::remove_file(&temp);
+        format!("Write error: {}", e)
+    })
 }
 
 /// Fill an open, empty file and set its last-modified time.
@@ -307,6 +336,7 @@ fn write_atomic_if(
     still_wanted: impl FnOnce() -> bool,
 ) -> Result<bool, String> {
     let temp = write_temp(path, bytes, modified_ms)?;
+    let _alone = last_look();
     if !still_wanted() {
         let _ = fs::remove_file(&temp);
         return Ok(false);
@@ -319,6 +349,45 @@ fn write_atomic_if(
         let _ = fs::remove_file(&temp);
         format!("Write error: {}", e)
     })
+}
+
+/// Delete a vault file, but only if it still has the blob SHA `expect`.
+/// False when it does not, and then it stays.
+pub fn delete_expected(path: &Path, expect: &str) -> Result<bool, String> {
+    let _alone = last_look();
+    if !matches_expected(path, Some(expect)) {
+        return Ok(false);
+    }
+    fs::remove_file(path).map(|()| true).map_err(|e| format!("Delete file error: {}", e))
+}
+
+/// What came of `save_over`.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(tag = "kind", content = "text", rename_all = "lowercase")]
+pub enum Saved {
+    Saved,
+    /// Nothing was written: the note holds this text, which the editor has not seen.
+    Changed(String),
+    /// Nothing was written: there is no such file (any more).
+    Gone,
+}
+
+/// Save a note over the text that the editor last saw in it, and over nothing
+/// else (#203). A sticky note, sync or another program may have written to it
+/// since; what to do with both is for the page to decide. An error, and
+/// nothing is written, if what is there cannot be read as text.
+///
+/// The note is written in place, as any editor would: it stays the same file
+/// to other programs that have it open.
+pub fn save_over(path: &Path, seen: &str, content: &str) -> Result<Saved, String> {
+    let _alone = last_look();
+    match fs::read_to_string(path) {
+        Ok(now) if now == content => Ok(Saved::Saved),
+        Ok(now) if now != seen => Ok(Saved::Changed(now)),
+        Ok(_) => fs::write(path, content).map(|()| Saved::Saved).map_err(|e| format!("Write error: {}", e)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Saved::Gone),
+        Err(e) => Err(format!("Read error: {}", e)),
+    }
 }
 
 /// How `write_new` can fail.
@@ -341,6 +410,11 @@ pub enum NewFileError {
 /// exFAT, some network shares) the file is created directly instead, which
 /// keeps the promise that matters here: nothing is replaced.
 pub fn write_new(path: &Path, bytes: &[u8], modified_ms: Option<u64>) -> Result<(), NewFileError> {
+    // Asked before anything is written: where nothing can be made, a file that
+    // is there must not come out as an error (#198)
+    if fs::symlink_metadata(path).is_ok() {
+        return Err(NewFileError::Exists);
+    }
     let temp = write_temp(path, bytes, modified_ms).map_err(NewFileError::Other)?;
     let linked = fs::hard_link(&temp, path);
     let _ = fs::remove_file(&temp);
@@ -850,6 +924,138 @@ mod tests {
     }
 
     #[test]
+    fn a_note_is_saved_only_over_the_text_last_seen_in_it() {
+        let root = temp_vault("save-over");
+        let note = root.join("Plan.md");
+        fs::write(&note, "seen").unwrap();
+        assert_eq!(save_over(&note, "seen", "typed"), Ok(Saved::Saved));
+        assert_eq!(fs::read_to_string(&note).unwrap(), "typed");
+
+        // Somebody else wrote since
+        assert_eq!(save_over(&note, "seen", "more"), Ok(Saved::Changed("typed".into())));
+        assert_eq!(fs::read_to_string(&note).unwrap(), "typed");
+        // They wrote the same: nothing to do
+        assert_eq!(save_over(&note, "seen", "typed"), Ok(Saved::Saved));
+
+        fs::remove_file(&note).unwrap();
+        assert_eq!(save_over(&note, "typed", "more"), Ok(Saved::Gone));
+        assert!(!note.exists());
+
+        // There, and not text: neither "gone" nor something to write over
+        fs::write(&note, [0xff, 0xfe, 0x00]).unwrap();
+        assert!(save_over(&note, "typed", "more").is_err());
+        assert_eq!(fs::read(&note).unwrap(), [0xff, 0xfe, 0x00]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn what_the_page_is_told_about_a_save() {
+        let json = |saved: Saved| serde_json::to_string(&saved).unwrap();
+        assert_eq!(json(Saved::Saved), r#"{"kind":"saved"}"#);
+        assert_eq!(json(Saved::Changed("x".into())), r#"{"kind":"changed","text":"x"}"#);
+        assert_eq!(json(Saved::Gone), r#"{"kind":"gone"}"#);
+    }
+
+    #[test]
+    fn nobody_saves_between_the_last_look_and_the_write() {
+        // Two windows save the same note at the same moment, over and over: a
+        // text that was seen by nobody must never be written over
+        let root = temp_vault("both-at-once");
+        let note = root.join("Plan.md");
+        fs::write(&note, "").unwrap();
+        let add = |mark: char| {
+            let note = note.clone();
+            std::thread::spawn(move || {
+                let mut seen = String::new();
+                for _ in 0..200 {
+                    while let Saved::Changed(now) = save_over(&note, &seen, &format!("{seen}{mark}")).unwrap() {
+                        seen = now;
+                    }
+                    seen.push(mark);
+                }
+            })
+        };
+        let sticky = add('s');
+        add('m').join().unwrap();
+        sticky.join().unwrap();
+        assert_eq!(fs::read_to_string(&note).unwrap().len(), 400);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn delete_expected_leaves_alone_what_somebody_else_saved() {
+        let root = temp_vault("delete-expected");
+        let note = root.join("Plan.md");
+        fs::write(&note, "edited").unwrap();
+        assert_eq!(delete_expected(&note, &git_blob_sha(b"seen")), Ok(false));
+        assert!(note.exists());
+        assert_eq!(delete_expected(&note, &git_blob_sha(b"edited")), Ok(true));
+        assert!(!note.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_name_may_be_as_long_as_the_system_allows() {
+        let root = temp_vault("long-name");
+        let note = root.join(format!("{}.md", "n".repeat(252)));
+        assert_eq!(write_new(&note, b"new", None), Ok(()));
+        write_atomic(&note, b"pulled", None).unwrap();
+        assert_eq!(fs::read(&note).unwrap(), b"pulled");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_leftover_temporary_file_is_not_in_the_way() {
+        let root = temp_vault("leftover");
+        // The names the next writes would take, whatever the other tests do meanwhile
+        let next = TEMP_SERIAL.load(Ordering::Relaxed);
+        for serial in next..next + 200 {
+            fs::write(root.join(format!("{}{}-{}.tmp", TEMP_MARK, std::process::id(), serial)), "old").unwrap();
+        }
+        write_atomic(&root.join("Plan.md"), b"new", None).unwrap();
+        assert_eq!(fs::read(root.join("Plan.md")).unwrap(), b"new");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_file_that_is_there_is_found_even_where_none_can_be_made() {
+        let root = temp_vault("no-new-files");
+        let note = root.join("Today.md");
+        fs::write(&note, "x").unwrap();
+        crate::commands::files::tests::forbid_new(&root, true);
+        // As root (some containers) nothing is forbidden, and nothing is shown
+        let forbidden = fs::write(root.join("other.md"), "x").is_err();
+        let (there, other) = (write_new(&note, b"y", None), write_new(&root.join("new.md"), b"y", None));
+        crate::commands::files::tests::forbid_new(&root, false);
+
+        assert_eq!(there, Err(NewFileError::Exists));
+        if forbidden {
+            assert!(matches!(other, Err(NewFileError::Other(_))), "{other:?}");
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_note_that_is_only_in_icloud_is_named_and_never_gone() {
+        let root = temp_vault("icloud");
+        fs::create_dir_all(root.join("Work")).unwrap();
+        for name in ["Here.md", ".Plan.md.icloud", ".icloud", "..hidden.icloud", ".node_modules.icloud"] {
+            fs::write(root.join(name), "x").unwrap();
+        }
+        fs::write(root.join("Work").join(".Old.icloud"), "x").unwrap();
+
+        let Scan { files, mut left_out } = scan(&root).unwrap();
+        left_out.sort_by(|a, b| a.path.cmp(&b.path));
+        assert_eq!(files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["Here.md"]);
+        let cloud = |path: &str| LeftOut { path: path.into(), why: Why::Cloud };
+        assert_eq!(left_out, [cloud("Plan.md"), cloud("Work/Old")]);
+        // Moved off between the scan and the hash: there, but not to be read
+        let hashed = hash_files(&root, vec!["Plan.md".into(), "Work/Old".into(), "Gone.md".into()]);
+        assert_eq!(hashed, HashMap::from([("Plan.md".into(), None), ("Work/Old".into(), None)]));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn matches_expected_guards_against_a_changed_file() {
         let root = temp_vault("expect");
         let note = root.join("note.md");
@@ -875,21 +1081,23 @@ mod tests {
     #[test]
     fn scan_clears_only_old_temp_files_of_its_own() {
         let root = temp_vault("stale");
+        // The first is how 0.3 named them
         let stale = root.join(".note.md.docmd-sync-1-1.tmp");
+        let stale_too = root.join(".docmd-sync-1-3.tmp");
         let fresh = root.join(".other.md.docmd-sync-1-2.tmp");
         let unrelated = root.join(".hidden.tmp");
-        for path in [&stale, &fresh, &unrelated] {
+        for path in [&stale, &stale_too, &fresh, &unrelated] {
             fs::write(path, "x").unwrap();
         }
         let two_hours_ago = SystemTime::now() - Duration::from_secs(7200);
-        for path in [&stale, &unrelated] {
+        for path in [&stale, &stale_too, &unrelated] {
             fs::File::options().write(true).open(path).unwrap().set_modified(two_hours_ago).unwrap();
         }
 
         let found = scan(&root).unwrap();
         assert!(found.files.is_empty() && found.left_out.is_empty());
 
-        assert!(!stale.exists());
+        assert!(!stale.exists() && !stale_too.exists());
         assert!(fresh.exists());
         assert!(unrelated.exists());
         let _ = fs::remove_dir_all(&root);

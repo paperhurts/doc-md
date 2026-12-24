@@ -144,6 +144,7 @@ async function pool<T>(items: T[], limit: number, work: (item: T) => Promise<voi
 const LEFT_OUT = {
   link: "a link; what it leads to is not synced",
   unreadable: "could not be read",
+  cloud: "in iCloud only at the moment",
 } as const;
 
 interface LocalSide {
@@ -158,6 +159,13 @@ interface LocalSide {
    * undefined if it is not. For paths that only the repository knows.
    */
   leftOut: (path: RelPath) => string | undefined;
+  /** What the scan left out, for the next state. */
+  leftOutPaths: RelPath[];
+  /**
+   * Paths of the last sync that were in something left out then, and are
+   * neither here nor in anything left out now.
+   */
+  lostSight: RelPath[];
 }
 
 const cannotSync = (local: LocalSide, path: RelPath) => local.excluded.has(path) || local.leftOut(path) !== undefined;
@@ -165,20 +173,29 @@ const cannotSync = (local: LocalSide, path: RelPath) => local.excluded.has(path)
 /**
  * Answers whether a path is one of `left`, or below one that is a folder.
  * Spelling is compared as the file system does, or more loosely: leaving out
- * too much costs a while without sync, too little deletes notes.
+ * too much costs a while without sync, too little deletes notes. Only what
+ * the scan did find (`files`) under its own spelling is something else: a
+ * folder `Projects` next to a link `projects`.
  */
-function insideAny(left: LocalScan["leftOut"]): (path: RelPath) => string | undefined {
+function insideAny(left: LocalScan["leftOut"], files: LocalFile[]): (path: RelPath) => string | undefined {
   if (left.length === 0) return () => undefined;
   const key = (path: RelPath) => path.normalize("NFC").toLowerCase();
-  const reasons = new Map(left.map(({ path, why }) => [key(path), LEFT_OUT[why]]));
+  const exact = new Map(left.map(({ path, why }) => [path, LEFT_OUT[why]]));
+  const loose = new Map(left.map(({ path, why }) => [key(path), LEFT_OUT[why]]));
+  const found = new Set(files.flatMap((file) => [...upTo(file.path)]));
   return (path) => {
-    const parts = key(path).split("/");
-    for (let depth = 1; depth <= parts.length; depth++) {
-      const reason = reasons.get(parts.slice(0, depth).join("/"));
+    for (const part of upTo(path)) {
+      const reason = exact.get(part) ?? (found.has(part) ? undefined : loose.get(key(part)));
       if (reason) return reason;
     }
     return undefined;
   };
+}
+
+/** `a/b/c.md`: `a`, `a/b`, `a/b/c.md`. */
+function* upTo(path: RelPath): Generator<RelPath> {
+  for (let end = path.indexOf("/"); end !== -1; end = path.indexOf("/", end + 1)) yield path.slice(0, end);
+  yield path;
 }
 
 /** What the user is told was left out: a folder, and not each file in it as well. */
@@ -198,12 +215,16 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
   const toHash: RelPath[] = [];
 
   const found = await host.scan();
-  const leftOut = insideAny(found.leftOut);
+  const leftOut = insideAny(found.leftOut, found.files);
+  const wasLeftOut = insideAny((state.leftOut ?? []).map((path) => ({ path, why: "link" })), found.files);
   for (const { path, why } of found.leftOut) excluded.set(path, LEFT_OUT[why]);
   // In step until now, so without this they would count as deleted (#200)
+  const here = new Set(found.files.map((file) => file.path));
+  const lostSight: RelPath[] = [];
   for (const path of Object.keys(state.base)) {
     const reason = leftOut(path);
     if (reason) excluded.set(path, reason);
+    else if (!here.has(path) && wasLeftOut(path)) lostSight.push(path);
   }
 
   for (const file of found.files) {
@@ -241,7 +262,7 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
       .filter((f) => scannedAt - f.modified >= RACY_WINDOW_MS)
       .map((f) => [f.path, { size: f.size, modified: f.modified, sha: manifest.get(f.path) as Sha }]),
   );
-  return { files, manifest, hashes, excluded, leftOut };
+  return { files, manifest, hashes, excluded, leftOut, leftOutPaths: found.leftOut.map(({ path }) => path), lostSight };
 }
 
 interface RemoteSide {
@@ -501,6 +522,13 @@ async function runAttempt(
 
   // --- what the vault has
   const local = await readLocal(host, state, config);
+  if (local.lostSight.length > 0) {
+    // Nobody knows whether these were deleted. Forgotten, they count as new
+    // in the repository, and come back from there
+    const base = { ...state.base };
+    for (const path of local.lostSight) delete base[path];
+    state = { ...state, base, settled: false };
+  }
 
   // Nothing moved anywhere since a pass that left nothing open: done, for one free request
   const baseHere = without(new Map(Object.entries(state.base)), local.excluded);
@@ -510,7 +538,7 @@ async function runAttempt(
     (state.waiting ?? []).every((path) => cannotSync(local, path)) &&
     sameManifest(without(local.manifest, local.excluded), baseHere)
   ) {
-    await host.saveState({ ...state, refEtag, hashes: local.hashes });
+    await host.saveState({ ...state, refEtag, hashes: local.hashes, leftOut: local.leftOutPaths });
     result.excluded = toReport(local.excluded, local);
     return "done";
   }
@@ -598,6 +626,7 @@ async function saveProgress(at: Attempt, base: Manifest): Promise<void> {
     hashes,
     settled,
     ...(waiting.length > 0 && { waiting }),
+    leftOut: at.local.leftOutPaths,
   };
   at.state = state;
   await at.host.saveState(state);
