@@ -1,3 +1,4 @@
+use super::files::is_skipped_name;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -71,7 +72,26 @@ pub(crate) fn resolve_within(vault_root: &Path, path: &str) -> Result<PathBuf, S
     if !requested.starts_with(vault_root) {
         return Err(format!("Path is outside the vault: {}", path));
     }
+    if let Some(name) = hidden_by_spelling(vault_root, Path::new(path)) {
+        return Err(format!("\"{name}\" is a folder here that doc-md hides, however it is spelled. Choose another name"));
+    }
     Ok(requested)
+}
+
+/// A folder that was asked for as `Target` and is the `target` that doc-md
+/// hides: a note in there would be in no list, no search and no sync (#244).
+/// A link that leads to such a folder has a name of its own, and is shown.
+fn hidden_by_spelling(vault_root: &Path, asked: &Path) -> Option<String> {
+    asked.ancestors().find_map(|step| {
+        let typed = step.file_name()?.to_string_lossy().into_owned();
+        let hidden = typed.to_lowercase();
+        if is_skipped_name(&typed) || !is_skipped_name(&hidden) {
+            return None;
+        }
+        let real = fs::canonicalize(step).ok()?;
+        let folder = fs::canonicalize(step.parent()?).ok()?;
+        (folder.starts_with(vault_root) && real == folder.join(&hidden)).then_some(hidden)
+    })
 }
 
 /// The same for what is deleted or renamed: the entry at `path` itself. Only
@@ -388,6 +408,41 @@ mod tests {
             assert!(entry(outside.clone()).is_err(), "{}", outside.display());
         }
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn another_spelling_does_not_lead_into_a_hidden_folder() {
+        // #244: a note in there would be in no list, no search and no sync
+        let root = fs::canonicalize(unique_temp_dir("hidden-spelling")).unwrap();
+        for folder in ["target", "node_modules", "Work", "Work/target"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        let one_spelling = root.join("TARGET").exists();
+        let to = |path: &str| resolve_within(&root, &root.join(path).to_string_lossy());
+        for path in ["Target/Plan.md", "Node_Modules/new/a.png", "Work/TARGET/Plan.md"] {
+            let path = path.replace('/', std::path::MAIN_SEPARATOR_STR);
+            if one_spelling {
+                assert!(to(&path).unwrap_err().contains("hides"), "{path}");
+                assert!(entry_within(&root, &root.join(&path).to_string_lossy()).is_err(), "{path}");
+            } else {
+                assert_eq!(to(&path), Ok(root.join(&path)));
+            }
+        }
+        // What the vault itself is in does not matter
+        let below = root.join("target").join("vault");
+        fs::create_dir_all(below.join("target")).unwrap();
+        let respelled = root.join("Target").join("vault");
+        if one_spelling {
+            assert!(resolve_within(&below, &respelled.join("target").join("a.md").to_string_lossy()).is_ok());
+            assert!(resolve_within(&below, &respelled.join("Target").join("a.md").to_string_lossy()).is_err());
+        }
+        fs::remove_dir_all(&below).unwrap();
+        // By its own name it is what somebody asked for, and a visible one is a folder like any other
+        assert_eq!(to("target"), Ok(root.join("target")));
+        fs::remove_dir(root.join("target")).unwrap();
+        fs::create_dir(root.join("Target")).unwrap();
+        assert_eq!(to("Target"), Ok(root.join("Target")));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
