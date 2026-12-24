@@ -152,10 +152,11 @@ export async function descendsFrom(host: SyncHost, ancestor: string, head: strin
 
 /**
  * One change to a tree: a blob by SHA, new text written by GitHub, or a delete
- * (`sha: null`). `mode` and `type` are for what is not a plain file.
+ * (`sha: null`). Whatever it was before, it is a plain file then: the backend
+ * lets nothing else through (`check_tree_body` in src-tauri/src/sync/github.rs).
  */
 export type TreeChange =
-  | { path: RelPath; sha: Sha; mode?: string; type?: string }
+  | { path: RelPath; sha: Sha }
   | { path: RelPath; content: string }
   | { path: RelPath; sha: null };
 

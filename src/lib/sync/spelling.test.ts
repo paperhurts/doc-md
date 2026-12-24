@@ -267,6 +267,104 @@ describe("a rename of only the capitals (#230, #184)", () => {
   });
 });
 
+describe("a folder that holds more than notes (#250, #253)", () => {
+  it("a file that git calls executable goes along, and the pass gets to the end", async () => {
+    const { github, pc, everywhere, shared } = await inStep({ "inbox/a.md": "a\n", "inbox/run.sh": "echo\n", "b.md": "b\n" });
+    github.modes.set("inbox/run.sh", "100755");
+    rename(pc, "inbox", "Inbox");
+    pc.write("b.md", "b, edited\n", NOON);
+    await everywhere();
+    expect(shared()).toEqual({ "Inbox/a.md": "a\n", "Inbox/run.sh": "echo\n", "b.md": "b, edited\n" });
+  });
+
+  it.each([
+    ["a link", "photos", "120000"],
+    ["a submodule", "lib", "160000"],
+    ["a name that sync does not write", "Icon\r", "100644"],
+  ])("%s stays where it is in the repository, also the next time", async (_, name, mode) => {
+    const { github, pc, everywhere } = await inStep({ "inbox/a.md": "a\n" });
+    github.commitFiles({ [`inbox/${name}`]: "somewhere" });
+    github.modes.set(`inbox/${name}`, mode);
+    await everywhere();
+    for (const [from, to] of [["inbox", "Inbox"], ["Inbox", "INBOX"]]) {
+      rename(pc, from, to);
+      await everywhere();
+      expect(github.paths()).toEqual([".gitattributes", `${to}/a.md`, `inbox/${name}`]);
+    }
+  });
+
+  it("only a link is in it here: it is renamed all the same, and gets the new notes", async () => {
+    const { github, pc, mac, sync, everywhere } = await inStep({ "Area/Photos/x.md": "x\n", "b.md": "b\n" });
+    pc.remove("Area/Photos/x.md");
+    pc.leftOut.set("Area/Photos", "link");
+    await everywhere();
+    rename(mac, "Area", "area");
+    mac.write("area/new.md", "new\n", NOON);
+    await everywhere();
+    expect(pc.text("area/new.md")).toBe("new\n");
+    expect([...pc.leftOut.keys()]).toEqual(["area/Photos"]);
+    expect(github.paths()).toEqual([".gitattributes", "area/Photos/x.md", "area/new.md", "b.md"]);
+    github.requests = [];
+    const { removed, written } = ok(await sync.pc());
+    expect(github.requests).toHaveLength(1);
+    expect([removed, written]).toEqual([[], []]);
+  });
+
+  it("the link itself is renamed elsewhere: it is not touched here", async () => {
+    const { pc, mac, everywhere } = await inStep({ "Area/Photos/x.md": "x\n", "Area/b.md": "b\n" });
+    pc.remove("Area/Photos/x.md");
+    pc.leftOut.set("Area/Photos", "link");
+    await everywhere();
+    rename(mac, "Area/Photos", "Area/photos");
+    await everywhere();
+    expect([...pc.leftOut.keys()]).toEqual(["Area/Photos"]);
+    expect(mac.paths()).toEqual(["Area/b.md", "Area/photos/x.md"]);
+  });
+});
+
+describe("a rename that does not split the folder (#251)", () => {
+  it("renamed differently on two computers, and refused once on the second", async () => {
+    const { pc, mac, sync, everywhere, shared } = await inStep({ "trips/a.md": "a\n", "b.md": "b\n" });
+    rename(mac, "trips", "TRIPS");
+    ok(await sync.mac());
+    rename(pc, "trips", "Trips");
+    pc.busy.add("Trips");
+    for (let round = 0; round < 2; round++) ok(await sync.pc());
+    pc.busy.clear();
+    await everywhere();
+    expect(shared()).toEqual({ "TRIPS/a.md": "a\n", "b.md": "b\n" });
+  });
+
+  it("the folder renamed here, and a file in it, which is open here, on the other computer", async () => {
+    const { pc, mac, sync, everywhere, shared } = await inStep({ "trips/ticket.pdf": "a\n", "trips/b.md": "b\n" });
+    rename(mac, "trips/ticket.pdf", "trips/Ticket.pdf");
+    ok(await sync.mac());
+    rename(pc, "trips", "Trips");
+    pc.busy.add("Trips/ticket.pdf");
+    for (let round = 0; round < 2; round++) ok(await sync.pc());
+    pc.busy.clear();
+    await everywhere();
+    expect(shared()).toEqual({ "Trips/Ticket.pdf": "a\n", "Trips/b.md": "b\n" });
+  });
+
+  it.each([
+    ["has just turned up", true],
+    ["was there before, but the record of an older doc-md does not say so", false],
+  ])("on the phone, while a hidden folder %s", async (_, isNew) => {
+    const { phone, everywhere, shared, github } = await inStep({ "work/a.md": "a\n", "work/c.md": "c\n", "b.md": "b\n" });
+    if (!isNew) {
+      phone.leftOut.set(".git", "hidden");
+      await everywhere();
+      delete phone.state!.leftOut;
+    }
+    rename(phone, "work", "Work");
+    phone.leftOut.set(".git", "hidden");
+    await everywhere();
+    expect(shared()).toEqual({ "Work/a.md": "a\n", "Work/c.md": "c\n", "b.md": "b\n" });
+    expect(github.paths()).not.toContain("work/a.md");
+  });
+});
+
 describe("two notes whose names differ only in capitals", () => {
   it("are left alone in the repository, whichever of them this computer holds", async () => {
     const { github, pc, phone, sync } = await inStep({ "note.md": "lower\n" });

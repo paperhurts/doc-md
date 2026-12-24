@@ -100,14 +100,14 @@ export function caseClashes(paths: Iterable<RelPath>, isLocal: (path: RelPath) =
 /** The same for two names that may be one on some disk. */
 export const looseKey = (path: RelPath): string => path.normalize("NFC").toLowerCase();
 
-/** The folders on the way to `path` and its own name, each with a key for its place: `Inbox/a.md` is `inbox/` Inbox, `inbox/a.md` a.md. */
+/**
+ * The folders on the way to `path` and its own name, each with a key for its
+ * place: `Inbox/a.md` is `Inbox/` at `inbox/`, and `a.md` at `inbox/a.md`.
+ * A path that ends in "/" is that of a folder.
+ */
 function namesOn(path: RelPath): { key: string; name: string }[] {
-  const parts = path.split("/");
   let key = "";
-  return parts.map((name, i) => {
-    key += looseKey(name) + (i < parts.length - 1 ? "/" : "");
-    return { key, name };
-  });
+  return (path.match(/[^/]*\/|[^/]+$/g) ?? []).map((name) => ({ name, key: (key += looseKey(name)) }));
 }
 
 /** For every place in `paths`, how the name there is spelled. */
@@ -147,7 +147,7 @@ export function oneSpelling(
     if (old.size > 1 && !caseInsensitive) return name;
     return old.has(theirs) && !old.has(mine) ? mine : theirs;
   };
-  return (path) => namesOn(path).map(spell).join("/");
+  return (path) => namesOn(path).map(spell).join("");
 }
 
 /**

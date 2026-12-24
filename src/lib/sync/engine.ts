@@ -162,6 +162,8 @@ type LeftOut = { path: RelPath; why: keyof typeof LEFT_OUT }[];
 interface LocalSide {
   /** Every file here, also one that sync leaves out. Not what doc-md hides. */
   seen: RelPath[];
+  /** Folders with something in them that the scan left out, each ending in "/". There may be nothing else in them (#253). */
+  folders: RelPath[];
   /** The ones that take part. */
   files: Map<RelPath, LocalFile>;
   manifest: Manifest;
@@ -212,11 +214,21 @@ function* upTo(path: RelPath): Generator<RelPath> {
 /** The last name in a path, for comparing. */
 const nameOf = (path: RelPath) => looseKey(path.slice(path.lastIndexOf("/") + 1));
 
+/** The folder that `path` is in, ending in "/"; "" at the top. */
+const folderOf = (path: RelPath) => path.slice(0, path.lastIndexOf("/") + 1);
+
+/** What tells two places apart on this device's disk. */
+const placeOn = ({ caseInsensitive }: SyncConfig) => (path: RelPath) => (caseInsensitive ? looseKey(path) : path);
+
 /** What the scan left out that the last pass neither left out nor had in step. */
 function arrivedNow(found: LocalScan, state: SyncState): Arrived[] {
-  const known = new Set([...(state.leftOut ?? []), ...Object.keys(state.base).flatMap((path) => [...upTo(path)])]);
+  const before = state.leftOut ?? [];
+  const known = new Set([...before, ...Object.keys(state.base).flatMap((path) => [...upTo(path)])]);
+  // Nor is it new if it, or a folder it is in, was renamed in nothing but capitals (#252)
+  const now = new Set(found.leftOut.map(({ path }) => path));
+  const renamed = new Set(before.filter((path) => !now.has(path)).map(looseKey));
   return found.leftOut
-    .filter(({ path, why }) => why !== "gone" && !known.has(path))
+    .filter(({ path, why }) => why !== "gone" && !known.has(path) && !renamed.has(looseKey(path)))
     .map(({ path, why }) => ({ path, hidden: why === "hidden" }));
 }
 
@@ -258,7 +270,9 @@ function toRemember(found: LocalScan, vanished: RelPath[], state: SyncState): Lo
  * - Something is left out that was not there before, and has its name, or that
  *   of a folder it was in: moved and then left out, all since the last pass (#209).
  * - There is a hidden folder that was not there before, and beside it the
- *   whole folder is missing that this path was in: renamed (#217).
+ *   whole folder is missing that this path was in: renamed (#217). If what
+ *   the hidden one is in is new as well, it may have been in any folder that
+ *   is missing now (#252).
  * - Either of these two was so in the last pass, which saw the path go (#234).
  *
  * `renamedTo` are the hidden folders that are there now.
@@ -279,24 +293,32 @@ function outOfSight(
   const wasThere = config.caseInsensitive ? before : before.filter((path) => !hiddenNow.has(path));
   const wasLeftOut = insideAny(wasThere.map((path) => ({ path, why: "link" })), others);
 
-  const there = new Set(found.files.flatMap((file) => [...upTo(file.path)]));
+  const place = placeOn(config);
+  // What the last pass itself wrote does not show that its folder is still
+  // the one it was: that may have been renamed just before (#252)
+  const written = (path: RelPath) => path in state.base && !(path in state.hashes);
+  const there = new Set(
+    found.files.filter((file) => !written(file.path)).flatMap((file) => [...upTo(file.path)].map(place)),
+  );
+  const inStep = new Set(Object.keys(state.base).flatMap((path) => [...upTo(path)].map((part) => place(folderOf(part)))));
   /** Answers whether a missing path may be in one of `arrived`, as far as nothing `isHere` in its place. */
   const mayBeIn = (arrived: Arrived[], isHere: (path: RelPath) => boolean) => {
     const names = new Set(arrived.filter(({ hidden }) => !hidden).map(({ path }) => nameOf(path)));
     const folders = arrived.filter(({ hidden }) => hidden).map(({ path }) => path);
     return (path: RelPath): boolean => {
+      const above = [...upTo(path)].slice(0, -1);
       const renamed = folders.filter((folder) => {
-        const beside = folder.slice(0, folder.lastIndexOf("/") + 1);
-        const end = path.startsWith(beside) ? path.indexOf("/", beside.length) : -1;
-        return end !== -1 && !isHere(path.slice(0, end));
+        const parent = place(folderOf(folder));
+        if (!inStep.has(parent)) return above.slice(0, -1).some((dir) => !isHere(dir));
+        return above.some((dir) => place(folderOf(dir)) === parent && !isHere(dir));
       });
       for (const folder of renamed) if (hiddenNow.has(folder)) renamedTo.add(folder);
       return renamed.length > 0 || [...upTo(path)].some((part) => !isHere(part) && names.has(nameOf(part)));
     };
   };
   const wasGone = insideAny((state.unsure?.gone ?? []).map((path) => ({ path, why: "gone" })), []);
-  const now = mayBeIn(arrivedNow(found, state), (path) => there.has(path));
-  const then = mayBeIn(state.unsure?.arrived ?? [], (path) => there.has(path) && !wasGone(path));
+  const now = mayBeIn(arrivedNow(found, state), (path) => there.has(place(path)));
+  const then = mayBeIn(state.unsure?.arrived ?? [], (path) => there.has(place(path)) && !wasGone(path));
   const lostSight = missing.filter((path) => wasLeftOut(path) || now(path) || (wasGone(path) && then(path)));
   return { lostSight, renamedTo };
 }
@@ -325,13 +347,16 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
   for (const { path, why } of left) excluded.set(path, LEFT_OUT[why]);
   // In step until now, so without this they would count as deleted (#200)
   // Where capitals do not count, a file that was renamed in nothing else is not missing (#230)
-  const place = (path: RelPath) => (config.caseInsensitive ? looseKey(path) : path);
+  const place = placeOn(config);
   const here = new Set(found.files.map((file) => place(file.path)));
+  // Nor is it elsewhere, if there is no doubt which one it is now (#251)
+  const [recorded, onDisk] = [Object.keys(state.base), found.files.map((file) => file.path)].map(countNames);
+  const renamed = (path: RelPath) => [recorded, onDisk].every((names) => names.get(looseKey(path)) === 1);
   const missing: RelPath[] = [];
   for (const path of Object.keys(state.base)) {
     const reason = leftOut(path);
     if (reason) excluded.set(path, reason);
-    else if (!here.has(place(path))) missing.push(path);
+    else if (!here.has(place(path)) && !renamed(path)) missing.push(path);
   }
   const { lostSight, renamedTo } = outOfSight(missing, found, state, config);
   if (config.caseInsensitive) {
@@ -381,15 +406,24 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
       .map((f) => [f.path, { size: f.size, modified: f.modified, sha: manifest.get(f.path) as Sha }]),
   );
   const seen = found.files.map((file) => file.path).filter((path) => !isIgnoredPath(path));
-  return { seen, files, manifest, hashes, excluded, leftOut, remember: toRemember(found, vanished, state), lostSight };
+  const folders = [...new Set(found.leftOut.filter(({ why }) => why !== "gone").map(({ path }) => folderOf(path)))];
+  const remember = toRemember(found, vanished, state);
+  return { seen, folders, files, manifest, hashes, excluded, leftOut, remember, lostSight };
+}
+
+/** How many of `paths` differ in nothing but capitals, for each. */
+function countNames(paths: RelPath[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const path of paths) out.set(looseKey(path), (out.get(looseKey(path)) ?? 0) + 1);
+  return out;
 }
 
 interface RemoteSide {
   /** Tree SHA of the head commit; null for an empty repo. */
   tree: string | null;
-  /** Everything but folders, and what doc-md hides. */
-  entries: TreeEntry[];
-  /** The files among these that sync handles. */
+  /** The plain files that doc-md does not hide, also those that this device cannot hold. */
+  files: { path: RelPath; sha: Sha }[];
+  /** The ones among these that sync handles. */
   manifest: Manifest;
   excluded: Map<RelPath, string>;
   /** True when the repo already carries sync's `.gitattributes`. */
@@ -404,7 +438,7 @@ function readTree(
   if (tree.truncated) {
     throw new GitHubError("http", 200, "The repository has too many files for sync to list");
   }
-  const entries: TreeEntry[] = [];
+  const files: RemoteSide["files"] = [];
   const manifest: Manifest = new Map();
   const excluded = new Map<RelPath, string>();
   let hasAttributes = false;
@@ -412,7 +446,9 @@ function readTree(
     if (entry.type === "tree") continue; // a folder
     if (entry.path === ATTRIBUTES_PATH) hasAttributes = true;
     if (isIgnoredPath(entry.path)) continue;
-    entries.push(entry);
+    const isPlain = entry.type === "blob" && entry.mode !== "120000";
+    // Nothing else can be sent back under another name (`check_tree_body` in src-tauri/src/sync/github.rs, #250)
+    if (isPlain && !pathProblem(entry.path, false)) files.push({ path: entry.path, sha: entry.sha });
     const problem = pathProblem(entry.path, config.windowsPaths);
     if (entry.type !== "blob") excluded.set(entry.path, "not a plain file (a submodule)");
     else if (entry.mode === "120000") excluded.set(entry.path, "not a plain file (a link)");
@@ -420,11 +456,11 @@ function readTree(
     else if ((entry.size ?? 0) > MAX_FILE_BYTES) excluded.set(entry.path, "larger than 50 MB");
     else manifest.set(entry.path, entry.sha);
   }
-  return { tree: tree.sha, entries, manifest, excluded, hasAttributes };
+  return { tree: tree.sha, files, manifest, excluded, hasAttributes };
 }
 
 async function readRemote(host: SyncHost, head: string | null, config: SyncConfig): Promise<RemoteSide> {
-  if (!head) return { tree: null, entries: [], manifest: new Map(), excluded: new Map(), hasAttributes: false };
+  if (!head) return { tree: null, files: [], manifest: new Map(), excluded: new Map(), hasAttributes: false };
   return readTree(await getTree(host, head), config);
 }
 
@@ -646,13 +682,6 @@ async function runAttempt(
 
   // --- what the vault has
   const local = await readLocal(host, state, config);
-  if (local.lostSight.length > 0) {
-    // Nobody knows whether these were deleted. Forgotten, they count as new
-    // in the repository, and come back from there
-    const base = { ...state.base };
-    for (const path of local.lostSight) delete base[path];
-    state = { ...state, base, settled: false };
-  }
 
   // Nothing moved anywhere since a pass that left nothing open: done, for one free request
   const baseHere = without(new Map(Object.entries(state.base)), local.excluded);
@@ -667,9 +696,26 @@ async function runAttempt(
     return "done";
   }
 
+  // However this pass ends: the next one has to know what this scan left out (#252)
+  const known = [...(state.leftOut ?? []), ...(state.unsure?.before ?? [])];
+  const news = (local.remember.leftOut ?? []).filter((path) => !known.includes(path));
+  if (news.length > 0) {
+    const { gone, before, arrived } = state.unsure ?? { gone: [], before: [], arrived: [] };
+    state = { ...state, unsure: { gone, before: [...before, ...news], arrived } };
+    await host.saveState(state);
+  }
+
   // --- what the repo has
   const remote = await readRemote(host, head, config);
   if (await spellAlike(host, config, state, local, remote, head, result)) return "moved";
+  if (local.lostSight.length > 0) {
+    // Nobody knows whether these were deleted. Forgotten, they count as new
+    // in the repository, and come back from there. Not before here: a pass
+    // that starts over has to find, and say, the same again
+    const base = { ...state.base };
+    for (const path of local.lostSight) delete base[path];
+    state = { ...state, base, settled: false };
+  }
   const excluded = exclusions(local, remote, config);
   result.excluded = toReport(excluded, local);
 
@@ -735,13 +781,13 @@ async function spellAlike(
   result: PassResult,
 ): Promise<boolean> {
   const { caseInsensitive } = config;
-  const inRepo = remote.entries.map((entry) => entry.path);
-  const spell = oneSpelling(Object.keys(state.base), local.seen, inRepo, caseInsensitive);
+  const inRepo = remote.files.map((file) => file.path);
+  const spell = oneSpelling(Object.keys(state.base), [...local.seen, ...local.folders], inRepo, caseInsensitive);
 
   // Here: folders first, so that what is in them is found under the new name
   const done = new Set<RelPath>();
   const stuck = new Set<RelPath>();
-  for (const path of local.seen) {
+  for (const path of [...local.seen, ...local.folders]) {
     const to = spell(path);
     const [old, now] = [path.split("/"), to.split("/")];
     let renamed = false;
@@ -756,7 +802,7 @@ async function spellAlike(
       if (stuck.has(target)) break;
       renamed = true;
     }
-    if (!renamed) continue;
+    if (!renamed || path.endsWith("/")) continue;
     result.removed.push(path);
     result.written.push(to);
     result.pulled++;
@@ -773,14 +819,13 @@ async function spellAlike(
       if (reason) local.excluded.set(path, reason);
     }
   }
-  const respell = (path: RelPath) => (isStuck(path) ? path : spell(path));
 
   const changes: TreeChange[] = [];
   const stamps = new Map<RelPath, EditStamp>();
-  for (const { path, sha, mode, type } of remote.entries) {
-    const to = respell(path);
+  for (const { path, sha } of remote.files) {
+    const to = spell(path);
     if (to === path) continue;
-    changes.push({ path, sha: null }, { path: to, sha, mode, type });
+    changes.push({ path, sha: null }, { path: to, sha });
     const time = local.files.get(to)?.modified;
     if (time !== undefined && local.manifest.get(to) === sha) stamps.set(to, { time, sha });
   }
@@ -791,11 +836,15 @@ async function spellAlike(
     result.pushed += changes.length / 2;
   }
 
-  const base = respellBase(state.base, respell, local.seen, caseInsensitive);
+  // What is stuck keeps the name it had: only that shows the next pass that it was renamed (#251)
+  const [stays, goes] = [true, false].map((is) =>
+    Object.fromEntries(Object.entries(state.base).filter(([path]) => (isStuck(path) !== undefined) === is)),
+  );
+  const base = { ...respellBase(goes, spell, local.seen, caseInsensitive), ...stays };
   const names = Object.keys(base);
   const asBefore = names.length === Object.keys(state.base).length && names.every((path) => path in state.base);
   if (done.size === 0 && changes.length === 0 && asBefore) return false;
-  const hashes = Object.fromEntries(Object.entries(local.hashes).map(([path, seen]) => [respell(path), seen]));
+  const hashes = Object.fromEntries(Object.entries(local.hashes).map(([path, seen]) => [spell(path), seen]));
   await host.saveState({ ...state, base, hashes, settled: false });
   return true;
 }

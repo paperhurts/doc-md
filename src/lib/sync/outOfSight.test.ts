@@ -182,6 +182,121 @@ describe("a folder that is moved and linked while a pass is looking (#234)", () 
   });
 });
 
+describe("a folder that is hidden or linked while more than that happens (#252)", () => {
+  const GOALS = { "a.md": "a\n", "work/b.md": "b\n", "work/goals/x.md": "x\n", "work/goals/y.md": "y\n" };
+  const goals = ["work/goals/x.md", "work/goals/y.md"];
+  const goalsAway = (pc: MemoryVault) => goals.forEach((path) => pc.remove(path));
+  const texts = (vault: MemoryVault) => vault.paths().map((path) => vault.text(path));
+  const lastRounds = async ({ onPc, onPhone }: { onPc: () => Promise<unknown>; onPhone: () => Promise<unknown> }) => {
+    for (let round = 0; round < 2; round++) {
+      await onPc();
+      await onPhone();
+    }
+  };
+
+  it.each([
+    ["the folder above it gets new capitals", "Work", WINDOWS, true],
+    ["the folder above it gets new capitals, and holds nothing else", "Work", WINDOWS, false],
+    ["the folder above it gets another name", "Jobs", WINDOWS, true],
+    ["the same where capitals count", "Work", LINUX, true],
+  ] as const)("%s: its notes are not deleted", async (_, above, system, more) => {
+    const { "work/b.md": b, ...without } = GOALS;
+    const devices = await inStep(more ? GOALS : without, system);
+    const { pc, phone, onPc, leaves } = devices;
+    goalsAway(pc);
+    if (more) {
+      pc.remove("work/b.md");
+      pc.write(`${above}/b.md`, b, NOON - HOUR);
+    }
+    leaves([{ path: `${above}/target`, why: "hidden" }]);
+    const result = await onPc();
+    expect(result.excluded).toContainEqual({ path: `${above}/target`, reason: "hidden in doc-md because of its name" });
+    await lastRounds(devices);
+    expect(texts(phone)).toEqual(expect.arrayContaining(["x\n", "y\n"]));
+  });
+
+  it.each([
+    ["right after the scan", "GET", "git/trees"],
+    ["when it sends something", "POST", ""],
+  ])("a link that a pass has seen, which broke off %s: it gets another name, and nothing is deleted", async (_, method, path) => {
+    const devices = await inStep(GOALS, WINDOWS);
+    const { github, pc, phone, leaves } = devices;
+    goalsAway(pc);
+    leaves([{ path: "work/goals", why: "link" }]);
+    pc.write("a.md", "a, edited\n", NOON);
+    github.intercept = (by, to) => {
+      if (by === method && to.startsWith(path)) throw new Error("down");
+    };
+    expect((await syncPass(pc, { repo: "sid/notes", branch: "main", device: "PC", ...WINDOWS })).status).toBe("offline");
+    github.intercept = null;
+    leaves([{ path: "work/old goals", why: "link" }]);
+    await lastRounds(devices);
+    expect(phone.paths()).toEqual(expect.arrayContaining(goals));
+  });
+
+  it("the same, broken off right after a rename of capitals went to the repository", async () => {
+    const devices = await inStep(GOALS, WINDOWS);
+    const { github, pc, phone, leaves } = devices;
+    goalsAway(pc);
+    leaves([{ path: "work/goals", why: "link" }]);
+    pc.remove("a.md");
+    pc.write("A.md", "a\n", NOON - HOUR);
+    let sent = false;
+    github.intercept = (by) => {
+      if (sent) throw new Error("down");
+      sent = by === "PATCH";
+    };
+    expect((await syncPass(pc, { repo: "sid/notes", branch: "main", device: "PC", ...WINDOWS })).status).toBe("offline");
+    github.intercept = null;
+    leaves([{ path: "work/old goals", why: "link" }]);
+    await lastRounds(devices);
+    expect(phone.paths()).toEqual(["A.md", ...["work/b.md", ...goals]]);
+  });
+
+  it("hidden in the middle of a pass that brings a new note for it", async () => {
+    const devices = await inStep(GOALS, WINDOWS);
+    const { pc, phone, onPc, onPhone, leaves } = devices;
+    await onPc();
+    phone.write("work/goals/new.md", "new\n", NOON);
+    await onPhone();
+    pc.beforeApply = () => {
+      pc.beforeApply = null;
+      goalsAway(pc);
+      leaves([{ path: "work/target", why: "hidden" }]);
+    };
+    await lastRounds(devices);
+    expect(phone.paths()).toEqual(expect.arrayContaining(goals));
+  });
+
+  it.each([WINDOWS, LINUX])("a folder that is deleted beside a hidden one stays so, also if the one above gets new capitals", async (system) => {
+    const hidden = (above: string) => [{ path: `${above}/.obsidian`, why: "hidden" }] as const;
+    const devices = await inStep(GOALS, system, [...hidden("work")]);
+    const { github, pc, onPc, leaves } = devices;
+    await onPc();
+    goalsAway(pc);
+    pc.remove("work/b.md");
+    pc.write("Work/b.md", "b\n", NOON - HOUR);
+    leaves([...hidden("Work")]);
+    await lastRounds(devices);
+    expect(github.paths()).toEqual([".gitattributes", "Work/b.md", "a.md"]);
+  });
+
+  it("the same when the new capitals come from another device", async () => {
+    const devices = await inStep(GOALS, WINDOWS, [{ path: "work/.git", why: "hidden" }]);
+    const { github, phone, pc, onPc, onPhone } = devices;
+    await onPc();
+    for (const path of ["work/b.md", ...goals]) {
+      phone.write(path.replace("work", "Work"), phone.text(path)!, NOON - HOUR);
+      phone.remove(path);
+    }
+    await onPhone();
+    goalsAway(pc);
+    await lastRounds(devices);
+    expect([...pc.leftOut.keys()]).toEqual(["Work/.git"]);
+    expect(github.paths()).toEqual([".gitattributes", "Work/b.md", "a.md"]);
+  });
+});
+
 describe("a hidden folder that differs from a visible one only in capitals (#235)", () => {
   const TARGET = { "a.md": "a\n", "Target/Plan.md": "the plan\n", "Target/Other.md": "other\n" };
 

@@ -158,7 +158,7 @@ export class MemoryVault implements SyncHost {
   /** Is `path`, or a folder on the way to it, here in other capitals? (`inside` in src-tauri/src/sync/files.rs) */
   private spelledOtherwise(path: RelPath): boolean {
     const parts = path.split("/");
-    return this.paths().some((other) =>
+    return [...this.paths(), ...this.leftOut.keys()].some((other) =>
       other.split("/").some((name, i, names) => {
         const [here, wanted] = [names, parts].map((all) => all.slice(0, i + 1).join("/"));
         return here !== wanted && here.toLowerCase() === wanted.toLowerCase();
@@ -168,13 +168,19 @@ export class MemoryVault implements SyncHost {
 
   private respell(change: Extract<LocalChange, { kind: "respell" }>): ApplyResult {
     const { path: from, to } = change;
-    const below = this.paths().filter((path) => path === from || path.startsWith(`${from}/`));
-    const taken = this.paths().some((path) => path === to || path.startsWith(`${to}/`));
-    if (below.length === 0 || taken || from.toLowerCase() !== to.toLowerCase()) return "skipped";
-    for (const path of below) {
-      const file = this.files.get(path)!;
-      this.files.delete(path);
-      this.files.set(to + path.slice(from.length), file);
+    if (this.leftOut.has(from)) throw new Error(`Path goes through a link: ${from}`);
+    const all = [...this.paths(), ...this.leftOut.keys()];
+    const within = (folder: RelPath) => all.filter((path) => path === folder || path.startsWith(`${folder}/`));
+    if (within(from).length === 0 || within(to).length > 0 || from.toLowerCase() !== to.toLowerCase()) return "skipped";
+    const move = <T>(entries: Map<RelPath, T>, path: RelPath) => {
+      if (!entries.has(path)) return;
+      const entry = entries.get(path)!;
+      entries.delete(path);
+      entries.set(to + path.slice(from.length), entry);
+    };
+    for (const path of within(from)) {
+      move(this.files, path);
+      move(this.leftOut, path);
     }
     this.applied.push(change);
     return "applied";
