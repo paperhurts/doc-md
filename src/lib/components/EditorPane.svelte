@@ -2,6 +2,7 @@
   import { tick, untrack } from "svelte";
   import { EditorView } from "@codemirror/view";
   import { vaultStore } from "../stores/vault.svelte";
+  import { dialogStore } from "../stores/dialogs.svelte";
   import { settingsStore, type ViewMode } from "../stores/settings.svelte";
   import Editor from "./Editor.svelte";
   import MarkdownPreview from "./MarkdownPreview.svelte";
@@ -103,7 +104,7 @@
   }
 
   function handleSave() {
-    if (file) vaultStore.flush(file.path);
+    if (file) void vaultStore.saveNow(file.path);
   }
 
   async function handlePasteImage(blob: File): Promise<string | null> {
@@ -118,6 +119,7 @@
       return markdown;
     } catch (e) {
       console.error("[editor] paste image failed:", e);
+      void dialogStore.alert(`The picture could not be saved: ${e instanceof Error ? e.message : e}`);
       return null;
     }
   }

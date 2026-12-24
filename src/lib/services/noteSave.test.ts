@@ -63,6 +63,39 @@ describe("saveNote", () => {
     expect((await Promise.all((await copies()).map(onDisk))).sort()).toEqual([first, second].sort());
   });
 
+  it("Windows line endings are no change of their own (#214)", async () => {
+    // The editor hands every text back with \n
+    const typed = NOTE.replace("Eggs", "Duck eggs");
+    mockBackend.setExternal(PATH, NOTE.replace("Notes go here.", "Bring a bag.").replaceAll("\n", "\r\n"));
+    const both = typed.replace("Notes go here.", "Bring a bag.");
+    expect(await saveNote(PATH, NOTE.replaceAll("\n", "\r\n"), typed)).toEqual({ text: both, copy: null });
+    expect(await onDisk()).toBe(both);
+  });
+
+  it("a note that cannot be written: one copy, not one with every try, and it is named (#203)", async () => {
+    const theirs = NOTE.replace("Eggs", "Duck eggs");
+    mockBackend.setExternal(PATH, theirs);
+    const write = mockBackend.writeFile.bind(mockBackend);
+    const inUse = vi.spyOn(mockBackend, "writeFile").mockImplementation((path, text) =>
+      path === PATH ? Promise.reject("Write error: in use by another process") : write(path, text),
+    );
+    for (const eggs of ["2 eggs", "20 eggs"]) {
+      await expect(saveNote(PATH, NOTE, NOTE.replace("Eggs", eggs))).rejects.toThrow(/in use.*Groceries \(conflict from/);
+    }
+    expect(await copies()).toHaveLength(1);
+
+    // At last it goes through, and the copy is still the one to look at
+    inUse.mockRestore();
+    const typed = NOTE.replace("Eggs", "20 eggs");
+    expect(await saveNote(PATH, NOTE, typed)).toEqual({ text: typed, copy: (await copies())[0] });
+
+    // The same again after the user has thrown the copy away
+    mockBackend.setExternal(PATH, theirs);
+    await mockBackend.deleteFile((await copies())[0]);
+    await saveNote(PATH, NOTE, typed);
+    expect(await onDisk((await copies())[0])).toBe(theirs);
+  });
+
   it("brings back a note that was deleted while it was being typed in", async () => {
     await mockBackend.deleteFile(PATH);
     await saveNote(PATH, NOTE, `${NOTE}More.\n`);

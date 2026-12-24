@@ -285,3 +285,52 @@ describe("a file that is there but cannot be read (#198)", () => {
     expect(await onDisk(vaultStore.activeFilePath!)).toBe("mine");
   });
 });
+
+describe("a save that fails", () => {
+  const full = () =>
+    vi.spyOn(mockBackend, "writeFile").mockRejectedValue(new Error("Write error: No space left on device"));
+
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("a note that is pinned or labelled without being open: the user is told (#212)", async () => {
+    const before = await onDisk(WELCOME);
+    full();
+    expect(await vaultStore.editNote(WELCOME, (text) => `${text}more`)).toBe(false);
+    expect(await onDisk(WELCOME)).toBe(before);
+    expect(dialogStore.current?.title).toContain("Welcome.md could not be changed: Write error: No space");
+  });
+
+  it("the same with one that is open: what was typed is still there", async () => {
+    await vaultStore.openFile(WELCOME, "Welcome.md");
+    full();
+    expect(await vaultStore.editNote(WELCOME, () => "pinned")).toBe(false);
+    expect(vaultStore.activeFile).toMatchObject({ content: "pinned", dirty: true });
+    expect(dialogStore.current?.title).toContain("Welcome.md could not be saved: Write error: No space");
+  });
+
+  it("asked for by the user: they are told every time (#215)", async () => {
+    await vaultStore.openFile(WELCOME, "Welcome.md");
+    full();
+    for (const text of ["one", "two"]) {
+      type(WELCOME, text);
+      await vaultStore.saveNow(WELCOME);
+      expect(dialogStore.current?.title, text).toContain("Welcome.md could not be saved");
+      dialogStore.cancel();
+    }
+    expect(dialogStore.current).toBeNull();
+  });
+});
+
+describe("a key typed and taken back while another program writes (#223)", () => {
+  it("the note shows what the file holds", async () => {
+    await vaultStore.openFile(WELCOME, "Welcome.md");
+    const before = vaultStore.activeFile!.content;
+    type(WELCOME, `${before}x`);
+    mockBackend.setExternal(WELCOME, "theirs");
+    type(WELCOME, before);
+    await vaultStore.saveFile(WELCOME);
+    expect(vaultStore.activeFile).toMatchObject({ content: "theirs", lastSynced: "theirs", dirty: false });
+  });
+});

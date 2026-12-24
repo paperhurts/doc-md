@@ -1,5 +1,5 @@
 use super::vault::{resolve_within, VaultState};
-use crate::sync::files::{save_over, write_new, NewFileError, Saved};
+use crate::sync::files::{read_text, save_over, write_atomic, write_new, NewFileError, Saved};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
@@ -105,7 +105,7 @@ pub async fn read_file(
     vault_state: tauri::State<'_, VaultState>,
 ) -> Result<String, String> {
     let validated = vault_state.validate_path(&file_path).await?;
-    fs::read_to_string(&validated).map_err(|e| format!("Read error: {}", e))
+    read_text(&validated)
 }
 
 /// One file's answer in a `read_files` call: its text, or why there is none.
@@ -219,11 +219,8 @@ pub async fn write_binary_file(
     vault_state: tauri::State<'_, VaultState>,
 ) -> Result<(), String> {
     let validated = vault_state.validate_path(&file_path).await?;
-    let bytes = decode_base64(&contents_base64)?;
-    if let Some(parent) = validated.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("Create dir error: {}", e))?;
-    }
-    fs::write(&validated, bytes).map_err(|e| format!("Write error: {}", e))
+    // In one step: on a full disk no half picture is left behind (#212)
+    write_atomic(&validated, &decode_base64(&contents_base64)?, None)
 }
 
 #[tauri::command]

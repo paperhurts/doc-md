@@ -57,9 +57,11 @@ export interface OpenFile {
   /** A new note that is not on disk yet. The first save that has something
    * worth keeping creates the file; an untouched draft leaves nothing behind. */
   draft?: boolean;
+  /** The user gave this new note a title: it is worth keeping with nothing else in it (#213). */
+  titled?: boolean;
   /** The note was deleted here: a save that was still waiting must not bring it back. */
   deleted?: boolean;
-  /** Auto-save failed, and the user has been told (#211). */
+  /** It could not be saved, and the user has been told (#211). */
   saveFailed?: boolean;
 }
 
@@ -396,16 +398,21 @@ class VaultStore {
       path,
       setTimeout(() => {
         this.saveTimers.delete(path);
-        this.saveFile(path).catch((e) => this.autoSaveFailed(path, e));
+        this.saveFile(path).catch((e) => this.couldNotSave(this.openAt(path), e));
       }, settingsStore.settings.autoSaveDelay),
     );
   }
 
-  /** Say so, but not again with every key (#211). */
-  private autoSaveFailed(path: string, e: unknown) {
-    console.error("[vault] auto-save failed:", e);
+  /** Save `path` because the user asked for it. */
+  async saveNow(path: string) {
     const file = this.openAt(path);
-    if (!file || file.saveFailed) return;
+    await this.flush(path).catch((e) => this.couldNotSave(file, e, true));
+  }
+
+  /** Say so, but not again with every key, unless the user `asked` for this save (#211, #215). */
+  private couldNotSave(file: OpenFile | undefined, e: unknown, asked = false) {
+    console.error("[vault] save failed:", e);
+    if (!file || (file.saveFailed && !asked)) return;
     file.saveFailed = true;
     void dialogStore.alert(
       `${file.name} could not be saved: ${reason(e)}. What you typed is still here, and doc-md tries again when you go on typing.`,
@@ -456,8 +463,12 @@ class VaultStore {
   }
 
   private isUnsaved(file: OpenFile): boolean {
-    // A new note with nothing in it is not saved, and is no loss
-    return file.dirty && !(file.draft && isBlankNote(file.content));
+    return file.dirty && !this.isNothing(file);
+  }
+
+  /** A new note without a title and with nothing in it: it is not saved, and is no loss. */
+  private isNothing(file: OpenFile): boolean {
+    return !!file.draft && !file.titled && isBlankNote(file.content);
   }
 
   /** Something typed is not on disk yet. */
@@ -481,12 +492,15 @@ class VaultStore {
     let text = typed;
     if (file.draft) {
       // Nothing typed yet: no file
-      if (isBlankNote(typed)) return;
+      if (this.isNothing(file)) return;
       // The name was free when the draft opened; it may be taken by now
       this.retarget(file, await createFree(file.path, () => typed));
     } else if (typed === file.lastSynced) {
-      // Unchanged: writing anyway would only bump the note's "last edited"
+      // Unchanged: writing anyway would only bump the note's "last edited".
+      // What another program wrote since was not shown while this looked
+      // like unsaved text (#223)
       file.dirty = false;
+      await this.showAsOnDisk([file]);
       return;
     } else {
       const saved = await saveNote(file.path, file.lastSynced, typed);
@@ -656,6 +670,11 @@ class VaultStore {
         if (onDisk) await renameFile(oldPath, newPath);
         // Before anything else is written: it has to go to the new place
         for (const file of this.openBelow(oldPath)) this.retarget(file, newPath + file.path.slice(oldPath.length));
+        if (openFile?.draft) {
+          openFile.titled = true;
+          openFile.dirty = true;
+          this.scheduleSave(openFile.path);
+        }
       }, oldPath, newPath);
     } catch (e) {
       console.error("Failed to rename note:", e);
@@ -1026,9 +1045,11 @@ class VaultStore {
   /**
    * Apply an edit to a note's text (pin, archive, labels) and save it,
    * whether or not the note is open. Open notes are edited through their
-   * buffer, so unsaved typing is kept. Resolves false if the save failed.
+   * buffer, so unsaved typing is kept. Resolves false if the save failed; the
+   * user is told (#212).
    */
   async editNote(path: string, edit: (content: string) => string): Promise<boolean> {
+    const { vault } = this;
     const file = this.openFiles.find((f) => f.path === path);
     try {
       if (file) {
@@ -1045,7 +1066,12 @@ class VaultStore {
       }, path);
       return true;
     } catch (e) {
-      console.error("[vault] editNote failed:", e);
+      if (file) {
+        this.couldNotSave(file, e, true);
+      } else {
+        console.error("[vault] editNote failed:", e);
+        if (!this.hasLeft(vault)) void dialogStore.alert(`${basename(path)} could not be changed: ${reason(e)}`);
+      }
       return false;
     }
   }

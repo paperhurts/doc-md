@@ -10,7 +10,8 @@
     type SelectionInfo,
     type EditorCommand,
   } from "../editor/toolbar";
-  import { minimalChange, isPureAppend } from "../editor/diff";
+  import { separateChanges, isPureAppend } from "../editor/diff";
+  import { plainLines } from "../services/noteSave";
   import { transcriptFollow } from "../stores/transcriptFollow.svelte";
   import { isShortcut } from "../services/shortcuts";
   import { Transaction } from "@codemirror/state";
@@ -188,20 +189,24 @@
 
   // Update editor content when the prop changes externally (transcript
   // appends, FS-watcher refreshes; a different FILE gets a different editor,
-  // see EditorPane's {#key file}). Dispatch only the changed span
+  // see EditorPane's {#key file}). Dispatch only what changed
   // so CM maps the cursor through it and the scroll position survives —
   // full-document replacement yanked the user to the top of the file.
   $effect(() => {
     if (view && content !== currentContent) {
       const oldDoc = view.state.doc.toString();
-      const change = minimalChange(oldDoc, content);
-      if (change) {
+      // The editor has its own line endings. Half of a Windows one, put in by
+      // itself, would be an empty line (#214)
+      const changes = separateChanges(oldDoc, plainLines(content));
+      if (changes.length > 0) {
         // Transcription follow mode: keep the bottom in view when a session
         // is appending lines. Untracked so a follow-state flip doesn't re-run
         // this effect; pure-append shape excludes tab switches and edits
         // elsewhere in the document.
         const follow =
-          untrack(() => transcriptFollow.shouldFollow) && isPureAppend(change, oldDoc.length);
+          untrack(() => transcriptFollow.shouldFollow) &&
+          changes.length === 1 &&
+          isPureAppend(changes[0], oldDoc.length);
         syncingExternal = true;
         try {
           // Not an edit the user made, so it stays out of the undo history:
@@ -209,7 +214,7 @@
           // parent would store it and auto-save it over the file, #91). The
           // user's own earlier edits stay undoable; CodeMirror rebases them
           // over this change.
-          view.dispatch({ changes: change, annotations: Transaction.addToHistory.of(false) });
+          view.dispatch({ changes, annotations: Transaction.addToHistory.of(false) });
         } finally {
           syncingExternal = false;
         }

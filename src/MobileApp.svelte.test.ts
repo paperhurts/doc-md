@@ -254,3 +254,37 @@ describe("new notes", () => {
     expect(card("Buy stamps")).not.toBeNull();
   });
 });
+
+describe("a new note that only has a title (#213)", () => {
+  const giveTitle = async (title: string) => {
+    click(q('[aria-label="New note"]'));
+    await settle();
+    const input = q<HTMLInputElement>(".m-title")!;
+    input.value = title;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("blur"));
+    await settle();
+  };
+
+  it("is a note, and stays one", async () => {
+    await giveTitle("Dentist Thursday 3pm");
+    // Not only on the way back: iOS may end the app before that
+    expect(vaultStore.hasUnsaved()).toBe(true);
+    click(q('[aria-label="Back to notes"]'));
+    await settle();
+    await vaultStore.flushAll();
+    await settle();
+    expect(card("Dentist Thursday 3pm")).not.toBeNull();
+    expect(await mockBackend.readFile(`${MOCK_VAULT_PATH}\\inbox\\Dentist Thursday 3pm.md`)).toBe("");
+  });
+
+  it("without one, it still leaves nothing behind", async () => {
+    const before = vaultStore.notes.length;
+    await giveTitle("  ");
+    expect(vaultStore.hasUnsaved()).toBe(false);
+    click(q('[aria-label="Back to notes"]'));
+    await settle();
+    await vaultStore.flushAll();
+    expect(vaultStore.notes.length).toBe(before);
+  });
+});

@@ -44,7 +44,7 @@ import {
   MAX_FILE_BYTES,
   caseClashes,
   conflictCopyPath,
-  conflictSource,
+  isCopyOf,
   isIgnoredPath,
   isNotePath,
   pathProblem,
@@ -751,7 +751,7 @@ async function mergeOrKeepBoth(
   let copyPath: RelPath | undefined;
   for (const [other, sha] of at.localNow) {
     // Already kept by a pass that could not finish
-    if (sha === action.remote && conflictSource(other) === path) copyPath = other;
+    if (sha === action.remote && isCopyOf(other, path)) copyPath = other;
   }
   if (!copyPath) {
     copyPath = conflictCopyPath(path, device, new Date(host.now()), [

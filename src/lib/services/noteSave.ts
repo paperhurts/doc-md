@@ -10,8 +10,8 @@
  */
 import { conflictCopyPath } from "../sync/plan";
 import { merge3 } from "../sync/merge3";
-import { basename, dirname, joinPath, noteExt, noteStem } from "./paths";
-import { createFile, saveFile } from "./tauri";
+import { basename, dirname, joinPath, noteExt, noteStem, pathKey } from "./paths";
+import { createFile, readFile, saveFile } from "./tauri";
 
 /** A file that somebody else writes to again and again is given up on after this many tries. */
 const MAX_TRIES = 5;
@@ -22,12 +22,17 @@ export type Reconciled =
   /** Somebody else changed the same lines: `text` is what was typed, `other` is to be kept as a copy. */
   | { kind: "both"; text: string; other: string };
 
+/** A text with the line endings the editor knows, whatever program wrote it. */
+export const plainLines = (text: string) => text.replace(/\r\n?/g, "\n");
+
 /**
  * Bring what was typed together with what somebody else wrote. `lastSeen` is
  * the text both started from: what the window last read from or wrote to disk.
+ * Other line endings are not a change: in a note from Windows they would make
+ * every line one (#214).
  */
 export function reconcile(lastSeen: string, typed: string, disk: string): Reconciled {
-  const merged = merge3(lastSeen, typed, disk);
+  const merged = merge3(plainLines(lastSeen), plainLines(typed), plainLines(disk));
   if (merged.clean) return { kind: "merged", text: merged.text };
   return { kind: "both", text: typed, other: disk };
 }
@@ -45,24 +50,43 @@ export interface SavedNote {
  * and nothing is written over, if what is there cannot be read (#204).
  */
 export async function saveNote(path: string, lastSeen: string, typed: string): Promise<SavedNote> {
-  let seen = lastSeen;
   const saved: SavedNote = { text: typed, copy: null };
-  for (let i = 0; i < MAX_TRIES; i++) {
-    const answer = await saveFile(path, saved.text, seen);
-    if (answer.kind === "saved") return saved;
-    if (answer.kind === "gone") {
-      if (await createFile(path, saved.text)) return saved;
-      continue;
+  try {
+    let seen = lastSeen;
+    for (let i = 0; i < MAX_TRIES; i++) {
+      const answer = await saveFile(path, saved.text, seen);
+      if (answer.kind === "saved") return saved;
+      if (answer.kind === "gone") {
+        if (await createFile(path, saved.text)) return saved;
+        continue;
+      }
+      const result = reconcile(lastSeen, typed, answer.text);
+      if (result.kind === "both") saved.copy = await keepCopy(path, result.other);
+      saved.text = result.text;
+      seen = answer.text;
     }
-    const result = reconcile(lastSeen, typed, answer.text);
-    if (result.kind === "both") {
-      const name = conflictCopyPath(basename(path), "elsewhere", new Date(), []);
-      saved.copy = await createFree(joinPath(dirname(path), name), () => result.other);
-    }
-    saved.text = result.text;
-    seen = answer.text;
+    throw new Error("another program keeps changing it");
+  } catch (e) {
+    if (!saved.copy) throw e;
+    const why = e instanceof Error ? e.message : e;
+    throw new Error(`${why}. It was also changed somewhere else; that version is in "${basename(saved.copy)}", next to it`);
   }
-  throw new Error("another program keeps changing it");
+}
+
+/** The copy made last for each note: what it holds, and where it is. */
+const copies = new Map<string, { other: string; copy: string }>();
+
+/**
+ * Keep somebody else's version beside the note. Only once: a note that cannot
+ * be written is tried again with every pause in the typing (#203).
+ */
+async function keepCopy(path: string, other: string): Promise<string> {
+  const last = copies.get(pathKey(path));
+  if (last?.other === other && (await readFile(last.copy).catch(() => null)) === other) return last.copy;
+  const name = conflictCopyPath(basename(path), "elsewhere", new Date(), []);
+  const copy = await createFree(joinPath(dirname(path), name), () => other);
+  copies.set(pathKey(path), { other, copy });
+  return copy;
 }
 
 /**

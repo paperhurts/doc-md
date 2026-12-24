@@ -11,6 +11,7 @@ import { undo } from "@codemirror/commands";
 import EditorPane from "./EditorPane.svelte";
 import { vaultStore } from "../stores/vault.svelte";
 import { settingsStore } from "../stores/settings.svelte";
+import { dialogStore } from "../stores/dialogs.svelte";
 import { editorBridge } from "../stores/editorBridge.svelte";
 import { mockBackend, resetMock, emitMockEvent, MOCK_VAULT_PATH } from "../services/mock";
 
@@ -43,6 +44,7 @@ let target: HTMLElement;
 let app: Record<string, unknown>;
 
 beforeEach(async () => {
+  localStorage.clear();
   resetMock();
   vaultStore.vault = null;
   vaultStore.openFiles = [];
@@ -258,6 +260,55 @@ describe("external refresh of the open note (#91)", () => {
     expect(vaultStore.activeFile?.dirty).toBe(false);
     await autoSaveSettled();
     expect(await mockBackend.readFile(WELCOME)).toBe(external);
+  });
+});
+
+describe("a change from outside while the note is open", () => {
+  const outside = async (text: string) => {
+    mockBackend.setExternal(WELCOME, text);
+    emitMockEvent("fs-change", { kind: "modify", paths: [WELCOME] });
+    // The store gathers changes for half a second
+    await vi.waitFor(() => expect(vaultStore.activeFile?.lastSynced).toBe(text), { timeout: 10_000 });
+    await settle();
+  };
+
+  it("leaves no empty line behind in a note with Windows line endings (#214)", async () => {
+    mockBackend.setExternal(WELCOME, "- a\r\n- b\r\n- c\r\n");
+    await open(WELCOME);
+    await outside("- a\r\n- B\r\n- c\r\n");
+    expect(editorText()).toBe("- a\n- B\n- c\n");
+    expect(vaultStore.activeFile?.dirty).toBe(false);
+  });
+
+  it("above and below the cursor: typing goes on where it was (#203)", async () => {
+    mockBackend.setExternal(WELCOME, "one\ntwo\nthree\nfour\nfive\n");
+    await open(WELCOME);
+    const type = async (text: string) => {
+      liveView().dispatch(liveView().state.replaceSelection(text));
+      await settle();
+    };
+    liveView().dispatch({ selection: { anchor: "one\ntwo\nthree".length } });
+    await type(" typed");
+    mockBackend.setExternal(WELCOME, "One\ntwo\nthree\nfour\nFive\n");
+    await vaultStore.saveFile(WELCOME); // the auto-save, in a pause
+    await settle();
+    await type(" and on");
+    expect(editorText()).toBe("One\ntwo\nthree typed and on\nfour\nFive\n");
+  });
+});
+
+describe("a save the user asks for (#215)", () => {
+  it("says so when it fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    settingsStore.update({ autoSaveDelay: 60_000 });
+    await open(WELCOME);
+    await typeAtStart("typed ");
+    vi.spyOn(mockBackend, "writeFile").mockRejectedValue(new Error("Write error: No space left on device"));
+    const key = new KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true, bubbles: true });
+    target.querySelector(".cm-content")!.dispatchEvent(key);
+    await vi.waitFor(() => expect(dialogStore.current?.title).toContain("No space left on device"));
+    dialogStore.cancel();
+    vi.restoreAllMocks();
   });
 });
 

@@ -111,10 +111,9 @@
           // Now, not after the auto-save delay: a new note becomes a file here
           await vaultStore.flush(note.path);
         } else if (!(await vaultStore.editNote(note.path, (content) => appendBlock(content, markdown)))) {
-          // The note was closed while the picture was being prepared, and is gone
-          await dialogStore.alert(
-            "The photo was saved to your attachments, but the note it was for is no longer there.",
-          );
+          // The note was closed while the picture was being prepared, and is
+          // gone or cannot be written. The user has been told which
+          await dialogStore.alert("The photo is not in a note, but it was saved to your attachments.");
         }
       } catch (e) {
         console.error("[note] saving the note after a photo failed:", e);

@@ -4,6 +4,7 @@ import {
   conflictCopyPath,
   conflictSource,
   isConflictCopy,
+  isCopyOf,
   isIgnoredPath,
   isNotePath,
   pathProblem,
@@ -266,6 +267,28 @@ describe("conflict copies", () => {
     expect(conflictCopyPath("n.md", 'Sid\'s "Mac" (work) / 2', when, [])).toBe(
       "n (conflict from Sid's Mac work 2 2026-12-11 2256).md",
     );
+  });
+
+  it("fits into the length a name can have, also for a note whose own name just does (#203)", () => {
+    const bytes = (path: string) => new TextEncoder().encode(path.slice(path.lastIndexOf("/") + 1)).length;
+    for (const letter of ["n", "é", "日", "🍎"]) {
+      const path = `inbox/${letter.repeat(Math.floor(252 / bytes(letter)))}.md`;
+      const copy = conflictCopyPath(path, "a".repeat(60), when, []);
+      expect(bytes(copy)).toBeLessThanOrEqual(255);
+      expect(copy).toMatch(/ \(conflict from a{40} 2026-12-11 2256\)\.md$/);
+      expect(copy).not.toContain("\ufffd");
+      // Its number has room as well, and it is still known whose copy it is
+      const second = conflictCopyPath(path, "a".repeat(60), when, [copy]);
+      expect(bytes(second)).toBeLessThanOrEqual(255);
+      for (const name of [copy, second]) {
+        expect(isCopyOf(name, path)).toBe(true);
+        expect(isCopyOf(name, path.replace("inbox", "other"))).toBe(false);
+        expect(isCopyOf(name, `inbox/x${letter.repeat(60)}.md`)).toBe(false);
+      }
+    }
+    expect(isCopyOf("n (conflict from Mac 2026-12-11 2256).md", "n.md")).toBe(true);
+    // Only a name that had to be cut may be the start of another one
+    expect(isCopyOf("n (conflict from Mac 2026-12-11 2256).md", "notes.md")).toBe(false);
   });
 
   it("numbers the copy when the name is taken, ignoring case", () => {

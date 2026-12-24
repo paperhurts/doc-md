@@ -175,10 +175,19 @@ function splitPath(path: RelPath): { dir: string; name: string } {
 }
 
 /**
+ * No file system in use takes a longer name than 255 bytes. A copy's name stays
+ * this far below, which leaves room for its number.
+ */
+const MAX_COPY_NAME = 250;
+
+const encoder = new TextEncoder();
+const bytes = (text: string) => encoder.encode(text).length;
+
+/**
  * Where to save the other device's version of `path`:
  * `Groceries (conflict from Mac 2026-12-11 2256).md`, next to the note,
  * numbered if that name is taken. `taken` lists every path already in use on
- * either side.
+ * either side. Of a very long name, the end is left out (#203).
  */
 export function conflictCopyPath(
   path: RelPath,
@@ -193,8 +202,10 @@ export function conflictCopyPath(
     const split = splitPath(other);
     if (split.dir === dir) siblings.push(split.name);
   }
-  const copyStem = `${stem} (conflict from ${cleanDevice(device)} ${timestampName(when)})`;
-  const copyName = uniqueFileName(copyStem, ext, siblings);
+  const mark = ` (conflict from ${cleanDevice(device)} ${timestampName(when)})`;
+  const start = [...stem];
+  while (bytes(start.join("") + mark + ext) > MAX_COPY_NAME && start.length > 1) start.pop();
+  const copyName = uniqueFileName(start.join("") + mark, ext, siblings);
   return dir ? `${dir}/${copyName}` : copyName;
 }
 
@@ -207,6 +218,16 @@ export function conflictSource(path: RelPath): RelPath | null {
   if (!m) return null;
   const source = `${m[1]}${m[2] ?? ""}`;
   return dir ? `${dir}/${source}` : source;
+}
+
+/** True if `copy` is a conflict copy of `path`, also when `path` was too long to be in its name whole. */
+export function isCopyOf(copy: RelPath, path: RelPath): boolean {
+  const source = conflictSource(copy);
+  if (source === null || source === path) return source === path;
+  const [cut, whole] = [source, path].map((p) => ({ ...splitPath(p), ...splitName(splitPath(p).name) }));
+  // A character takes four bytes at most: a name this long, or longer, was cut
+  const wasCut = bytes(splitPath(copy).name) > MAX_COPY_NAME - 4;
+  return wasCut && cut.dir === whole.dir && cut.ext === whole.ext && whole.stem.startsWith(cut.stem);
 }
 
 /** True for a file that sync wrote to hold the other side of a conflict. */

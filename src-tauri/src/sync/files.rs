@@ -10,7 +10,7 @@ use serde::Serialize;
 use sha1::{Digest, Sha1};
 use std::collections::HashMap;
 use std::fs;
-use std::io::{ErrorKind, Write};
+use std::io::{ErrorKind, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -374,20 +374,90 @@ pub enum Saved {
 
 /// Save a note over the text that the editor last saw in it, and over nothing
 /// else (#203). A sticky note, sync or another program may have written to it
-/// since; what to do with both is for the page to decide. An error, and
-/// nothing is written, if what is there cannot be read as text.
+/// since; what to do with both is for the page to decide. An error, and the
+/// note stays as it was, if what is there cannot be read as text or the save
+/// breaks off (#212).
 ///
-/// The note is written in place, as any editor would: it stays the same file
-/// to other programs that have it open.
+/// On the computer the note is written in place, as any editor would: it stays
+/// the same file to other programs that have it open. The phone saves in one
+/// step (`write_atomic`), because iOS ends apps in the background.
 pub fn save_over(path: &Path, seen: &str, content: &str) -> Result<Saved, String> {
-    let _alone = last_look();
-    match fs::read_to_string(path) {
-        Ok(now) if now == content => Ok(Saved::Saved),
-        Ok(now) if now != seen => Ok(Saved::Changed(now)),
-        Ok(_) => fs::write(path, content).map(|()| Saved::Saved).map_err(|e| format!("Write error: {}", e)),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Saved::Gone),
+    save_over_by(path, seen, content, cfg!(mobile))
+}
+
+fn save_over_by(path: &Path, seen: &str, content: &str, in_one_step: bool) -> Result<Saved, String> {
+    // `None`: the text last seen is there, so the note is to be written
+    let look = || match fs::read_to_string(path) {
+        Ok(now) if now == content => Ok(Some(Saved::Saved)),
+        Ok(now) if now != seen => Ok(Some(Saved::Changed(now))),
+        Ok(_) => Ok(None),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Some(Saved::Gone)),
         Err(e) => Err(format!("Read error: {}", e)),
+    };
+    if in_one_step {
+        // Looked at twice, for the reasons `replace_expected` has
+        let mut found = look();
+        if matches!(found, Ok(None)) {
+            write_atomic_if(path, content.as_bytes(), None, || {
+                found = look();
+                matches!(found, Ok(None))
+            })?;
+        }
+        return Ok(found?.unwrap_or(Saved::Saved));
     }
+    let _alone = last_look();
+    if let Some(answer) = look()? {
+        return Ok(answer);
+    }
+    let written = fs::OpenOptions::new().write(true).open(path);
+    written
+        .and_then(|mut file| write_over(&mut file, seen.as_bytes(), content.as_bytes()))
+        .map(|()| Saved::Saved)
+        .map_err(|e| format!("Write error: {}", e))
+}
+
+/// The text of a note, and never one that a save of ours is halfway through.
+pub fn read_text(path: &Path) -> Result<String, String> {
+    let _alone = last_look();
+    fs::read_to_string(path).map_err(|e| format!("Read error: {}", e))
+}
+
+/// What `write_over` writes to: an open file, or a full disk in its test.
+trait Place {
+    fn put(&mut self, at: usize, bytes: &[u8]) -> std::io::Result<()>;
+    fn cut(&mut self, len: usize) -> std::io::Result<()>;
+}
+
+impl Place for fs::File {
+    fn put(&mut self, at: usize, bytes: &[u8]) -> std::io::Result<()> {
+        self.seek(SeekFrom::Start(at as u64))?;
+        self.write_all(bytes)?;
+        // A network drive may say only now that it is full
+        self.sync_data()
+    }
+
+    fn cut(&mut self, len: usize) -> std::io::Result<()> {
+        self.set_len(len as u64)
+    }
+}
+
+/// Replace `old`, all that is in the file, by `new`. If that breaks off, `old`
+/// is there again: on a full disk always, on a failing one if it lets us.
+///
+/// What needs more room goes first, behind the old text. Once that is on the
+/// disk, the rest is written where the old text already has its room.
+fn write_over(file: &mut impl Place, old: &[u8], new: &[u8]) -> std::io::Result<()> {
+    let (start, more) = new.split_at(old.len().min(new.len()));
+    if !more.is_empty() {
+        file.put(old.len(), more).inspect_err(|_| {
+            let _ = file.cut(old.len());
+        })?;
+    }
+    let done = file.put(0, start).and_then(|()| file.cut(new.len()));
+    if done.is_err() {
+        let _ = file.put(0, old).and_then(|()| file.cut(old.len()));
+    }
+    done
 }
 
 /// How `write_new` can fail.
@@ -946,6 +1016,72 @@ mod tests {
         assert!(save_over(&note, "typed", "more").is_err());
         assert_eq!(fs::read(&note).unwrap(), [0xff, 0xfe, 0x00]);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_note_is_saved_in_place_on_a_computer_and_in_one_step_on_the_phone() {
+        let root = temp_vault("save-how");
+        for (in_one_step, tag) in [(false, "place"), (true, "step")] {
+            let (note, other) = (root.join(format!("{tag}.md")), root.join(format!("{tag}-other.md")));
+            fs::write(&note, "seen").unwrap();
+            // A second name for the file: it shows what happens to that file
+            fs::hard_link(&note, &other).unwrap();
+            let save = |seen: &str, content: &str| save_over_by(&note, seen, content, in_one_step);
+            // Longer, shorter, empty, and from empty
+            for (seen, content) in [("seen", "seen, and more é"), ("seen, and more é", "less"), ("less", ""), ("", "new")] {
+                assert_eq!(save(seen, content), Ok(Saved::Saved));
+                assert_eq!(fs::read_to_string(&note).unwrap(), content);
+            }
+            assert_eq!(fs::read_to_string(&other).unwrap(), if in_one_step { "seen" } else { "new" });
+            assert_eq!(save("seen", "typed"), Ok(Saved::Changed("new".into())));
+            fs::remove_file(&note).unwrap();
+            assert_eq!(save("new", "typed"), Ok(Saved::Gone));
+            fs::remove_file(&other).unwrap();
+        }
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0, "something was left behind");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// A file on a disk with room for so many bytes, that fails for good after so many writes.
+    struct Disk {
+        file: Vec<u8>,
+        room: usize,
+        writes: usize,
+    }
+
+    impl Place for Disk {
+        fn put(&mut self, at: usize, bytes: &[u8]) -> std::io::Result<()> {
+            self.writes = self.writes.checked_sub(1).ok_or(ErrorKind::BrokenPipe)?;
+            let fits = bytes.len().min(self.room.saturating_sub(at));
+            // Like a real one: as much as fits is written
+            let end = self.file.len().max(at + fits);
+            self.file.resize(end, 0);
+            self.file[at..at + fits].copy_from_slice(&bytes[..fits]);
+            if fits == bytes.len() { Ok(()) } else { Err(ErrorKind::StorageFull.into()) }
+        }
+
+        fn cut(&mut self, len: usize) -> std::io::Result<()> {
+            self.file.resize(len, 0);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_save_that_does_not_fit_leaves_the_note_as_it_was() {
+        let old = b"one\ntwo\n";
+        for new in ["ONE\ntwo\nthree\n", "ONE", "", "ONE\nTWO\n"] {
+            for room in old.len()..old.len() + 10 {
+                let mut disk = Disk { file: old.to_vec(), room, writes: 9 };
+                let saved = write_over(&mut disk, old, new.as_bytes());
+                assert_eq!(saved.is_ok(), new.len() <= room, "{new:?} in {room}");
+                let there = if saved.is_ok() { new.as_bytes() } else { old };
+                assert_eq!(disk.file, there, "{new:?} in {room}");
+            }
+        }
+        // The drive goes away before the text that is there was touched
+        let mut disk = Disk { file: old.to_vec(), room: 99, writes: 1 };
+        assert!(write_over(&mut disk, old, b"ONE\ntwo\nthree\n").is_err());
+        assert!(disk.file.starts_with(old));
     }
 
     #[test]
