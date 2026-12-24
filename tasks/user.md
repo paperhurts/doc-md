@@ -11,7 +11,7 @@ Branch `issue-174-select-several`, pushed on your word for a TestFlight build; n
 **Before the test: nothing real until step 5 has passed.** Steps 1 to 5 use three throwaway notes. Your computers follow a delete and keep no copy of their own yet; the phone is the one that does.
 
 1. In TestFlight, wait until it shows **0.3.0 (0.3.0.11)**, then update and open doc-md. Before Apple has processed it, TestFlight still offers 0.3.0.10, which has none of this. **Expected:** your notes are there as before.
-2. Make three notes: `zebra one`, `zebra two`, `zebra three`. Go back to the grid.
+2. Make three notes: `zebra one`, `zebra two`, `zebra three`. **Type at least one word in the text below the title** (the title alone is not enough yet: a new note with only a title is thrown away, an older bug you found on 2026-12-24, #213). Go back to the grid. **Expected:** three new cards.
 3. Tap the search bar and type `zebra`. Hold one of the three cards until it gets a check mark, then tap **Select all** at the top. **Expected:** "3 selected", only your three notes, and the grid did not jump.
 4. Tap **Delete**, and confirm. **Expected:** the question says 3 notes; afterwards "3 notes deleted" with **Undo**. Tap **Undo**. **Expected:** all three are back.
 5. Delete the three again, and this time let Undo disappear. Then ☰ → **Recently deleted**, select the three, **Put back**. **Expected:** the three are on the grid again, with their old times. Wait for a sync (or ☰ → Sync now) and look on the Mac: they are there.
