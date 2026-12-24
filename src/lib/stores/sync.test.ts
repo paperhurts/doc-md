@@ -515,6 +515,19 @@ describe("deleting several notes at once, and Undo (#174)", () => {
     expect(remote().text("Ideas.md")).toBe(IDEAS_TEXT);
   });
 
+  it("Undo before any pass: a delete on another device counts after the next one", async () => {
+    await connected();
+    const { ids } = await vaultStore.deleteNotes([IDEAS]);
+    await vaultStore.restoreNotes(ids);
+    await syncStore.request(); // nothing has changed on either side
+    await syncStore.idle();
+    remote().commitFiles({ "Ideas.md": null }, "deleted on the Mac, on purpose");
+    await syncStore.request();
+    await syncStore.idle();
+    expect(await exists(IDEAS)).toBe(false);
+    expect(inRepo()).not.toContain("Ideas.md");
+  });
+
   it("a file that can never be written here does not make a note come back again and again", async () => {
     await connected();
     const write = mockSync.writeText.bind(mockSync);

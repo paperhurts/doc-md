@@ -504,6 +504,19 @@ describe("a pull never overwrites text the user has not synced", () => {
     expect(github.text("a.md")).toBe("alpha, just edited\n");
   });
 
+  it("a note put back is settled only when both sides agree on it, not when it is left for later (#174)", async () => {
+    const { phone, mac } = await inStep({ "a.md": "alpha\n", "b.md": "beta\n" });
+    mac.write("a.md", "alpha from the mac\n");
+    ok(await sync(mac, "Mac"));
+    phone.beforeApply = (change) => {
+      if (change.path === "a.md") phone.write("a.md", "alpha, typed just now\n");
+    };
+
+    const result = ok(await syncPass(phone, config("iPhone", { putBack: new Set(["a.md", "b.md"]) })));
+    expect(result.deferred).toEqual(["a.md"]);
+    expect(result.putBackSettled).toEqual(["b.md"]);
+  });
+
   it("a note saved again while its conflict is being handled goes up as it is now", async () => {
     const { github, phone, mac } = await inStep({ "a.md": "one\ntwo\n" });
     mac.write("a.md", "one\nTWO mac\n");
