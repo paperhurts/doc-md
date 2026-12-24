@@ -398,6 +398,49 @@ describe("a rename that does not split the folder (#251)", () => {
   });
 });
 
+describe("the first pass on the record of an older doc-md (#262)", () => {
+  it.each([
+    ["475f380", undefined],
+    // Its quick pass over the record of 475f380 adds what the scan left out, here nothing, and leaves the rest
+    ["475f380, then fb81e8b", []],
+  ])("brings back a note that %s left out for its capitals, although nothing has moved since", async (_, leftOut) => {
+    const { github, pc, sync, phone, shared } = await inStep({ "plan.md": "a plan\n", "b.md": "b\n" });
+    rename(phone, "plan.md", "Plan.md");
+    ok(await sync.phone());
+    // What 0.3.1-main.475f380 made of that: the old name deleted, the new one left out, and all of it "settled"
+    ok(await sync.pc());
+    pc.files.delete("Plan.md");
+    pc.files.delete("plan.md");
+    delete pc.state!.base["Plan.md"];
+    delete pc.state!.hashes["Plan.md"];
+    delete pc.state!.cannotHold;
+    delete pc.state!.leftOut;
+    if (leftOut) pc.state!.leftOut = leftOut;
+    expect(pc.state!.settled).toBe(true);
+
+    ok(await sync.pc());
+    expect(pc.text("Plan.md")).toBe("a plan\n");
+    expect(pc.modified("Plan.md"), "the time it was edited").toBe(NOON - HOUR);
+
+    // Once is enough: from then on nothing is read again
+    github.requests = [];
+    ok(await sync.pc());
+    expect(github.requests).toHaveLength(1);
+    ok(await sync.mac());
+    expect(shared()).toEqual({ "Plan.md": "a plan\n", "b.md": "b\n" });
+  });
+
+  it("does not delete anything, nor bring back what was deleted here meanwhile", async () => {
+    const { pc, sync, everywhere, shared } = await inStep({ "a.md": "a\n", "b.md": "b\n" });
+    delete pc.state!.leftOut;
+    delete pc.state!.cannotHold;
+    pc.files.delete("a.md");
+    ok(await sync.pc());
+    await everywhere();
+    expect(shared()).toEqual({ "b.md": "b\n" });
+  });
+});
+
 describe("two notes whose names differ only in capitals", () => {
   it("are left alone in the repository, whichever of them this computer holds", async () => {
     const { github, pc, phone, sync } = await inStep({ "note.md": "lower\n" });
@@ -409,6 +452,21 @@ describe("two notes whose names differ only in capitals", () => {
       { path: "Note.md", reason: "another file has the same name in different capitals" },
     ]);
     expect([github.text("note.md"), github.text("Note.md")]).toEqual(["lower\n", "capital\n"]);
+  });
+
+  it("are listed as long as there are two, also by the passes that have nothing to do (#270)", async () => {
+    const { github, pc, phone, sync } = await inStep({ "note.md": "lower\n" });
+    phone.write("Note.md", "capital\n");
+    ok(await sync.phone());
+    const { excluded } = ok(await sync.pc());
+    github.requests = [];
+    expect(ok(await sync.pc()).excluded).toEqual(excluded);
+    expect(github.requests).toHaveLength(1);
+
+    phone.remove("Note.md");
+    ok(await sync.phone());
+    for (let round = 0; round < 2; round++) expect(ok(await sync.pc()).excluded).toEqual([]);
+    expect(pc.paths()).toEqual(["note.md"]);
   });
 
   it("that an older doc-md made out of one: deleting either on the phone leaves the other everywhere", async () => {

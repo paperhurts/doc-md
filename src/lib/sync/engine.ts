@@ -670,6 +670,10 @@ async function runAttempt(
     }
   }
 
+  // An older doc-md called a pass settled although it had left out a note
+  // renamed only in its capitals: look once at what the repository has (#262)
+  if (state.lastCommitSha && !state.cannotHold) state = { ...state, settled: false };
+
   // --- what the vault has
   const local = await readLocal(host, state, config);
 
@@ -684,7 +688,7 @@ async function runAttempt(
     sameManifest(without(local.manifest, local.excluded), baseHere)
   ) {
     await host.saveState({ ...state, refEtag, hashes: local.hashes, ...local.remember });
-    result.excluded = toReport(local.excluded, local);
+    result.excluded = toReport(new Map([...Object.entries(state.cannotHold ?? {}), ...local.excluded]), local);
     return "done";
   }
 
@@ -870,6 +874,8 @@ async function saveProgress(at: Attempt, base: Manifest): Promise<void> {
   const known = new Set([...next.keys(), ...repo.keys()]);
   const waiting = [...known].filter((path) => cannotSync(at.local, path) && repo.get(path) !== next.get(path));
 
+  const cannotHold = Object.fromEntries([...at.excluded].filter(([path]) => !cannotSync(at.local, path)));
+
   // The scan's hash cache, minus files this pass changed
   const touched = new Set([...at.result.written, ...at.result.removed]);
   const hashes = Object.fromEntries(
@@ -886,6 +892,7 @@ async function saveProgress(at: Attempt, base: Manifest): Promise<void> {
     hashes,
     settled,
     ...(waiting.length > 0 && { waiting }),
+    cannotHold,
     ...at.local.remember,
   };
   at.state = state;

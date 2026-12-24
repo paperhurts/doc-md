@@ -1257,6 +1257,9 @@ describe("which files take part", () => {
     const result = ok(await sync(windows, "Windows", { windowsPaths: true, caseInsensitive: true }));
     expect(windows.paths()).toEqual(["ok.md"]);
     expect(result.excluded.map((e) => e.path)).toEqual(["What?.md"]);
+    // Nothing to do, and still not here (#270)
+    const quick = ok(await sync(windows, "Windows", { windowsPaths: true, caseInsensitive: true }));
+    expect(quick.excluded).toEqual(result.excluded);
 
     windows.write("ok.md", "fine, edited\n");
     ok(await sync(windows, "Windows", { windowsPaths: true, caseInsensitive: true }));

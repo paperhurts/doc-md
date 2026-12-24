@@ -70,7 +70,8 @@ npm install
 # only one copy runs at a time)
 npx tauri dev
 
-# Build for production
+# Build for production (an installer between two releases: see
+# "A local installer" in docs/TECHNICAL_CONTEXT.md)
 npx tauri build
 
 # Faster dev builds without the Whisper transcription engine
@@ -172,7 +173,7 @@ The token is stored in the operating system's keychain (Keychain on macOS and iO
 **Good to know**
 
 - A pulled note keeps the time it was last edited on the other device, so the phone's newest-first grid stays in order.
-- A note or folder that is renamed in nothing but its capitals (`plan.md` to `Plan.md`) is renamed on every device. A device with an older doc-md still takes it for a new one, so update them all first.
+- A note or folder that is renamed in nothing but its capitals (`plan.md` to `Plan.md`) is renamed on every device. A device with an older doc-md cannot follow: an older Mac loses the note from its disk until it is updated, and an older phone may start a second folder. So update them all first.
 - Not synced: hidden files and folders (names starting with a dot), `node_modules`, `target`, links to files or folders elsewhere, files over 50 MB, files more than 20 folders deep, files and folders that cannot be read at that moment (or that iCloud has moved off a Mac's disk), and names a device cannot hold (on Windows: `: ? * < > | "`). They are left alone on both sides; Settings → Sync lists them.
 - If the repository is deleted, renamed or emptied, or the token loses its access, sync stops with "Needs attention" and changes nothing on the device. Disconnect and connect again to carry on; that never deletes anything.
 - **"Keychain could not be read"** or **"Waiting for the keychain"** (Settings → Sync, and the top bar on a computer) means the app could not get its saved connection out of the keychain just then: the computer was asleep when the app started, the system's permission prompt was closed or denied or is still open, or the keychain is locked. The line under it says which. Nothing is lost and nothing has to be set up again: press **Try again**, and allow the prompt if the system shows one. Unless you said no to that prompt yourself, the app also asks again by itself when you come back to its window and every five minutes; after a no it waits for Try again. Either way it carries on syncing where it left off. It does not show the Connect form in that state, on purpose: connecting again would start over as a first connect, and a note you deleted on another device in the meantime could come back.

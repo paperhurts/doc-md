@@ -119,6 +119,12 @@ export interface SyncState {
    */
   waiting?: RelPath[];
   /**
+   * What the repository has and this device cannot hold, with the reason (#270).
+   * Every full pass writes it, if only as `{}`: a record without it is of an
+   * older doc-md (#262).
+   */
+  cannotHold?: Record<RelPath, string>;
+  /**
    * What the last scan left out, hidden folders too. If it is gone by the next one (a link that
    * was renamed, say), that says nothing about the notes in it, and they must
    * not be taken for deleted.

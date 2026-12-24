@@ -6,6 +6,8 @@
   import { getDebugLog, debugLogText, clearDebugLog } from "../services/debugLog";
   import { syncStore } from "../stores/sync.svelte";
   import { shareInboxStore } from "../stores/shareInbox.svelte";
+  import { vaultStore } from "../stores/vault.svelte";
+  import { usedInstead } from "../services/vaultTree";
   import { discardQuestion, setAsideRowText, waitingRowText } from "../services/shareInboxText";
   import Icon from "./Icon.svelte";
   import MobileSync from "./MobileSync.svelte";
@@ -61,6 +63,9 @@
     if (!(await dialogStore.confirm(discardQuestion(asked.length)))) return;
     await shareInboxStore.discard(asked);
   }
+
+  /** Where new notes go, if not to the folder that is typed here (#264). */
+  const notesInstead = $derived(usedInstead(vaultStore.tree, settingsStore.settings.quickNoteFolder));
 
   /** Keep the folder a plain vault-relative path: no leading slash, no "..", forward slashes. */
   function setQuickNoteFolder(raw: string) {
@@ -174,7 +179,13 @@
         <label class="sheet-row">
           <span class="row-main">
             <span class="row-name">New notes go to</span>
-            <span class="row-note">A folder in your vault. Empty = the top level</span>
+            <span class="row-note">
+              {#if notesInstead === null}
+                A folder in your vault. Empty = the top level
+              {:else}
+                They go to {notesInstead ? `“${notesInstead}”` : "the top level"}: doc-md hides folders with the name typed here, or cannot use them
+              {/if}
+            </span>
           </span>
           <input
             type="text"
