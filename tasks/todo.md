@@ -1,5 +1,26 @@
 # Session scratchpad
 
+## 2026-12-24: #174, select several notes, part 1 (the phone). IN PROGRESS on `issue-174-select-several`, nothing pushed
+
+Plan approved by Sid 2026-12-24. Her choices: press and hold selects; Recently deleted + Undo; the phone first, the computer as a second pull request. Branch from `main` at `d7ad684`; baseline `npm test` 1151 in 68 files, `cargo test` 149.
+
+- [x] 0. Branch; her choices as a comment on #174; a comment on #140 (pictures it deletes must go to Recently deleted too)
+- [x] 1. Backend `src-tauri/src/deleted.rs`; `cargo check` for the iPhone passes. Code and tests were written together, not tests first
+- [x] 2. Page side: wrappers, the mock, the words. Tests first
+- [x] 3. Store: `deleteNotes`, `restoreNotes`, `editNotes`. Tests first
+- [x] 4. Selecting: `selection.ts`, the bars, the labels sheet for many notes. Tests first
+- [x] 5. Undo, the Recently deleted screen, the 30 days. Tests first, the small store behind them written with its tests
+- [x] Sync tests: three deletes are one commit; Undo before a pass sends nothing; Undo after it brings the notes back; an edit on another device wins over the delete
+- [x] 30 deliberate breakages: 27 caught, 3 not; the three tests made stronger, then all 30 caught
+- [x] Browser at phone size, dark and light: nothing moves when selecting starts, each action, the list, 3,000 made-up notes. Found: small red "Delete" letters are hard to read in the light themes; fixed
+- [x] Found on the way: the live preview tests failed now and then on a busy machine (a 20 ms parse limit); the test helper is fixed
+- [ ] 6. Independent review
+- [ ] iOS simulator with made-up notes
+- [ ] 7. Docs; the hand-over in `tasks/user.md`
+- [ ] Sid's test on her iPhone, on her word: three throwaway notes first
+- [ ] Pull request after she says it passed; merge on her word
+- [ ] Part 2: the computer (file list, folders, moving, Recently deleted from the palette)
+
 ## 2026-12-23: #164, the share card says when a share syncs. DONE: passed on Sid's iPhone (TestFlight 0.3.0.10), merges on her word ("automerge after ci") as pull request #177
 
 Sid chose option A of the options on #164 ("A.", 2026-12-23, 5:59 pm): the card says "Syncs when you open doc-md", nothing else changes. Branch from `main` at `01563f6`.

@@ -74,6 +74,7 @@ doc-md/
 │   │   │   ├── mod.rs
 │   │   │   ├── files.rs        # File read/write/list/delete (vault-scoped)
 │   │   │   └── vault.rs        # Vault open/switch/persist
+│   │   ├── deleted.rs          # Recently deleted (#174): put, list, restore, remove, expire
 │   │   └── watcher.rs          # FS watcher (notify crate)
 │   └── capabilities/
 │       └── default.json        # Tauri permissions
@@ -96,8 +97,8 @@ doc-md/
 │   │   │   ├── TabBar.svelte           # Open file tabs
 │   │   │   └── SearchModal.svelte      # Full-text search UI
 │   │   ├── mobile/             # Phone screens: MobileHome, MobileNote, NoteCard,
-│   │   │                       #   Drawer, BottomSheet, LabelsSheet, KeyboardToolbar,
-│   │   │                       #   MobileSettings
+│   │   │                       #   SelectionBar, Drawer, BottomSheet, LabelsSheet,
+│   │   │                       #   KeyboardToolbar, MobileDeleted, MobileSettings
 │   │   ├── services/
 │   │   │   ├── tauri.ts        # Tauri IPC wrappers (file I/O only)
 │   │   │   ├── parser.ts       # Markdown link/tag/frontmatter extraction

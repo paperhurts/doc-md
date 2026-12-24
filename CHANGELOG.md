@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Features
+- **Phone: select several notes at once, and get deleted notes back** (#174) — press and hold a card to select it, tap others to add them, then Pin, Labels, Archive or Delete all of them in one go. This replaces the menu that came up when you held a card.
+  - Select all takes what the screen shows: search for a word or tap a label first. In a search, near matches (a word with a letter off) are only added when you tap a second time.
+  - Delete asks once, says how many, and offers Undo. Deleted notes stay on the phone for 30 days under ☰ → Recently deleted, where you can put them back or delete them for good. Until now, a deleted note was gone from the phone at once.
+  - All of it goes to your other devices as one change, not one per note.
+  - On a computer nothing changes yet; selecting in the file list comes next.
 - **Share into doc-md on the iPhone** (#76) — doc-md is in the share sheet of other apps: a link from Safari, selected text, or pictures from Photos (up to ten at once) become a new note. Choose doc-md, add a line of your own if you like, tap Save; the note is there the next time doc-md is opened, dated when you shared it.
   - A link carries the page's title. Text arrives as it was. Pictures get the same treatment as photos: made smaller, with location and camera details removed.
   - Sharing works while doc-md is closed. A share reaches your other devices once doc-md has been opened on the phone, and the share card says so: "Syncs when you open doc-md" (#164).

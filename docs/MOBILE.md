@@ -231,9 +231,9 @@ The rule behind that list: **a pull may only write where the next scan will look
 - A search bar at the top (tap to open search), with a label-chip row under it (labels = `#tags`).
 - **Pinned** section, then **Others**, each in a 2-column masonry grid sorted by last edited. The grid shows **every note in the vault**, not just quick notes (Sid, 2026-09-27).
 - Card: title, a light rendered preview (about 8 lines; checklist items show ☐/☑, up to 6), the first image as a thumbnail, and tag chips. There are no per-note colors; the theme sets the look.
-- Tap opens the note. Long-press opens a sheet: Pin/Unpin · Archive · Labels · Delete (in-app confirm dialog, never native `confirm()`, see tasks/lessons.md).
+- Tap opens the note. Press and hold selects it (#174, see "Selecting notes, and Recently deleted" below; until then it opened a sheet with the same four actions). Questions are in-app dialogs, never native `confirm()`, see tasks/lessons.md.
 - Bottom bar: "Take a note…" · new checklist · photo, plus a floating **+** button.
-- The drawer has Notes · Archive · Labels · Folders (the full vault tree) · Settings.
+- The drawer has Notes · Archive · Recently deleted · Labels · Folders (the full vault tree) · Settings.
 
 **Note screen**
 - Back (saves) · pin toggle · overflow menu (labels, archive, delete).
@@ -276,6 +276,35 @@ The shell follows the spec above, with these differences and additions. Code: `s
 **Debugging a TestFlight build.** Settings → Debug log shows the last 300 console lines and uncaught errors (`services/debugLog.ts`), kept across webview reloads, with a Copy button. It records viewport numbers each time the keyboard opens or closes.
 
 **Open after M2:** following wikilinks and backlinks on the phone (#92); atomic file writes for ordinary saves (#93; sync's own writes are atomic). Sorting after a sync is settled: edit times travel with each sync commit (see "Last edited survives a pull"); the Keep import (#74) sets file times and sync carries them.
+
+## Selecting notes, and Recently deleted (#174)
+
+Sid's choices (2026-12-24): press and hold selects, as in Keep; deleted notes can be put back; the phone first, the computer as a second pull request. Until then a delete removed the file at once, so making it easy to delete fifty notes called for a way back first.
+
+**Selecting** (`MobileHome.svelte`, `SelectionBar.svelte`; the rules are pure functions in `selection.ts`)
+- The one rule behind it: **only notes the view shows are ever acted on.** While selecting, search, the label chips, the menu and the + button are off, so the view cannot change under the selection. A note that leaves the view by itself (deleted or archived on another device) leaves the selection for good.
+- The bars at the top and the bottom are replaced by bars of the same height, and a selected card gets a ring and a check mark that take no room: the grid does not move.
+- **Select all** takes every card of the view, also those further down that are not drawn yet. The search is fuzzy, and a near match can even rank above a note that has the word. So in a search Select all takes only notes in which every typed word occurs, and a second tap on "Add 3 near matches" takes the rest.
+- Pin and Archive switch off only when every selected note has it already. Labels show a tick (all), a dash (some) or nothing; a `#tag` in the text of every note belongs to the text and cannot be taken off there.
+- What could not be done stays selected, and the app says how many.
+
+**One batch is one step** (`vault.svelte.ts`: `deleteNotes`, `restoreNotes`, `editNotes`). Each runs as one step on the write queue; the tree, the indexes and the listeners hear of it once, at the end. The next sync pass then finds all of it and makes one commit (a pass that is already running may take a part, then it is two). An open note's last typing is saved before it is moved, so it is in the kept copy; if that save fails, the note is not deleted. A batch edit writes the oldest note first, so the notes arrive at the top of the grid in the order they had.
+
+**Recently deleted** (`src-tauri/src/deleted.rs`, `stores/deleted.svelte.ts`, `MobileDeleted.svelte`)
+
+```text
+<app data>/deleted/<vault id>/<entry id>/info.json      where it was, and when it was deleted
+<app data>/deleted/<vault id>/<entry id>/item/<name>    the note itself
+```
+
+- Outside the vault, so neither sync nor the Files app sees it. The vault id is the constant `mobile` on a phone, so the list survives app updates. It is per device: other devices follow a delete through sync and keep no copy.
+- A delete is a rename on the same volume. `info.json` is written first, so a note is never there without its origin. **A note that cannot be moved stays where it is; it is never deleted outright instead.**
+- Putting back never replaces a file (a taken name gets a number) and keeps the note's date. If its old place cannot be used, it goes to the top of the vault.
+- Kept for 30 days by the time in the entry, cleared each time the notes have been opened. `KEPT_DAYS` is in Rust and in `services/deleted.ts`; a test compares the two.
+- The page names an entry by its id only (digits and one `-`), and paths must lie in the open vault; links are not followed. Main window only.
+- Pictures of a deleted note stay in the attachment folder, as before (#140), so a note put back still has them.
+
+**Not in it:** folders, and the computer's file list (`deleteNote` there still calls `delete_file`): without a list to look at, notes would be kept where nobody could see or remove them. That is part 2 of #174.
 
 ## Google Keep import from Takeout (#74)
 
