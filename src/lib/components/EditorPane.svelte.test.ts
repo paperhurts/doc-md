@@ -333,3 +333,20 @@ describe("while another vault is being opened (#191)", () => {
     expect(EditorView.findFromDOM(target.querySelector<HTMLElement>(".cm-editor")!)).toBe(view);
   });
 });
+
+describe("a pasted picture (#154)", () => {
+  it("goes to the attachment folder as the disk spells it, and so does its link", async () => {
+    // A phone tells `media` from `Media`, and would not find the picture
+    mockBackend.setExternal(`${MOCK_VAULT_PATH}\\Media\\a.png`, "");
+    await vaultStore.refreshFromDisk();
+    settingsStore.update({ attachmentFolder: "media" });
+    await open(IDEAS);
+    const picture = new File([new Uint8Array([1, 2, 3])], "shot.png", { type: "image/png" });
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: { items: [{ type: picture.type, getAsFile: () => picture }] } });
+    target.querySelector(".cm-content")!.dispatchEvent(paste);
+    await vi.waitFor(() => expect(editorText()).toMatch(/!\[\]\(Media\/[^)]+\.png\)/));
+    const name = /!\[\]\(Media\/([^)]+)\)/.exec(editorText())![1];
+    expect(mockBackend.getBinaryFile(`${MOCK_VAULT_PATH}\\Media\\${name}`)).toBeDefined();
+  });
+});
