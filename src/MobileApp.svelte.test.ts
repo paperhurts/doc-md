@@ -328,7 +328,11 @@ describe("a new note that only has a title (#213)", () => {
     click(q('[aria-label="New note"]'));
     await settle();
     const input = await typeTitle("Dentist ");
+    const [named, saved] = [vi.spyOn(vaultStore, "renameToTitle"), vi.spyOn(vaultStore, "saveAll")];
     await putAway();
+    // The title first. A browser may be done with saving before it calls the
+    // next listener; only an event made by a script, as here, runs them in one go
+    expect(named.mock.invocationCallOrder[0]).toBeLessThan(saved.mock.invocationCallOrder[0]);
     expect(await mockBackend.readFile(`${MOCK_VAULT_PATH}\\inbox\\Dentist.md`)).toBe("");
     // Whoever comes back goes on typing where they were
     expect(document.activeElement).toBe(input);

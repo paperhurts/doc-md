@@ -132,6 +132,17 @@ describe("a rename in capitals, and what the watcher says about it (#232)", () =
     expect(files()).not.toContain(old);
   });
 
+  it("open under both names: they do not become two tabs with one path", async () => {
+    oneSpelling();
+    await open(PLAN);
+    mockBackend.setExternal(RENAMED, TEXT);
+    await mockBackend.deleteFile(PLAN);
+    await open(RENAMED);
+    expect(opened()).toEqual([PLAN, RENAMED]);
+    await vaultStore.refreshFromDisk();
+    expect(opened()).toEqual([RENAMED]);
+  });
+
   it("where capitals count, another note is not taken for the one that is open", async () => {
     mockBackend.setExternal(RENAMED, "another note\n");
     await open(PLAN);

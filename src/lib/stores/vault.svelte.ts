@@ -990,8 +990,9 @@ class VaultStore {
     const notes = collectNotes(this.tree);
     for (const file of this.missing()) {
       const key = pathKey(file.path).toLowerCase();
-      const [now, ...more] = notes.filter((note) => pathKey(note.path).toLowerCase() === key);
-      if (!now || more.length > 0 || this.openAt(now.path)) continue;
+      const now = notes.find((note) => pathKey(note.path).toLowerCase() === key);
+      if (!now || this.openAt(now.path)) continue;
+      // Only a disk that does not tell capitals apart still has it under the old name
       if (await readFile(file.path).then(() => true, () => false)) this.retarget(file, now.path);
     }
     return this.vault === vault;
