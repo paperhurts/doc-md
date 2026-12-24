@@ -24,8 +24,8 @@
   let unsaved = false;
   /** The last try to save it failed. */
   let saveFailed = $state(false);
-  /** The name of the copy that holds somebody else's version of the same lines, until the user has seen it. */
-  let otherVersion = $state<string | null>(null);
+  /** The names of the copies that hold another version of the same lines, until the user has seen them. */
+  let otherVersions = $state<string[]>([]);
   /** Saves run one after the other. */
   let saving: Promise<void> = Promise.resolve();
   let initialized = false;
@@ -124,7 +124,7 @@
    */
   async function save(typed: string) {
     const { text, copy } = await saveNote(path, lastSeen, typed);
-    if (copy) otherVersion = basename(copy);
+    if (copy && !otherVersions.includes(basename(copy))) otherVersions.push(basename(copy));
     if (content !== typed) {
       // More was typed meanwhile, and is still to be saved. It continues
       // `typed`, not the merged text: with that as the common ground, the
@@ -147,7 +147,9 @@
   }
 
   async function mayClose(): Promise<boolean> {
-    if (await saveAll()) return true;
+    const told = otherVersions.length;
+    // A copy that this very save made: the note stays until the next click, to say so (#263)
+    if (await saveAll()) return otherVersions.length <= told;
     const { ask } = await import("@tauri-apps/plugin-dialog");
     return ask(`Could not save "${label}". If you close it now, what you typed there is lost.`, {
       title: "Close this sticky note?",
@@ -233,20 +235,22 @@
     </div>
   </div>
 
-  {#if otherVersion}
-    <!-- In the note, not in a window that pops up over whatever the user is at (#263) -->
+  {#if otherVersions.length}
+    <!-- In the note, not in a window that pops up over whatever the user is at (#263).
+         The names come first, and a small note keeps room for its text. Whose version is
+         in the note is not said: that can change while this is up. -->
     <div
       role="status"
-      class="flex shrink-0 items-start gap-1 px-2 py-1 text-xs"
+      class="flex max-h-[50%] shrink-0 items-start gap-1 overflow-y-auto px-2 py-1 text-xs"
       style="color: var(--text-primary); background-color: var(--bg-surface); border-bottom: 1px solid var(--border);"
     >
       <span class="min-w-0 flex-1 break-words">
-        Changed somewhere else at the same time, in the same lines. This note has your text; the other version is in “{otherVersion}”, next to it.
+        Another version is in {otherVersions.map((name) => `“${name}”`).join(" and ")}, next to this note: the same lines were changed somewhere else at the same time.
       </span>
       <button
         class="shrink-0 rounded px-1.5 hover:opacity-80"
         style="color: var(--accent);"
-        onclick={() => (otherVersion = null)}
+        onclick={() => (otherVersions = [])}
       >
         OK
       </button>

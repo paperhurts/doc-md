@@ -68,9 +68,12 @@ describe("what is typed in a sticky note", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(editor().state.doc.toString()).toMatch(/^precious /);
 
-    // It can be saved again
+    // It can be saved again. That makes a copy of the other text, so it closes only once this was read
+    unstick();
+    await vi.waitFor(() => expect(text()).toContain("conflict from elsewhere"));
     unstick();
     await vi.waitFor(() => expect(stickyStore.isSticky(WELCOME)).toBe(false));
+    expect(dialog.ask).toHaveBeenCalledOnce();
     expect(await mockBackend.readFile(WELCOME)).toMatch(/^precious /);
   });
 
@@ -127,9 +130,36 @@ describe("what is typed in a sticky note", () => {
     // Said in the note, not in a window that pops up
     expect(dialog.ask).not.toHaveBeenCalled();
 
+    // It happens again before that was read: both copies are named
+    type("more ");
+    const again = editor().state.doc.toString();
+    mockBackend.setExternal(WELCOME, again.replace("more ", "other "));
+    await vi.waitFor(async () => expect(await mockBackend.readFile(WELCOME)).toBe(again), 4000);
+    flushSync();
+    expect(notice.textContent!.match(/conflict from elsewhere/g)).toHaveLength(2);
+    expect(notice.textContent).toContain(copy);
+
     notice.querySelector("button")!.click();
     flushSync();
     expect(document.querySelector("[role=status]")).toBeNull();
+  });
+
+  it("the same, found by the last save before it is un-stuck: it stays until that was read (#263)", async () => {
+    type("mine ");
+    const typed = editor().state.doc.toString();
+    mockBackend.setExternal(WELCOME, typed.replace("mine ", "theirs "));
+    unstick();
+    await vi.waitFor(() => {
+      flushSync();
+      expect(document.querySelector("[role=status]")?.textContent).toContain("conflict from elsewhere");
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(stickyStore.isSticky(WELCOME)).toBe(true);
+    expect(await mockBackend.readFile(WELCOME)).toBe(typed);
+
+    unstick();
+    await vi.waitFor(() => expect(stickyStore.isSticky(WELCOME)).toBe(false));
+    expect(dialog.ask).not.toHaveBeenCalled();
   });
 
   it("still shows what another window saved while nothing was typed here", async () => {
