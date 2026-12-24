@@ -47,7 +47,7 @@ function busy() {
 }
 
 /** Hold the next call of a backend command back, before or after it did its work. */
-function hold(command: "listFiles" | "readFile" | "readFiles" | "writeFile" | "renameFile" | "setCurrentVault", when: "before" | "after") {
+function hold(command: "listFiles" | "readFile" | "readFiles" | "writeFile" | "renameFile" | "deleteFile" | "setCurrentVault", when: "before" | "after") {
   const { held, release } = gate();
   const real = mockBackend[command].bind(mockBackend) as (...args: unknown[]) => Promise<unknown>;
   const spy = vi.spyOn(mockBackend, command as "listFiles").mockImplementationOnce((async (...args: unknown[]) => {
@@ -113,8 +113,15 @@ describe("a note that somebody else saved while text was waiting here (#203)", (
     const copy = (await mockBackend.listFiles(V)).find((e) => e.name.startsWith("Welcome (conflict from"))!;
     expect(await onDisk(copy.path)).toBe(theirs);
     expect(message()).toContain(copy.name);
-    // On the phone, too, which has no file watcher
-    await vi.waitFor(() => expect(vaultStore.notes.map((note) => note.path)).toContain(copy.path));
+  });
+
+  it("on the phone, which has no file watcher, that copy is listed at once", async () => {
+    await open(WELCOME);
+    type(WELCOME, NOTE.replace("one", "mine"));
+    mockBackend.setExternal(WELCOME, NOTE.replace("one", "theirs"));
+    await vaultStore.saveAll();
+    const copy = () => vaultStore.notes.find((note) => note.path.includes("(conflict from"));
+    await vi.waitFor(() => expect(copy()).toBeDefined());
   });
 
   it("a key that falls into the save does not cost the other change", async () => {
@@ -220,6 +227,16 @@ describe("a folder that is renamed or deleted while a note in it is open (#205)"
     expect((await mockBackend.listFiles(V)).map((e) => e.name)).not.toContain("inbox");
   });
 
+  it("a folder with nearly the same name is another one", async () => {
+    const neighbour = `${V}\\inbox 2\\Plan.md`;
+    mockBackend.setExternal(neighbour, "plan\n");
+    await vaultStore.refreshTree();
+    await open(neighbour);
+    await vaultStore.renameNote(INBOX, NOTES);
+    await vaultStore.deleteNote(NOTES);
+    expect(opened()).toEqual([neighbour]);
+  });
+
   it("deleted: the notes in it are closed, and nothing brings them back", async () => {
     await open(WELCOME);
     await open(GROCERIES);
@@ -256,6 +273,20 @@ describe("a note that is deleted or renamed while it is being saved (#208)", () 
     expect(message()).toContain("The file is in use");
   });
 
+  it("what is typed while it is being deleted does not bring it back", async () => {
+    await open(WELCOME);
+    const removing = hold("deleteFile", "before");
+    const deleting = vaultStore.deleteNote(WELCOME);
+    await removing.asked();
+    type(WELCOME, "one more key");
+    const saving = vaultStore.flush(WELCOME);
+    removing.release();
+    expect(await deleting).toBe(true);
+    await saving;
+    expect(exists(WELCOME)).toBe(false);
+    expect(opened()).toEqual([]);
+  });
+
   it("what is typed during a rename is saved without another key", async () => {
     settingsStore.update({ autoSaveDelay: 20 });
     await open(IDEAS);
@@ -281,6 +312,22 @@ describe("a note that is deleted or renamed while it is being saved (#208)", () 
     expect(await deleting).toBe(true);
     expect(exists(draft.path)).toBe(false);
     expect(vaultStore.openFiles).toHaveLength(0);
+  });
+
+  it.each([
+    ["deleted", (path: string) => vaultStore.deleteNote(path), undefined],
+    ["renamed", (path: string) => vaultStore.renameNote(path, `${V}\\Stamps.md`), "mine"],
+  ])("a new note that is %s while it is saved under another name: the note that took its name stays", async (_, change, stamps) => {
+    const draft = vaultStore.createDraft(V)!;
+    const wanted = draft.path;
+    mockBackend.setExternal(wanted, "from another program");
+    type(wanted, "mine");
+    const saving = vaultStore.flush(wanted);
+    expect(await change(wanted)).toBe(true);
+    await saving;
+    expect(await onDisk(wanted)).toBe("from another program");
+    expect(await onDisk(`${V}\\Stamps.md`).catch(() => undefined)).toBe(stamps);
+    expect(exists(wanted.replace(".md", " 2.md"))).toBe(false);
   });
 
   it("a new note given a title during its first save has that name", async () => {
@@ -342,6 +389,42 @@ describe("the vault is read again while something else happens (#207)", () => {
     expect(vaultStore.openFiles.map((file) => file.content)).toEqual(["typed"]);
   });
 
+  it("does not close a note that is just being renamed", async () => {
+    await open(IDEAS);
+    const listing = hold("listFiles", "before");
+    const refreshing = vaultStore.refreshFromDisk();
+    await listing.asked();
+    const renaming = hold("renameFile", "after");
+    const renamed = vaultStore.renameNote(IDEAS, `${V}\\Plans.md`);
+    await renaming.asked(); // on the disk it has the new name, here not yet
+    listing.release();
+    await settle(20);
+    renaming.release();
+    await Promise.all([refreshing, renamed]);
+    expect(opened()).toEqual([`${V}\\Plans.md`]);
+  });
+
+  it("does not replace what is typed at that moment", async () => {
+    await open(WELCOME);
+    mockBackend.setExternal(WELCOME, NOTE.replace("five", "five THEIRS"), Date.now() + 5000);
+    const reading = hold("readFile", "after");
+    const refreshing = vaultStore.refreshFromDisk();
+    await reading.asked();
+    type(WELCOME, NOTE.replace("one", "one MINE"));
+    reading.release();
+    await refreshing;
+    expect(vaultStore.activeFile?.content).toBe(NOTE.replace("one", "one MINE"));
+    await vaultStore.saveAll();
+    expect(await onDisk(WELCOME)).toBe("one MINE\ntwo\nthree\nfour\nfive THEIRS\n");
+  });
+
+  it("does not show another note in a new one whose name was taken", async () => {
+    const draft = vaultStore.createDraft(V)!;
+    mockBackend.setExternal(draft.path, "from another program");
+    await vaultStore.refreshFromDisk();
+    expect(vaultStore.activeFile).toMatchObject({ draft: true, content: "" });
+  });
+
   it("does not close a note because the vault cannot be listed just now", async () => {
     const draft = vaultStore.createDraft(V)!;
     type(draft.path, "typed");
@@ -397,6 +480,18 @@ describe("which note is in front", () => {
     await first;
     expect(vaultStore.activeFilePath).toBe(IDEAS);
     expect(opened().sort()).toEqual([IDEAS, WELCOME]);
+  });
+
+  it("one that was open already, if that was clicked after", async () => {
+    await open(GROCERIES);
+    await open(IDEAS);
+    const reading = hold("readFile", "after");
+    const first = open(WELCOME);
+    await reading.asked();
+    vaultStore.setActiveFile(GROCERIES);
+    reading.release();
+    await first;
+    expect(vaultStore.activeFilePath).toBe(GROCERIES);
   });
 
   it("a new note, if it was started after the click", async () => {
@@ -462,10 +557,18 @@ describe("the daily note's folder, however it is written (#206)", () => {
     expect(vaultStore.quickNoteDir()).toBe(INBOX);
   });
 
+  it("a note that is moved into a folder is where the list has it", async () => {
+    await open(IDEAS);
+    expect(await vaultStore.renameNote(IDEAS, `${V}\\Inbox\\Plans.md`)).toBe(true);
+    expect(opened()).toEqual([`${INBOX}\\Plans.md`]);
+    expect(vaultStore.notes.map((note) => note.path)).toContain(`${INBOX}\\Plans.md`);
+  });
+
   it("a note is open once, however its path is written", async () => {
     await open(GROCERIES);
     await vaultStore.openFile(`${V}\\inbox/Groceries.md`, "Groceries.md");
     expect(opened()).toEqual([GROCERIES]);
+    expect(dialogStore.current).toBeNull();
   });
 });
 

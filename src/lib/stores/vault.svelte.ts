@@ -640,6 +640,9 @@ class VaultStore {
    * replaces an existing file: the backend refuses, and this resolves false.
    */
   async renameNote(oldPath: string, newPath: string): Promise<boolean> {
+    // The user may have typed the folder it goes to
+    const dir = this.vault && toRelative(this.vault.path, dirname(newPath));
+    if (this.vault && dir) newPath = joinPath(dirAsOnDisk(this.tree, this.vault.path, dir), basename(newPath));
     const openFile = this.openAt(oldPath);
     const isNote = !(findEntry(this.tree, oldPath)?.is_dir ?? false) && noteExt(oldPath) !== "";
     let onDisk = true;
@@ -978,11 +981,8 @@ class VaultStore {
       void dialogStore.alert(`A note cannot be called "${name}".`);
       return null;
     }
-    let dir = folder ?? vault.path;
-    if (folders.length > 0) {
-      const typedDir = [toRelative(vault.path, dir) ?? "", ...folders].join("/");
-      dir = dirAsOnDisk(this.tree, vault.path, typedDir);
-    }
+    const typedDir = [toRelative(vault.path, folder ?? vault.path) ?? "", ...folders].join("/");
+    const dir = dirAsOnDisk(this.tree, vault.path, typedDir);
     try {
       const fileName = uniqueFileName(noteStem(last), noteExt(last) || ".md", this.namesIn(dir));
       const filePath = await createFree(joinPath(dir, fileName), (path) =>
@@ -1003,7 +1003,7 @@ class VaultStore {
   /** Folder new quick notes go to (Settings → quick-notes folder; "" = the vault itself). */
   quickNoteDir(): string | null {
     if (!this.vault) return null;
-    return dirAsOnDisk(this.tree, this.vault.path, settingsStore.settings.quickNoteFolder);
+    return dirAsOnDisk(this.tree, this.vault.path, settingsStore.settings.quickNoteFolder.trim());
   }
 
   /**
@@ -1067,7 +1067,7 @@ class VaultStore {
   /** Create today's daily note if it is not there (no UI open). */
   private async ensureDailyNote(): Promise<{ filePath: string; fileName: string } | null> {
     if (!this.vault) return null;
-    const folder = dirAsOnDisk(this.tree, this.vault.path, settingsStore.settings.dailyNoteFolder);
+    const folder = dirAsOnDisk(this.tree, this.vault.path, settingsStore.settings.dailyNoteFolder.trim());
     const { filePath, fileName, title } = getDailyNotePath(folder, "");
     if (await createFile(filePath, applyTemplate(DAILY_NOTE_TEMPLATE, getTemplateVars(title)))) {
       this.announceChange();

@@ -81,7 +81,7 @@ export function folderAsOnDisk(tree: VaultEntry[], relDir: string): string {
  * another program finds (#206).
  */
 export function dirAsOnDisk(tree: VaultEntry[], vaultPath: string, typed: string): string {
-  const relDir = folderAsOnDisk(tree, typed.trim().replace(/\\/g, "/"));
+  const relDir = folderAsOnDisk(tree, typed.replace(/\\/g, "/"));
   return relDir ? toAbsolute(vaultPath, relDir) : vaultPath;
 }
 

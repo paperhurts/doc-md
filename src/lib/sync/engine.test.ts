@@ -940,6 +940,18 @@ describe("which files take part", () => {
     expect(github.paths()).not.toContain("Projects/Plan.md");
   });
 
+  it("the same when the pass before had something else to do", async () => {
+    const { github, mac } = await inStep({ "a.md": "alpha\n", "Projects/Plan.md": "the plan\n" });
+    mac.remove("Projects/Plan.md");
+    mac.leftOut.set("Projects", "link");
+    mac.write("a.md", "alpha, edited\n");
+    ok(await sync(mac, "Mac"));
+    mac.leftOut.clear();
+    ok(await sync(mac, "Mac"));
+    expect(github.text("Projects/Plan.md")).toBe("the plan\n");
+    expect(mac.text("Projects/Plan.md")).toBe("the plan\n");
+  });
+
   it("the same when the connection fails at that moment", async () => {
     const { github, mac } = await inStep({ "a.md": "alpha\n", "Projects/Plan.md": "the plan\n" });
     mac.remove("Projects/Plan.md");
