@@ -64,7 +64,8 @@ cd doc-md
 # Install dependencies
 npm install
 
-# Run in development mode
+# Run in development mode (quit an installed doc-md first, in the tray:
+# only one copy runs at a time)
 npx tauri dev
 
 # Build for production
@@ -164,13 +165,13 @@ The token is stored in the operating system's keychain (Keychain on macOS and iO
 **Good to know**
 
 - A pulled note keeps the time it was last edited on the other device, so the phone's newest-first grid stays in order.
-- Not synced: hidden files and folders (names starting with a dot), `node_modules`, `target`, symlinks, files over 50 MB, files more than 20 folders deep, files another program is holding at that moment, and names a device cannot hold (on Windows: `: ? * < > | "`). They are left alone on both sides; Settings → Sync lists them.
+- Not synced: hidden files and folders (names starting with a dot), `node_modules`, `target`, links to files or folders elsewhere, files over 50 MB, files more than 20 folders deep, files and folders that cannot be read at that moment (or that iCloud has moved off a Mac's disk), and names a device cannot hold (on Windows: `: ? * < > | "`). They are left alone on both sides; Settings → Sync lists them.
 - If the repository is deleted, renamed or emptied, or the token loses its access, sync stops with "Needs attention" and changes nothing on the device. Disconnect and connect again to carry on; that never deletes anything.
 - **"Keychain could not be read"** or **"Waiting for the keychain"** (Settings → Sync, and the top bar on a computer) means the app could not get its saved connection out of the keychain just then: the computer was asleep when the app started, the system's permission prompt was closed or denied or is still open, or the keychain is locked. The line under it says which. Nothing is lost and nothing has to be set up again: press **Try again**, and allow the prompt if the system shows one. Unless you said no to that prompt yourself, the app also asks again by itself when you come back to its window and every five minutes; after a no it waits for Try again. Either way it carries on syncing where it left off. It does not show the Connect form in that state, on purpose: connecting again would start over as a first connect, and a note you deleted on another device in the meantime could come back.
   - On a computer with no keychain service at all (a Linux session without a Secret Service), Settings → Sync says so in the same place. Sync cannot keep its token there until one is running; the top bar stays quiet for a vault that never synced.
   - On a Mac the prompt can come twice in a row for one Try again. A keychain entry has two lists, the apps that may read it and the signatures of those apps, and **Allow** answers them one after the other; **Always Allow** answers both at once. A development build (`npm run tauri dev`) is asked again after every rebuild, because macOS tells unsigned builds apart by a fingerprint of the program file (#166).
   - If Try again never gets through, the keychain entry itself is the trouble. Remove the entry named `doc-md sync` in Keychain Access (Credential Manager on Windows; there is one per connected vault) and connect again. That is a first connect: nothing is deleted or overwritten.
-- **Disconnect** (Settings → Sync) removes the token from that device. Notes stay where they are, on the device and in the repository. To cut a device off from elsewhere, revoke its token on github.com.
+- **Disconnect** (Settings → Sync) stops syncing at once, also a sync that is already running, and removes the token from that device. If the keychain does not let go of it, Settings → Sync says so with a **Remove token** button; nothing syncs in the meantime, and the app tries again at its next start. Notes stay where they are, on the device and in the repository. To cut a device off from elsewhere, revoke its token on github.com.
 - Don't also commit to the synced folder by hand with git. Cloning the repository somewhere else to browse its history is fine.
 - Each computer vault has its own connection; the phone has one vault.
 
@@ -326,10 +327,10 @@ kanban: true
 Notes with `kanban: true` open as a drag & drop board (columns = `## headings`, cards = `- [ ]` items). Drag cards between columns, double-click to edit, use ◀ ▶ to reorder columns — every change writes straight back to the markdown, so boards remain plain text files you can diff, sync, and eventually share with a team (see `docs/COLLABORATION.md`).
 
 ### Sticky notes
-Click **📌 Stick** in the editor toolbar (or Ctrl+K → "Pop out as sticky note") to pop the current note out as a small always-on-top desktop sticky. Stickies use the live-preview editor and auto-save to the same file. Hide one with **—**, remove it with **✕**, or toggle all stickies from the tray menu / command palette. Positions and the sticky set persist across restarts.
+Click **📌 Stick** in the editor toolbar (or Ctrl+K → "Pop out as sticky note") to pop the current note out as a small always-on-top desktop sticky. Stickies use the live-preview editor and auto-save to the same file. Hide one with **—**, remove it with **✕**, or toggle all stickies from the tray menu / command palette. A sticky that cannot save says "not saved" beside its name and asks before it closes. The same note can be open in the main window too: changes to different lines are brought together, and if both changed the same lines, the other version is kept as a copy next to the note. Positions and the sticky set persist across restarts.
 
 ### System tray
-Closing the main window minimizes it to the system tray instead of quitting (toggle "Close to tray" in Settings). The tray menu offers **Show doc-md**, **Toggle sticky notes**, and **Quit**; left-clicking the tray icon restores the window.
+Closing the main window minimizes it to the system tray instead of quitting (toggle "Close to tray" in Settings). With that setting off, closing it quits doc-md, unless a sticky note is open: then doc-md stays in the tray until the last sticky is closed. Quitting saves everything first, and asks if a note cannot be saved or saving takes long. The tray menu offers **Show doc-md**, **Toggle sticky notes**, and **Quit**; left-clicking the tray icon restores the window.
 
 ### Math
 KaTeX math is supported:

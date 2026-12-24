@@ -1,3 +1,40 @@
+# #185 to #187, #189 to #195, #197 to #211: twenty-five fixes for the computer app and for sync (2026-12-24). Ready, not pushed: they wait for your word
+
+After #182 you said: file everything you find and fix it. The reviews found twenty-six faults; twenty-five are fixed and one (#196) needs the Mac. Nothing has been pushed, and your installed doc-md is unchanged.
+
+**What is different for you:**
+- **The same note open twice** (a sticky note and the main window), or changed by sync while you type: both changes are kept (#203, #204). Until now the main window saved its text over the other. If the same line was changed, your text stays, the other version is a copy next to the note, and doc-md says so.
+- **Names with a colon** (#202): on this PC, a note called `Meeting: plan` was written to a place that neither doc-md nor Explorer shows. It is now called `Meeting plan`. I looked through your notes folder (only looked): no note of yours was hidden this way.
+- **Folders** (#205, #208): rename or delete one while a note in it is open, and the note goes along or closes.
+- **If saving fails while you type**, doc-md now says so (#211).
+- **Text is not lost when something closes** (#191). Quit, the X, un-sticking a sticky note, closing a tab and opening another vault save first. If a note cannot be saved, doc-md names it and asks.
+- **A note closed and opened again at once** shows what you typed, not the text from before (#197).
+- **A synced folder that you replace with a link** (say, because you moved it to another drive) stays on GitHub and on your phone. Until now sync would have deleted it there (#200).
+- **A daily note that cannot be read** is left alone instead of being replaced with an empty one (#198), and a note that cannot be opened says why (#201).
+- **A sticky note** no longer drops a change from another device when you type while it saves (#199).
+- **doc-md runs once** (#185). Starting it again brings the running window back instead of opening a second copy that also syncs.
+- **The window always comes back** (#190). With "Close to tray" off and a sticky note open, the X used to leave doc-md running without a way to its window.
+- **Opening a vault** (#189, #192, #193): two vaults no longer mix, a change that arrives from another program meanwhile is not overwritten, and one unreadable folder no longer empties the list.
+- **Sync** (#186, #187, #195): nothing is sent without your yes to exactly that connection, also after a reinstall. You are connected already; you will not be asked again.
+- **Links and graph** forget deleted notes (#194).
+
+**Checked:** 1,376 frontend tests and 175 Rust tests pass (Windows), the macOS code passes the type check. Also tried in the real app on this PC, in a separate test copy.
+
+**If you want to try it yourself** (about five minutes, on the PC). It needs a build first; say the word and I make an installer like the last one. Then, with that build:
+1. Start doc-md twice. **Expected:** one window, in front.
+2. Type a word into a note and at once choose **Quit doc-md** in the tray menu. Start it again. **Expected:** the word is there.
+3. Settings → turn "Close to tray" off. Pop a note out with 📌 **Stick**, then close the main window with the X. **Expected:** the sticky stays; the tray icon brings the window back.
+4. Close the window again, then the sticky with ✕. **Expected:** doc-md ends, the tray icon goes.
+5. Settings → Sync. **Expected:** still connected to your notes repository, no question.
+6. Pop a note with a few lines out with 📌 **Stick**. Type in its first line in the main window and at once in its last line in the sticky. **Expected:** after two seconds both windows show both changes.
+7. New note, name `Test: one`. **Expected:** a note called `Test one` in the list.
+
+**Not checked:** the Mac, the phone, and sync with your real token.
+
+**Please keep in mind until #188 is decided:** do not put a different folder at the path of a synced vault. doc-md would delete the missing notes from GitHub and your other devices.
+
+---
+
 # #182: Disconnect did not stop a sync that was already running. Fixed, and merged on your word (2026-12-24)
 
 I had told you that Cancel and Disconnect stop syncing the moment you click. That was true for the next sync, not for one already running: it went on until the token was removed, and to its end if the token could not be removed. The automatic security check found it right after #181 had merged.
