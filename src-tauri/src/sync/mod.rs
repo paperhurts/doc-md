@@ -484,7 +484,7 @@ fn vault_id(root: &Path) -> String {
     }
 }
 
-async fn current_vault(state: &VaultState) -> Result<Vault, String> {
+pub(crate) async fn current_vault(state: &VaultState) -> Result<Vault, String> {
     let current = state.current.lock().await;
     let config = current.as_ref().ok_or("No vault is open")?;
     let root = fs::canonicalize(&config.path).map_err(|e| format!("Vault root resolve error: {}", e))?;
