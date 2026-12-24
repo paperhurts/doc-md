@@ -124,6 +124,19 @@ describe("deleteNotes", () => {
     expect(await exists(IDEAS)).toBe(false);
   });
 
+  it("the same for text that arrives while the note is being moved", async () => {
+    await vaultStore.openFile(IDEAS, "Ideas.md");
+    const real = mockBackend.deletedPut.bind(mockBackend);
+    vi.spyOn(mockBackend, "deletedPut").mockImplementation(async (paths) => {
+      vaultStore.updateContent(IDEAS, "late");
+      vaultStore.closeFile(IDEAS);
+      return real(paths);
+    });
+    await vaultStore.deleteNotes([IDEAS]);
+    await vaultStore.flushAll();
+    expect(await exists(IDEAS)).toBe(false);
+  });
+
   it("an unsaved new note: an empty one just goes, one with text is kept", async () => {
     const empty = vaultStore.createDraft(`${V}\\inbox`)!;
     expect(await vaultStore.deleteNotes([empty.path])).toEqual({ ids: [], failed: [] });

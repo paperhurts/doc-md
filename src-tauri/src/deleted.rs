@@ -616,6 +616,27 @@ mod tests {
         assert_eq!(fs::read_dir(&p.bin).unwrap().count(), 0);
     }
 
+    /// As above, but where removing the note would work: only the move cannot,
+    /// because its new path is longer than the system allows.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_note_whose_new_path_is_too_long_stays_in_the_vault() {
+        let longest = if cfg!(target_os = "macos") { 1024 } else { 4096 };
+        let p = place("too-long");
+        let name = format!("{}.md", "n".repeat(200));
+        let path = p.note(&name, "x");
+        // Room for the entry and its info.json, none for item/<name>
+        let mut bin = p.bin.clone();
+        while bin.as_os_str().len() < longest - 120 {
+            let left = longest - 120 - bin.as_os_str().len();
+            bin.push("d".repeat(left.clamp(1, 200)));
+        }
+        let error = put(&p.root, &bin, &path, NOW).unwrap_err();
+        assert!(error.contains("could not be moved"), "{error}");
+        assert_eq!(p.read(&name), "x");
+        assert_eq!(fs::read_dir(&bin).unwrap().count(), 0);
+    }
+
     #[test]
     fn only_notes_inside_the_vault_can_be_deleted() {
         let p = place("outside");
@@ -671,9 +692,11 @@ mod tests {
         let p = place("ids");
         let id = p.put(&p.note("A.md", "x")).unwrap();
         assert!(is_id(&id), "{id}");
-        fs::create_dir_all(p.all.join("other").join(&id)).unwrap();
+        // A real entry of another vault: the one thing a forged id could reach
+        let theirs = put(&p.root, &p.all.join("other"), &p.note("Theirs.md", "x"), NOW).unwrap();
+        let reach = format!("../other/{theirs}");
         let forged = [
-            "", ".", "..", "../other", "../../vault", "/", "info.json", "1798100000000", "1798100000000-",
+            reach.as_str(), "", ".", "..", "../other", "../../vault", "/", "info.json", "1798100000000", "1798100000000-",
             "-1", "1798100000000-1/..", "1798100000000-..", ".gone-1798100000000-000001", "179810000000a-1",
         ];
         for bad in forged {
@@ -682,7 +705,9 @@ mod tests {
         }
         assert_eq!(remove(&p.bin, &forged.map(String::from)), 0);
         assert_eq!(p.ids(), vec![id]);
-        assert!(p.root.is_dir() && p.all.join("other").is_dir());
+        assert!(p.root.is_dir());
+        assert_eq!(list(&p.all.join("other")).len(), 1);
+        assert!(!p.root.join("Theirs.md").exists());
     }
 
     #[test]
