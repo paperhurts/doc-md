@@ -26,6 +26,8 @@ Plan approved by Sid 2026-12-24. Her choices: press and hold selects; Recently d
 - [x] `main` merged in (#181); `npm test` 1284 in 73 files
 - [x] Pushed, and TestFlight build 0.3.0.11 started, on her word ("yes, push it and start testflight", 2026-12-24)
 - [ ] Sid's test on her iPhone (`tasks/user.md`): three throwaway notes first
+- [x] Found by Sid in step 2 of that test: a new note with only a title is thrown away (#213, older than #174). Not fixed here: the Windows session has it on its local branch `issue-212-failed-save-keeps-the-note` (commit `97302fe`, not pushed, not tried on an iPhone; the case "put away while the cursor is still in the title" comes next there)
+- [ ] When this branch and that one meet: `deleteNotes` uses its `isNothing(file)` instead of `note.open?.draft && isBlankNote(…)`, with a test for a new note with only a title that is deleted before its first save. More merge notes in the comment on #174 of 2026-12-24
 - [ ] Pull request after she says it passed; merge on her word
 - [ ] Part 2: the computer (file list, folders, moving, Recently deleted from the palette)
 
