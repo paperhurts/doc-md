@@ -38,6 +38,7 @@ import {
   updateRef,
   type EditStamp,
   type TreeChange,
+  type TreeEntry,
 } from "./github";
 import { merge3 } from "./merge3";
 import {
@@ -47,8 +48,11 @@ import {
   isCopyOf,
   isIgnoredPath,
   isNotePath,
+  looseKey,
+  oneSpelling,
   pathProblem,
   plan,
+  respellBase,
   type Action,
 } from "./plan";
 import type {
@@ -147,9 +151,17 @@ const LEFT_OUT = {
   cloud: "in iCloud only at the moment",
   gone: "was being changed just then",
   hidden: "hidden in doc-md because of its name",
+  /** Not from the scan: `spellAlike`. */
+  renamed: "renamed on another device, which was not possible here yet",
 } as const;
 
+/** Files and folders with everything in them, and why sync leaves them out. */
+type LeftOut = { path: RelPath; why: keyof typeof LEFT_OUT }[];
+
 interface LocalSide {
+  /** Every file here, also one that sync leaves out. Not what doc-md hides. */
+  seen: RelPath[];
+  /** The ones that take part. */
   files: Map<RelPath, LocalFile>;
   manifest: Manifest;
   /** Refreshed hash cache, for the next state. */
@@ -176,7 +188,7 @@ const cannotSync = (local: LocalSide, path: RelPath) => local.excluded.has(path)
  * the scan did find (`files`) under its own spelling is something else: a
  * folder `Projects` next to a link `projects`.
  */
-function insideAny(left: LocalScan["leftOut"], files: LocalFile[]): (path: RelPath) => string | undefined {
+function insideAny(left: LeftOut, files: LocalFile[]): (path: RelPath) => string | undefined {
   if (left.length === 0) return () => undefined;
   const exact = new Map(left.map(({ path, why }) => [path, LEFT_OUT[why]]));
   const loose = new Map(left.map(({ path, why }) => [looseKey(path), LEFT_OUT[why]]));
@@ -189,9 +201,6 @@ function insideAny(left: LocalScan["leftOut"], files: LocalFile[]): (path: RelPa
     return undefined;
   };
 }
-
-/** The same for two names that may be one on some disk. */
-const looseKey = (path: RelPath) => path.normalize("NFC").toLowerCase();
 
 /** `a/b/c.md`: `a`, `a/b`, `a/b/c.md`. */
 function* upTo(path: RelPath): Generator<RelPath> {
@@ -288,12 +297,14 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
   const leftOut = insideAny(left, found.files);
   for (const { path, why } of left) excluded.set(path, LEFT_OUT[why]);
   // In step until now, so without this they would count as deleted (#200)
-  const here = new Set(found.files.map((file) => file.path));
+  // Where capitals do not count, a file that was renamed in nothing else is not missing (#230)
+  const place = (path: RelPath) => (config.caseInsensitive ? looseKey(path) : path);
+  const here = new Set(found.files.map((file) => place(file.path)));
   const missing: RelPath[] = [];
   for (const path of Object.keys(state.base)) {
     const reason = leftOut(path);
     if (reason) excluded.set(path, reason);
-    else if (!here.has(path)) missing.push(path);
+    else if (!here.has(place(path))) missing.push(path);
   }
   const { lostSight, renamedTo } = outOfSight(missing, found, state, config);
   for (const folder of renamedTo) excluded.set(folder, LEFT_OUT.hidden);
@@ -333,12 +344,16 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
       .filter((f) => scannedAt - f.modified >= RACY_WINDOW_MS)
       .map((f) => [f.path, { size: f.size, modified: f.modified, sha: manifest.get(f.path) as Sha }]),
   );
-  return { files, manifest, hashes, excluded, leftOut, leftOutPaths: toRemember(found, state), lostSight };
+  const seen = found.files.map((file) => file.path).filter((path) => !isIgnoredPath(path));
+  return { seen, files, manifest, hashes, excluded, leftOut, leftOutPaths: toRemember(found, state), lostSight };
 }
 
 interface RemoteSide {
   /** Tree SHA of the head commit; null for an empty repo. */
   tree: string | null;
+  /** Everything but folders, and what doc-md hides. */
+  entries: TreeEntry[];
+  /** The files among these that sync handles. */
   manifest: Manifest;
   excluded: Map<RelPath, string>;
   /** True when the repo already carries sync's `.gitattributes`. */
@@ -353,6 +368,7 @@ function readTree(
   if (tree.truncated) {
     throw new GitHubError("http", 200, "The repository has too many files for sync to list");
   }
+  const entries: TreeEntry[] = [];
   const manifest: Manifest = new Map();
   const excluded = new Map<RelPath, string>();
   let hasAttributes = false;
@@ -360,6 +376,7 @@ function readTree(
     if (entry.type === "tree") continue; // a folder
     if (entry.path === ATTRIBUTES_PATH) hasAttributes = true;
     if (isIgnoredPath(entry.path)) continue;
+    entries.push(entry);
     const problem = pathProblem(entry.path, config.windowsPaths);
     if (entry.type !== "blob") excluded.set(entry.path, "not a plain file (a submodule)");
     else if (entry.mode === "120000") excluded.set(entry.path, "not a plain file (a link)");
@@ -367,11 +384,11 @@ function readTree(
     else if ((entry.size ?? 0) > MAX_FILE_BYTES) excluded.set(entry.path, "larger than 50 MB");
     else manifest.set(entry.path, entry.sha);
   }
-  return { tree: tree.sha, manifest, excluded, hasAttributes };
+  return { tree: tree.sha, entries, manifest, excluded, hasAttributes };
 }
 
 async function readRemote(host: SyncHost, head: string | null, config: SyncConfig): Promise<RemoteSide> {
-  if (!head) return { tree: null, manifest: new Map(), excluded: new Map(), hasAttributes: false };
+  if (!head) return { tree: null, entries: [], manifest: new Map(), excluded: new Map(), hasAttributes: false };
   return readTree(await getTree(host, head), config);
 }
 
@@ -520,7 +537,7 @@ interface Attempt {
   history: History;
 }
 
-/** Outcome of one attempt: finished, or the branch moved and the pass should start over. */
+/** Outcome of one attempt: finished, or the branch or some names have changed and the pass should start over. */
 type AttemptOutcome = "done" | "moved";
 
 /**
@@ -616,6 +633,7 @@ async function runAttempt(
 
   // --- what the repo has
   const remote = await readRemote(host, head, config);
+  if (await spellAlike(host, config, state, local, remote, head, result)) return "moved";
   const excluded = exclusions(local, remote, config);
   result.excluded = toReport(excluded, local);
 
@@ -659,6 +677,91 @@ async function runAttempt(
 
   await saveProgress(at, base);
   return "done";
+}
+
+/**
+ * Before anything is compared, both sides have to spell every name alike
+ * (`oneSpelling`): one file would count as two otherwise, of which some disks
+ * can hold one. So what was renamed on another device, in nothing but capitals,
+ * is renamed here, and what was renamed here is in the repository.
+ *
+ * True if there was anything to do. The pass then starts over: the scan and
+ * the tree are of before. If it is cut short in between, the next one finds
+ * both sides alike and the old name in the record, and goes on from there.
+ */
+async function spellAlike(
+  host: SyncHost,
+  config: SyncConfig,
+  state: SyncState,
+  local: LocalSide,
+  remote: RemoteSide,
+  head: string | null,
+  result: PassResult,
+): Promise<boolean> {
+  const { caseInsensitive } = config;
+  const inRepo = remote.entries.map((entry) => entry.path);
+  const spell = oneSpelling(Object.keys(state.base), local.seen, inRepo, caseInsensitive);
+
+  // Here: folders first, so that what is in them is found under the new name
+  const done = new Set<RelPath>();
+  const stuck = new Set<RelPath>();
+  for (const path of local.seen) {
+    const to = spell(path);
+    const [old, now] = [path.split("/"), to.split("/")];
+    let renamed = false;
+    for (let i = 0; i < old.length; i++) {
+      if (old[i] === now[i]) continue;
+      const target = now.slice(0, i + 1).join("/");
+      if (!done.has(target) && !stuck.has(target)) {
+        const from = [...now.slice(0, i), old[i]].join("/");
+        const outcome = await host.applyLocal({ kind: "respell", path: from, to: target });
+        (outcome === "applied" ? done : stuck).add(target);
+      }
+      if (stuck.has(target)) break;
+      renamed = true;
+    }
+    if (!renamed) continue;
+    result.removed.push(path);
+    result.written.push(to);
+    result.pulled++;
+  }
+  // What could not be renamed takes no part, under either name: the old one
+  // is not in the repository any more, and would be deleted here. Where
+  // capitals count, that does no harm: the new one is written beside it.
+  const isStuck = insideAny([...stuck].map((path) => ({ path, why: "renamed" })), []);
+  if (stuck.size > 0 && caseInsensitive) {
+    const { leftOut } = local;
+    local.leftOut = (path) => leftOut(path) ?? isStuck(path);
+    for (const path of [...stuck, ...local.seen, ...Object.keys(state.base)]) {
+      const reason = isStuck(path);
+      if (reason) local.excluded.set(path, reason);
+    }
+  }
+  const respell = (path: RelPath) => (isStuck(path) ? path : spell(path));
+
+  const changes: TreeChange[] = [];
+  const stamps = new Map<RelPath, EditStamp>();
+  for (const { path, sha, mode, type } of remote.entries) {
+    const to = respell(path);
+    if (to === path) continue;
+    changes.push({ path, sha: null }, { path: to, sha, mode, type });
+    const time = local.files.get(to)?.modified;
+    if (time !== undefined && local.manifest.get(to) === sha) stamps.set(to, { time, sha });
+  }
+  if (changes.length > 0 && head) {
+    const tree = await createTrees(host, remote.tree, changes);
+    const commit = await createCommit(host, buildCommitMessage(config.device, stamps), tree, head);
+    if (!(await updateRef(host, config.branch, commit))) return true;
+    result.pushed += changes.length / 2;
+  }
+
+  const base = respellBase(state.base, respell, local.seen, caseInsensitive);
+  const names = Object.keys(base);
+  const asBefore = names.length === Object.keys(state.base).length && names.every((path) => path in state.base);
+  if (done.size === 0 && changes.length === 0 && asBefore) return false;
+  const hashes = Object.fromEntries(Object.entries(local.hashes).map(([path, seen]) => [respell(path), seen]));
+  await host.saveState({ ...state, base, hashes, settled: false });
+  return true;
 }
 
 /** Record every path both sides now agree on, and where the repo was. */

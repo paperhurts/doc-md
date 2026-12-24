@@ -40,6 +40,8 @@ export class MemoryVault implements SyncHost {
   unreadable = new Set<RelPath>();
   /** Files or folders that the scan leaves out, with everything in them: a link, or not to be looked at. */
   leftOut = new Map<RelPath, LocalScan["leftOut"][number]["why"]>();
+  /** A disk that does not tell capitals apart, like that of Windows and macOS: a path spelled in another way is refused. */
+  oneSpelling = false;
   /** Sizes to report from the scan instead of the real ones (a "60 MB" file without 60 MB). */
   reportedSize = new Map<RelPath, number>();
   /** Every change made to the vault by sync, in order. */
@@ -135,6 +137,8 @@ export class MemoryVault implements SyncHost {
     // Like the real backend: a file that cannot be read cannot be checked, so it is not replaced
     if (this.unreadable.has(change.path)) return "skipped";
     if (this.busy.has(change.path)) return "skipped";
+    if (change.kind === "respell") return this.respell(change);
+    if (this.oneSpelling && this.spelledOtherwise(change.path)) return "skipped";
     if (this.shaOf(change.path) !== change.expect) return "skipped";
 
     if (change.kind === "delete") {
@@ -146,6 +150,31 @@ export class MemoryVault implements SyncHost {
       if (res.status !== 200) throw new Error(`download failed: ${res.status}`);
       const body = JSON.parse(res.body) as { content: string };
       this.write(change.path, base64ToBytes(body.content), change.modified ?? this.time);
+    }
+    this.applied.push(change);
+    return "applied";
+  }
+
+  /** Is `path`, or a folder on the way to it, here in other capitals? (`inside` in src-tauri/src/sync/files.rs) */
+  private spelledOtherwise(path: RelPath): boolean {
+    const parts = path.split("/");
+    return this.paths().some((other) =>
+      other.split("/").some((name, i, names) => {
+        const [here, wanted] = [names, parts].map((all) => all.slice(0, i + 1).join("/"));
+        return here !== wanted && here.toLowerCase() === wanted.toLowerCase();
+      }),
+    );
+  }
+
+  private respell(change: Extract<LocalChange, { kind: "respell" }>): ApplyResult {
+    const { path: from, to } = change;
+    const below = this.paths().filter((path) => path === from || path.startsWith(`${from}/`));
+    const taken = this.paths().some((path) => path === to || path.startsWith(`${to}/`));
+    if (below.length === 0 || taken || from.toLowerCase() !== to.toLowerCase()) return "skipped";
+    for (const path of below) {
+      const file = this.files.get(path)!;
+      this.files.delete(path);
+      this.files.set(to + path.slice(from.length), file);
     }
     this.applied.push(change);
     return "applied";

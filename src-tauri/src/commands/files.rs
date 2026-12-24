@@ -274,7 +274,7 @@ fn rename_within(vault_root: &Path, old: &str, new: &str) -> Result<(), String> 
 /// case-insensitive volume ("ideas.md" -> "Ideas.md") finds its target
 /// already "existing": it is the file being renamed. A link and the file it
 /// leads to are two: moving one over the other would cost the file (#218).
-fn is_same_entry(a: &Path, b: &Path) -> bool {
+pub(crate) fn is_same_entry(a: &Path, b: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;

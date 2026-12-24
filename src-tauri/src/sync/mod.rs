@@ -1193,7 +1193,7 @@ pub async fn sync_download_blob(
         if !github::is_sha(&sha) {
             return Err("Not a blob SHA.".to_string());
         }
-        let file = files::inside(&vault.root, &path)?;
+        let file = files::way_in(&vault.root, &path)?;
         // Before spending a download on it
         if !files::matches_expected(&file, expect.as_deref()) {
             return Ok(DownloadResult::Skipped);
@@ -1285,7 +1285,7 @@ pub async fn sync_write_text(
     main_window_only(&window)?;
     let vault = bound_vault(&vault_state, &vault).await?;
     blocking(move || {
-        let file = files::inside(&vault.root, &path)?;
+        let file = files::way_in(&vault.root, &path)?;
         files::replace_expected(&file, expect.as_deref(), text.as_bytes(), modified)
     })
     .await
@@ -1308,6 +1308,21 @@ pub async fn sync_delete(
         files::delete_expected(&file, &expect)
     })
     .await
+}
+
+/// Rename a file or folder to the same name in other capitals. Resolves to
+/// false when it is not there or the name is in use (nothing renamed).
+#[tauri::command]
+pub async fn sync_respell(
+    window: tauri::Window,
+    vault_state: tauri::State<'_, VaultState>,
+    vault: String,
+    path: String,
+    to: String,
+) -> Result<bool, String> {
+    main_window_only(&window)?;
+    let vault = bound_vault(&vault_state, &vault).await?;
+    blocking(move || files::respell(&vault.root, &path, &to)).await
 }
 
 // ---------------------------------------------------------------- sync state

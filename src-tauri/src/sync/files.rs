@@ -4,7 +4,7 @@
 //! Everything here works on plain paths and bytes, with no Tauri types, so it
 //! is tested on its own.
 
-use crate::commands::files::is_skipped_name;
+use crate::commands::files::{is_same_entry, is_skipped_name};
 use crate::commands::vault::canonicalize_or_parent;
 use serde::Serialize;
 use sha1::{Digest, Sha1};
@@ -266,6 +266,77 @@ pub fn inside(root: &Path, rel: &str) -> Result<PathBuf, String> {
         return Err(format!("Path is spelled differently on disk: {}", rel));
     }
     Ok(canonical)
+}
+
+/// `inside`, for a file that is about to be written. An empty folder on the way
+/// that is spelled in other capitals gets the wanted ones: where these do not
+/// tell names apart, a folder that was renamed on another device after its
+/// last note had gone from here would keep every new one out (#184). One that
+/// holds anything, or that doc-md hides, stays as it is, and in the way.
+pub fn way_in(root: &Path, rel: &str) -> Result<PathBuf, String> {
+    let mut step = root.to_path_buf();
+    if let Some(folder) = resolve(root, rel)?.parent().and_then(|dir| dir.strip_prefix(root).ok()) {
+        for part in folder {
+            let wanted = step.join(part);
+            if let Some(on_disk) = other_capitals(&wanted) {
+                if holds_nothing(&on_disk) {
+                    // If this fails, `inside` says what is in the way
+                    let _ = fs::rename(&on_disk, &wanted);
+                }
+            }
+            step = wanted;
+        }
+    }
+    inside(root, rel)
+}
+
+/// The folder that is found at `wanted` although its name differs in capitals,
+/// unless doc-md hides it. A short name (`VSCODE~1`) differs in more.
+fn other_capitals(wanted: &Path) -> Option<PathBuf> {
+    if !fs::symlink_metadata(wanted).ok()?.is_dir() {
+        return None;
+    }
+    let on_disk = fs::canonicalize(wanted).ok()?;
+    let (is, asked) = (on_disk.file_name()?.to_str()?, wanted.file_name()?.to_str()?);
+    let same = is != asked && is.to_lowercase() == asked.to_lowercase();
+    (same && !is_skipped_name(is)).then(|| wanted.with_file_name(is))
+}
+
+/// No file in here, in no folder below, but for hidden ones like `.DS_Store`.
+/// False if any of it cannot be looked at.
+fn holds_nothing(dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else { return false };
+    entries.into_iter().all(|entry| {
+        entry.is_ok_and(|entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => !is_skipped_name(&entry.file_name().to_string_lossy()) && holds_nothing(&entry.path()),
+            Ok(kind) => kind.is_file() && entry.file_name().to_string_lossy().starts_with('.'),
+            Err(_) => false,
+        })
+    })
+}
+
+/// Rename a file or folder to the same name in other capitals, as another
+/// device has done (`spellAlike` in src/lib/sync/engine.ts). False, and
+/// nothing is changed, if it is not there, something else has the name, or the
+/// system refuses: Windows does while a program has a file in the folder open.
+/// The next pass tries again, and the rest of this one goes on.
+pub fn respell(root: &Path, rel: &str, to: &str) -> Result<bool, String> {
+    let old = inside(root, rel)?;
+    let new = resolve(root, to)?;
+    let hidden = new.file_name().is_none_or(|name| is_skipped_name(&name.to_string_lossy()));
+    if old.parent() != new.parent() || hidden {
+        return Err(format!("Not another spelling of {}: {}", rel, to));
+    }
+    let _alone = last_look();
+    if fs::symlink_metadata(&old).is_err() || (fs::symlink_metadata(&new).is_ok() && !is_same_entry(&old, &new)) {
+        return Ok(false);
+    }
+    if let Err(e) = fs::rename(&old, &new) {
+        eprintln!("[sync] {} could not be renamed: {}", rel, e);
+        return Ok(false);
+    }
+    // A file system may say yes and leave the name as it was
+    Ok(inside(root, to).is_ok())
 }
 
 /// True when the file at `path` is what sync expects to find there:
@@ -913,6 +984,110 @@ mod tests {
             assert!(inside(&root, "inbox/new.md").is_err());
         } else {
             assert!(inside(&root, "inbox/new.md").is_ok());
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Capitals do not count on the disk of `root`.
+    fn one_spelling(root: &Path) -> bool {
+        fs::write(root.join("probe"), "").unwrap();
+        let same = root.join("PROBE").exists();
+        fs::remove_file(root.join("probe")).unwrap();
+        same
+    }
+
+    #[test]
+    fn a_name_can_change_in_its_capitals_only() {
+        let root = fs::canonicalize(temp_vault("respell")).unwrap();
+        fs::create_dir_all(root.join("Trips/deep")).unwrap();
+        fs::write(root.join("Trips/deep/a.md"), "a").unwrap();
+        fs::write(root.join("Trips/photo.heic"), "large").unwrap();
+        fs::write(root.join("plan.md"), "the plan").unwrap();
+
+        assert_eq!(respell(&root, "Trips", "trips"), Ok(true));
+        assert_eq!(respell(&root, "trips/deep/a.md", "trips/deep/A.md"), Ok(true));
+        assert_eq!(respell(&root, "plan.md", "Plan.md"), Ok(true));
+
+        assert_eq!(names_in(&root), ["Plan.md", "trips"]);
+        assert_eq!(names_in(&root.join("trips")), ["deep", "photo.heic"]);
+        assert_eq!(names_in(&root.join("trips/deep")), ["A.md"]);
+        assert_eq!(fs::read_to_string(root.join("Plan.md")).unwrap(), "the plan");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_new_spelling_never_costs_another_file_and_leads_nowhere_else() {
+        let root = fs::canonicalize(temp_vault("respell-not")).unwrap();
+        for folder in ["a", "b", "Target"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        fs::write(root.join("a/one.md"), "one").unwrap();
+        fs::write(root.join("b/two.md"), "two").unwrap();
+
+        // Something else has the name
+        assert_eq!(respell(&root, "a", "b"), Ok(false));
+        assert_eq!(respell(&root, "gone.md", "Gone.md"), Ok(false));
+        // Another folder, out of the vault, a name that doc-md hides
+        assert!(respell(&root, "a/one.md", "b/one.md").is_err());
+        assert!(respell(&root, "a/one.md", "a/../../one.md").is_err());
+        assert!(respell(&root, "../a", "../A").is_err());
+        assert!(respell(&root, "Target", "target").is_err());
+
+        assert_eq!(names_in(&root), ["Target", "a", "b"]);
+        assert_eq!(fs::read_to_string(root.join("a/one.md")).unwrap(), "one");
+        assert_eq!(fs::read_to_string(root.join("b/two.md")).unwrap(), "two");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_folder_in_use_is_not_renamed_and_that_is_no_error() {
+        // An error would end the whole pass, for as long as a program is open
+        let root = fs::canonicalize(temp_vault("respell-busy")).unwrap();
+        fs::create_dir_all(root.join("Trips")).unwrap();
+        fs::write(root.join("Trips/a.md"), "a").unwrap();
+        let in_use = fs::File::open(root.join("Trips/a.md")).unwrap();
+        assert_eq!(respell(&root, "Trips", "trips"), Ok(false));
+        assert_eq!(names_in(&root), ["Trips"]);
+        drop(in_use);
+        assert_eq!(respell(&root, "Trips", "trips"), Ok(true));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_empty_folder_in_other_capitals_does_not_block_a_pull() {
+        // #184: the notes of `Trips` were deleted here, and there are new ones in `trips`
+        let root = fs::canonicalize(temp_vault("way-in")).unwrap();
+        fs::create_dir_all(root.join("Trips/2026/Rome")).unwrap();
+        // The Finder leaves one of these wherever it has been
+        fs::write(root.join("Trips/.DS_Store"), "").unwrap();
+
+        let file = way_in(&root, "trips/2026/rome/a.md").unwrap();
+        assert_eq!(replace_expected(&file, None, b"a", None), Ok(true));
+
+        assert!(inside(&root, "trips/2026/rome/a.md").is_ok());
+        let expected: &[&str] = if one_spelling(&root) { &["trips"] } else { &["Trips", "trips"] };
+        assert_eq!(names_in(&root), expected);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_folder_that_holds_something_or_is_hidden_keeps_its_spelling() {
+        let root = fs::canonicalize(temp_vault("way-in-not")).unwrap();
+        if one_spelling(&root) {
+            fs::create_dir_all(root.join("Trips/2026")).unwrap();
+            fs::write(root.join("Trips/2026/a.md"), "a").unwrap();
+            fs::create_dir_all(root.join("Code/.git")).unwrap();
+            for hidden in ["node_modules", ".git", ".vscode-settings"] {
+                fs::create_dir_all(root.join(hidden)).unwrap();
+            }
+            let before = names_in(&root);
+            for path in ["trips/b.md", "code/b.md", "Node_Modules/b.md", ".Git/b.md", "../Trips/b.md"] {
+                assert!(way_in(&root, path).is_err(), "{}", path);
+            }
+            // Free, where Windows gives folders no short names
+            let _ = way_in(&root, "VSCODE~1/b.md");
+            assert_eq!(names_in(&root), before);
         }
         let _ = fs::remove_dir_all(&root);
     }

@@ -388,6 +388,13 @@ export const mockSync = {
     return true;
   },
 
+  async respell(path: string, to: string): Promise<boolean> {
+    return mockBackend.renameFile(abs(path), abs(to)).then(
+      () => true,
+      () => false,
+    );
+  },
+
   async uploadBlob(path: string): Promise<UploadResult> {
     const bytes = mockBackend.getBytes(abs(path));
     if (!bytes) return { kind: "missing" };

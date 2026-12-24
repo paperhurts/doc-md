@@ -7,8 +7,10 @@ import {
   isCopyOf,
   isIgnoredPath,
   isNotePath,
+  oneSpelling,
   pathProblem,
   plan,
+  respellBase,
   type Action,
 } from "./plan";
 import type { Manifest } from "./types";
@@ -230,6 +232,49 @@ describe("which paths take part", () => {
     const composed = "café.md";
     const decomposed = "café.md";
     expect(caseClashes([composed, decomposed], (p) => p === composed)).toEqual([decomposed]);
+  });
+});
+
+describe("one spelling for every name (#184, #230)", () => {
+  const PC = true;
+  const PHONE = false;
+  const spelled = (base: string[], local: string[], remote: string[], caseInsensitive: boolean) =>
+    oneSpelling(base, local, remote, caseInsensitive);
+
+  it("a name that one side has changed since the last sync gets the new spelling, on every device", () => {
+    for (const device of [PC, PHONE]) {
+      expect(spelled(["a.md"], ["A.md"], ["a.md"], device)("a.md"), "renamed here").toBe("A.md");
+      expect(spelled(["a.md"], ["a.md"], ["A.md"], device)("a.md"), "renamed elsewhere").toBe("A.md");
+      expect(spelled(["notes.md"], ["Notes.md"], ["NOTES.md"], device)("Notes.md"), "both: the repository's").toBe("NOTES.md");
+      expect(spelled(["a.md"], ["a.md"], ["a.md"], device)("a.md"), "neither").toBe("a.md");
+    }
+  });
+
+  it("goes name by name, so a path nobody has yet gets the folder as it is called now", () => {
+    const spell = spelled(["in/deep/a.md"], ["In/deep/a.md"], ["in/deep/a.md", "in/new.md"], PC);
+    expect(spell("in/new.md")).toBe("In/new.md");
+    expect(spell("in/deep/a.md")).toBe("In/deep/a.md");
+    expect(spell("other/in/a.md")).toBe("other/in/a.md");
+  });
+
+  it("two notes are two notes: never synced before, or side by side", () => {
+    for (const device of [PC, PHONE]) {
+      expect(spelled([], ["A.md"], ["a.md"], device)("A.md"), "both new").toBe("A.md");
+      expect(spelled(["a.md"], ["a.md"], ["a.md", "A.md"], device)("a.md"), "two in the repository").toBe("a.md");
+    }
+    expect(spelled(["a.md"], ["a.md", "A.md"], ["a.md"], PHONE)("A.md"), "two on the phone").toBe("A.md");
+    // Deleted on one side each: neither has become the other
+    expect(spelled(["a.md", "A.md"], ["a.md"], ["A.md"], PHONE)("a.md")).toBe("a.md");
+  });
+
+  it("the record follows, without a second spelling that this disk never held", () => {
+    const upper = (path: string) => path.replace("a.md", "A.md");
+    expect(respellBase({ "a.md": "1", "b.md": "2" }, upper, ["a.md", "b.md"], PC)).toEqual({ "A.md": "1", "b.md": "2" });
+    expect(respellBase({ "a.md": "1" }, upper, [], PHONE)).toEqual({ "A.md": "1" });
+    // Deleted here since: it has to stay in the record, or it would come back
+    expect(respellBase({ "b.md": "2" }, upper, [], PC)).toEqual({ "b.md": "2" });
+    const same = (path: string) => path;
+    expect(respellBase({ "x.md": "1", "X.md": "2" }, same, ["X.md"], PC)).toEqual({ "X.md": "2" });
   });
 });
 

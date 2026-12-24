@@ -31,7 +31,7 @@ use transcription::{
 };
 use sync::{
     github_api, sync_confirm, sync_connect, sync_delete, sync_disconnect, sync_download_blob, sync_hash,
-    sync_load_state, sync_read_text, sync_save_state, sync_scan, sync_status, sync_upload_blob,
+    sync_load_state, sync_read_text, sync_respell, sync_save_state, sync_scan, sync_status, sync_upload_blob,
     sync_write_text,
 };
 use watcher::{start_watching, stop_watching};
@@ -204,6 +204,7 @@ pub fn run() {
             sync_read_text,
             sync_write_text,
             sync_delete,
+            sync_respell,
             sync_upload_blob,
             sync_download_blob,
             sync_load_state,

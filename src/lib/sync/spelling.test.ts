@@ -1,0 +1,302 @@
+/**
+ * Renames that change nothing but capitals (#184, #230), on devices whose disk
+ * does not tell capitals apart: two computers (`pc`, `mac`) and a phone, which does.
+ */
+import { describe, it, expect } from "vitest";
+import { syncPass } from "./engine";
+import { FakeGitHub } from "./fakeGitHub";
+import { MemoryVault } from "./testHost";
+import type { PassResult, SyncConfig } from "./types";
+
+const HOUR = 3_600_000;
+const NOON = Date.UTC(2026, 11, 11, 12, 0, 0);
+const TWO_LINES = "one\n\ntwo\n\nthree\n";
+
+const config = (device: string): SyncConfig => ({
+  repo: "sid/notes",
+  branch: "main",
+  device,
+  windowsPaths: device === "PC",
+  caseInsensitive: device !== "iPhone",
+});
+
+function ok(result: PassResult): PassResult {
+  expect(result.message ?? "", "pass message").toBe("");
+  expect(result.status).toBe("ok");
+  return result;
+}
+
+/** Three devices that hold `files`, last edited an hour ago, and have synced them. */
+async function inStep(files: Record<string, string>) {
+  const github = new FakeGitHub();
+  github.clock = () => NOON;
+  const [pc, mac, phone] = [new MemoryVault(github), new MemoryVault(github), new MemoryVault(github)];
+  pc.oneSpelling = mac.oneSpelling = true;
+  const sync = {
+    pc: () => syncPass(pc, config("PC")),
+    mac: () => syncPass(mac, config("Mac")),
+    phone: () => syncPass(phone, config("iPhone")),
+  };
+  /** Every device, twice: what the last one sends reaches the first. */
+  const everywhere = async () => {
+    for (let round = 0; round < 2; round++) for (const pass of Object.values(sync)) ok(await pass());
+  };
+  for (const [path, text] of Object.entries(files)) phone.write(path, text, NOON - HOUR);
+  ok(await sync.phone());
+  await everywhere();
+  /** What every device and the repository hold; fails if they differ. */
+  const shared = () => {
+    const held = [pc, mac, phone].map((vault) => Object.fromEntries(vault.paths().map((path) => [path, vault.text(path)])));
+    expect(held[1], "Mac and PC").toEqual(held[0]);
+    expect(held[2], "phone and PC").toEqual(held[0]);
+    expect(github.paths().filter((path) => path !== ".gitattributes"), "repository").toEqual(Object.keys(held[0]));
+    return held[0];
+  };
+  return { github, pc, mac, phone, sync, everywhere, shared };
+}
+
+/** What a rename in doc-md, or anywhere else, does to a vault. */
+function rename(vault: MemoryVault, from: string, to: string) {
+  for (const path of vault.paths()) {
+    if (path !== from && !path.startsWith(`${from}/`)) continue;
+    const file = vault.files.get(path)!;
+    vault.files.delete(path);
+    vault.files.set(to + path.slice(from.length), file);
+  }
+}
+
+describe("a rename of only the capitals (#230, #184)", () => {
+  it("a note: everybody has it once, under the new name, with the time it was edited", async () => {
+    const { pc, mac, phone, sync, everywhere, shared } = await inStep({ "plan.md": "the plan\n" });
+    rename(pc, "plan.md", "Plan.md");
+
+    expect(ok(await sync.pc()).excluded).toEqual([]);
+    expect(ok(await sync.mac()).excluded).toEqual([]);
+    expect(mac.paths()).toEqual(["Plan.md"]);
+    await everywhere();
+
+    expect(shared()).toEqual({ "Plan.md": "the plan\n" });
+    expect(phone.modified("Plan.md")).toBe(NOON - HOUR);
+    expect(mac.modified("Plan.md")).toBe(NOON - HOUR);
+  });
+
+  it("the note is renamed on the other computer, never deleted and written anew", async () => {
+    const { pc, mac, sync } = await inStep({ "plan.md": "the plan\n" });
+    rename(pc, "plan.md", "Plan.md");
+    ok(await sync.pc());
+    mac.applied = [];
+
+    const result = ok(await sync.mac());
+
+    expect(mac.applied).toEqual([{ kind: "respell", path: "plan.md", to: "Plan.md" }]);
+    expect([result.removed, result.written]).toEqual([["plan.md"], ["Plan.md"]]);
+  });
+
+  it("then there is nothing left to do", async () => {
+    const { github, pc, sync, everywhere } = await inStep({ "plan.md": "the plan\n", "Area/inbox/a.md": "a\n" });
+    rename(pc, "plan.md", "Plan.md");
+    rename(pc, "Area/inbox", "Area/Inbox");
+    await everywhere();
+
+    for (const pass of Object.values(sync)) {
+      github.requests = [];
+      ok(await pass());
+      expect(github.requests).toHaveLength(1);
+    }
+  });
+
+  it("a note deleted on the phone afterwards is deleted, and one that is kept stays", async () => {
+    const { pc, phone, everywhere, shared } = await inStep({ "plan.md": "the plan\n", "ideas.md": "ideas\n" });
+    rename(pc, "plan.md", "Plan.md");
+    rename(pc, "ideas.md", "Ideas.md");
+    await everywhere();
+    phone.remove("Plan.md");
+    await everywhere();
+    expect(shared()).toEqual({ "Ideas.md": "ideas\n" });
+  });
+
+  it("a folder, with a note that the phone has made in it meanwhile and one that Windows cannot hold", async () => {
+    const { github, pc, phone, sync, everywhere } = await inStep({ "inbox/a.md": "a\n", "inbox/deep/b.md": "b\n" });
+    rename(pc, "inbox", "Inbox");
+    phone.write("inbox/c.md", "c\n");
+    phone.write("inbox/What?.md", "a question\n");
+    ok(await sync.phone());
+    await everywhere();
+
+    const all = ["Inbox/What?.md", "Inbox/a.md", "Inbox/c.md", "Inbox/deep/b.md"];
+    expect(phone.paths()).toEqual(all);
+    expect(github.paths()).toEqual([".gitattributes", ...all]);
+    expect(pc.paths()).toEqual(all.slice(1));
+  });
+
+  it("the phone follows: what is written there next goes to the folder as it is called now", async () => {
+    const { pc, phone, everywhere, shared } = await inStep({ "inbox/a.md": "a\n", "b.md": "b\n" });
+    rename(pc, "inbox", "Inbox");
+    await everywhere();
+    expect(phone.applied.slice(-1)).toEqual([{ kind: "respell", path: "inbox", to: "Inbox" }]);
+    phone.write("Inbox/c.md", "c\n");
+    await everywhere();
+    expect(shared()).toEqual({ "Inbox/a.md": "a\n", "Inbox/c.md": "c\n", "b.md": "b\n" });
+  });
+
+  it("the phone cannot rename: it gets the note under the new name and gives up the old one", async () => {
+    const { pc, phone, everywhere, shared } = await inStep({ "inbox/a.md": "a\n", "b.md": "b\n" });
+    rename(pc, "inbox", "Inbox");
+    phone.busy.add("inbox");
+    await everywhere();
+    expect(phone.applied.some((change) => change.kind === "respell")).toBe(false);
+    expect(shared()).toEqual({ "Inbox/a.md": "a\n", "b.md": "b\n" });
+  });
+
+  it("the phone renames: the computers follow", async () => {
+    const { pc, mac, phone, everywhere, shared } = await inStep({ "inbox/a.md": "a\n", "plan.md": "the plan\n" });
+    rename(phone, "inbox", "Inbox");
+    rename(phone, "plan.md", "Plan.md");
+    await everywhere();
+    expect(shared()).toEqual({ "Inbox/a.md": "a\n", "Plan.md": "the plan\n" });
+    for (const vault of [pc, mac]) expect(vault.applied.slice(-2).map((change) => change.kind)).toEqual(["respell", "respell"]);
+  });
+
+  it("a folder on the way down, and the note in it as well", async () => {
+    const { pc, mac, everywhere, shared } = await inStep({ "Area/Inbox/plan.md": "a\n", "Area/b.md": "b\n" });
+    rename(pc, "Area/Inbox/plan.md", "Area/Inbox/Plan.md");
+    rename(pc, "Area", "area");
+    mac.write("Area/Inbox/new.md", "not sent yet\n");
+    await everywhere();
+    expect(shared()).toEqual({
+      "area/Inbox/Plan.md": "a\n",
+      "area/Inbox/new.md": "not sent yet\n",
+      "area/b.md": "b\n",
+    });
+  });
+
+  it("a folder renamed on one computer and a note in it on the other", async () => {
+    const { pc, mac, everywhere, shared } = await inStep({ "inbox/plan.md": "a\n" });
+    rename(pc, "inbox", "Inbox");
+    rename(mac, "inbox/plan.md", "inbox/Plan.md");
+    await everywhere();
+    expect(shared()).toEqual({ "Inbox/Plan.md": "a\n" });
+  });
+
+  it.each([
+    ["here", { here: "ONE\n\ntwo\n\nthree\n" }, "ONE\n\ntwo\n\nthree\n"],
+    ["on the other computer", { there: "one\n\ntwo\n\nTHREE\n" }, "one\n\ntwo\n\nTHREE\n"],
+    ["on both", { here: "ONE\n\ntwo\n\nthree\n", there: "one\n\ntwo\n\nTHREE\n" }, "ONE\n\ntwo\n\nTHREE\n"],
+  ])("a note that was edited %s: nothing is lost, and there is no copy", async (_, edits: { here?: string; there?: string }, result) => {
+    for (const first of ["pc", "mac"] as const) {
+      const { pc, mac, sync, everywhere, shared } = await inStep({ "plan.md": TWO_LINES });
+      rename(pc, "plan.md", "Plan.md");
+      if (edits.here) pc.write("Plan.md", edits.here, NOON);
+      if (edits.there) mac.write("plan.md", edits.there, NOON);
+      ok(await sync[first]());
+      await everywhere();
+      expect(shared(), `${first} first`).toEqual({ "Plan.md": result });
+    }
+  });
+
+  it("edited on both in the same line: both texts are kept", async () => {
+    const { pc, mac, everywhere, shared } = await inStep({ "plan.md": "the plan\n" });
+    rename(pc, "plan.md", "Plan.md");
+    pc.write("Plan.md", "the PC's plan\n", NOON);
+    mac.write("plan.md", "the Mac's plan\n", NOON);
+    await everywhere();
+    expect(Object.values(shared()).sort()).toEqual(["the Mac's plan\n", "the PC's plan\n"]);
+  });
+
+  it("renamed on both computers, differently: the one that syncs first has its way", async () => {
+    const { pc, mac, everywhere, shared } = await inStep({ "plan.md": "the plan\n" });
+    rename(pc, "plan.md", "Plan.md");
+    rename(mac, "plan.md", "PLAN.md");
+    await everywhere();
+    expect(shared()).toEqual({ "Plan.md": "the plan\n" });
+  });
+
+  it("renamed on both computers in the same way, and edited on one: no copy", async () => {
+    const { pc, mac, everywhere, shared } = await inStep({ "plan.md": "the plan\n" });
+    rename(pc, "plan.md", "Plan.md");
+    rename(mac, "plan.md", "Plan.md");
+    mac.write("Plan.md", "the plan, edited\n", NOON);
+    await everywhere();
+    expect(shared()).toEqual({ "Plan.md": "the plan, edited\n" });
+  });
+
+  it("an open program keeps the folder from being renamed: nothing is deleted, and the next pass does it", async () => {
+    const { github, pc, mac, sync, everywhere, shared } = await inStep({ "Trips/a.md": "a\n", "Trips/b.md": "b\n", "c.md": "c\n" });
+    rename(pc, "Trips", "trips");
+    ok(await sync.pc());
+    mac.write("Trips/a.md", "a, edited\n", NOON);
+    mac.busy.add("Trips");
+
+    const result = ok(await sync.mac());
+
+    expect(mac.paths()).toEqual(["Trips/a.md", "Trips/b.md", "c.md"]);
+    expect(github.paths()).toEqual([".gitattributes", "c.md", "trips/a.md", "trips/b.md"]);
+    expect(result.excluded).toEqual([{ path: "trips", reason: "renamed on another device, which was not possible here yet" }]);
+
+    mac.busy.clear();
+    await everywhere();
+    expect(shared()).toEqual({ "c.md": "c\n", "trips/a.md": "a, edited\n", "trips/b.md": "b\n" });
+  });
+
+  it("no network right after the rename in the repository: the next pass goes on from there", async () => {
+    const { github, pc, everywhere, shared, sync } = await inStep({ "plan.md": "the plan\n" });
+    rename(pc, "plan.md", "Plan.md");
+    pc.write("Plan.md", "the plan, edited\n", NOON);
+    // The state cannot be written once the branch has moved
+    const save = pc.saveState.bind(pc);
+    const before = github.head();
+    pc.saveState = async (state) => {
+      if (github.head() !== before) throw new Error("disk full");
+      return save(state);
+    };
+    expect((await sync.pc()).status).toBe("error");
+    expect(github.paths()).toEqual([".gitattributes", "Plan.md"]);
+
+    pc.saveState = save;
+    await everywhere();
+    expect(shared()).toEqual({ "Plan.md": "the plan, edited\n" });
+  });
+});
+
+describe("two notes whose names differ only in capitals", () => {
+  it("are left alone in the repository, whichever of them this computer holds", async () => {
+    const { github, pc, phone, sync } = await inStep({ "note.md": "lower\n" });
+    phone.write("Note.md", "capital\n");
+    ok(await sync.phone());
+    const result = ok(await sync.pc());
+    expect(pc.paths()).toEqual(["note.md"]);
+    expect(result.excluded).toEqual([
+      { path: "Note.md", reason: "another file has the same name in different capitals" },
+    ]);
+    expect([github.text("note.md"), github.text("Note.md")]).toEqual(["lower\n", "capital\n"]);
+  });
+
+  it("that an older doc-md made out of one: deleting either on the phone leaves the other everywhere", async () => {
+    for (const [gone, kept] of [["plan.md", "Plan.md"], ["Plan.md", "plan.md"]]) {
+      const { github, pc, phone, sync, everywhere, shared } = await inStep({ "plan.md": "the plan\n" });
+      // The older one sent `Plan.md` as new and kept `plan.md` in its record
+      rename(pc, "plan.md", "Plan.md");
+      github.commitFiles({ "Plan.md": "the plan\n" });
+      pc.state!.base["Plan.md"] = pc.state!.base["plan.md"];
+      pc.state!.lastCommitSha = github.head();
+      ok(await sync.phone());
+      expect(phone.paths()).toEqual(["Plan.md", "plan.md"]);
+
+      phone.remove(gone);
+      ok(await sync.phone());
+      await everywhere();
+      expect(shared(), `without ${gone}`).toEqual({ [kept]: "the plan\n" });
+    }
+  });
+
+  it("one of them deleted on the computer that holds it: the other one is not", async () => {
+    const { github, pc, phone, sync, everywhere } = await inStep({ "plan.md": "the plan\n" });
+    rename(pc, "plan.md", "Plan.md");
+    phone.write("Plan.md", "another plan\n");
+    ok(await sync.phone());
+    await everywhere();
+    pc.remove("Plan.md");
+    await everywhere();
+    expect(github.text("plan.md")).toBe("the plan\n");
+  });
+});

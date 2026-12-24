@@ -202,6 +202,15 @@ export async function syncDelete(path: string, expect: string): Promise<boolean>
   return await invoke("sync_delete", { vault, path, expect });
 }
 
+/**
+ * Rename a file or folder to the same name in other capitals. False, and
+ * nothing is renamed, when it is not there or something else has the name.
+ */
+export async function syncRespell(path: string, to: string): Promise<boolean> {
+  if (!isTauri()) return mockFor(vault).respell(path, to);
+  return await invoke("sync_respell", { vault, path, to });
+}
+
 export async function syncUploadBlob(path: string): Promise<UploadResult> {
   if (!isTauri()) return mockFor(vault).uploadBlob(path);
   return await invoke("sync_upload_blob", { vault, path });

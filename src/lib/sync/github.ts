@@ -150,9 +150,12 @@ export async function descendsFrom(host: SyncHost, ancestor: string, head: strin
   return status === "ahead" || status === "identical";
 }
 
-/** One change to a tree: a blob by SHA, new text written by GitHub, or a delete (`sha: null`). */
+/**
+ * One change to a tree: a blob by SHA, new text written by GitHub, or a delete
+ * (`sha: null`). `mode` and `type` are for what is not a plain file.
+ */
 export type TreeChange =
-  | { path: RelPath; sha: Sha }
+  | { path: RelPath; sha: Sha; mode?: string; type?: string }
   | { path: RelPath; content: string }
   | { path: RelPath; sha: null };
 

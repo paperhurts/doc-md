@@ -76,7 +76,7 @@ export function caseClashes(paths: Iterable<RelPath>, isLocal: (path: RelPath) =
   for (const path of all) {
     const local = isLocal(path);
     for (const prefix of prefixes(path)) {
-      const key = prefix.normalize("NFC").toLowerCase();
+      const key = looseKey(prefix);
       const group = spellings.get(key) ?? new Map<string, boolean>();
       group.set(prefix, (group.get(prefix) ?? false) || local);
       spellings.set(key, group);
@@ -93,6 +93,92 @@ export function caseClashes(paths: Iterable<RelPath>, isLocal: (path: RelPath) =
   }
   if (rejected.size === 0) return [];
   return all.filter((path) => prefixes(path).some((prefix) => rejected.has(prefix)));
+}
+
+// --------------------------------------------------------------- one spelling
+
+/** The same for two names that may be one on some disk. */
+export const looseKey = (path: RelPath): string => path.normalize("NFC").toLowerCase();
+
+/** The folders on the way to `path` and its own name, each with a key for its place: `Inbox/a.md` is `inbox/` Inbox, `inbox/a.md` a.md. */
+function namesOn(path: RelPath): { key: string; name: string }[] {
+  const parts = path.split("/");
+  let key = "";
+  return parts.map((name, i) => {
+    key += looseKey(name) + (i < parts.length - 1 ? "/" : "");
+    return { key, name };
+  });
+}
+
+/** For every place in `paths`, how the name there is spelled. */
+function spellings(paths: Iterable<RelPath>): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const path of paths) {
+    for (const { key, name } of namesOn(path)) out.set(key, (out.get(key) ?? new Set()).add(name));
+  }
+  return out;
+}
+
+/**
+ * How to spell every path, here and in the repository, so that a rename which
+ * changes nothing but capitals is one, and not a note deleted and another one
+ * made (#184, #230). A computer whose disk does not tell capitals apart cannot
+ * hold both. The other devices follow the same rule, or a note written here in
+ * `inbox`, which is `Inbox` by now, would be the first of a second folder.
+ *
+ * If the two sides spell a name differently that the last sync knew, one of
+ * them has renamed it: this device, if the repository still has the old name.
+ * Otherwise another one, and what the repository says goes. A name that the
+ * last sync did not know, or that one side has in two spellings, is left as it
+ * is: these are two notes, and a matter for `caseClashes`.
+ */
+export function oneSpelling(
+  base: Iterable<RelPath>,
+  local: Iterable<RelPath>,
+  remote: Iterable<RelPath>,
+  caseInsensitive: boolean,
+): (path: RelPath) => RelPath {
+  const [before, here, there] = [base, local, remote].map(spellings);
+  const only = (names: Set<string> | undefined) => (names?.size === 1 ? [...names][0] : undefined);
+  const spell = ({ key, name }: { key: string; name: string }): string => {
+    const [old, mine, theirs] = [before.get(key), only(here.get(key)), only(there.get(key))];
+    if (!old || mine === undefined || theirs === undefined) return name;
+    // There were two, and one of them is gone
+    if (old.size > 1 && !caseInsensitive) return name;
+    return old.has(theirs) && !old.has(mine) ? mine : theirs;
+  };
+  return (path) => namesOn(path).map(spell).join("/");
+}
+
+/**
+ * The record of the last sync (`base`), in the new spelling. `local` are the
+ * files here, as they were spelled before.
+ *
+ * Where capitals do not count, a disk that holds one of two spellings has never
+ * held the other. If the record has it all the same (doc-md once took such
+ * renames for new notes), it is dropped: "not here" would be read as "deleted
+ * here".
+ */
+export function respellBase(
+  base: Record<RelPath, Sha>,
+  spell: (path: RelPath) => RelPath,
+  local: Iterable<RelPath>,
+  caseInsensitive: boolean,
+): Record<RelPath, Sha> {
+  if (!caseInsensitive) return Object.fromEntries(Object.entries(base).map(([path, sha]) => [spell(path), sha]));
+  const paths = new Set(local);
+  const here = new Map([...paths].map((path) => [looseKey(path), spell(path)]));
+  const spelled = new Map<string, number>();
+  for (const path of Object.keys(base)) spelled.set(looseKey(path), (spelled.get(looseKey(path)) ?? 0) + 1);
+
+  const out: Record<RelPath, Sha> = {};
+  for (const [path, sha] of Object.entries(base)) {
+    const now = here.get(looseKey(path));
+    const to = spell(path);
+    if (paths.has(path)) out[to] = sha;
+    else if (now === undefined ? spelled.get(looseKey(path)) === 1 : now === to) out[to] ??= sha;
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ the table

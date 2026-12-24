@@ -75,7 +75,18 @@ export type LocalChange =
       expect: Sha | null;
       modified?: number;
     }
-  | { kind: "delete"; path: RelPath; expect: Sha };
+  | { kind: "delete"; path: RelPath; expect: Sha }
+  | {
+      /**
+       * Rename a file or folder to the same name in other capitals: `to` is
+       * `path` with its last part spelled differently. Whatever is in it, and
+       * text that is not saved yet, goes along. `skipped` if that is not
+       * possible just now.
+       */
+      kind: "respell";
+      path: RelPath;
+      to: RelPath;
+    };
 
 export type ApplyResult = "applied" | "skipped";
 
