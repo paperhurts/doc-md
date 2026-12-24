@@ -28,8 +28,10 @@ struct Attempt {
     /// Labels of the windows that have not answered yet.
     waiting: HashSet<String>,
     unsaved: Vec<String>,
-    /// The question is on the screen, and names this many notes.
+    /// The question was asked, and named this many notes.
     asked: Option<usize>,
+    /// There is something to ask, but an older question is still on the screen.
+    due: bool,
 }
 
 /// What an answer, or patience running out, leads to.
@@ -43,7 +45,13 @@ enum Next {
 }
 
 impl Attempt {
-    fn ask(&mut self) -> Next {
+    /// `on_screen`: a question is. There is never a second one (#191).
+    fn ask(&mut self, on_screen: &mut bool) -> Next {
+        self.due = *on_screen;
+        if self.due {
+            return Next::Wait;
+        }
+        *on_screen = true;
         self.asked = Some(self.unsaved.len());
         let mut says = String::new();
         if !self.unsaved.is_empty() {
@@ -51,41 +59,50 @@ impl Attempt {
         }
         if !self.waiting.is_empty() {
             says += "doc-md is still busy saving what you typed last.";
-            says += if self.unsaved.is_empty() { " It ends by itself when that is done.\n\n" } else { "\n\n" };
+            says += if self.unsaved.is_empty() { " It ends by itself if everything can be saved.\n\n" } else { "\n\n" };
         }
         Next::Ask { attempt: self.number, question: says + "If you quit now, what is not saved is lost." }
     }
 }
 
 #[derive(Default)]
+struct Attempts {
+    count: u64,
+    open: Option<Attempt>,
+    /// A question is on the screen. It may be one of an attempt that is over:
+    /// the main window can be brought back without answering it.
+    question: bool,
+}
+
+#[derive(Default)]
 pub struct QuitState {
-    attempt: Mutex<(u64, Option<Attempt>)>,
+    attempts: Mutex<Attempts>,
     /// The main window was closed, and only sticky notes keep doc-md running.
     leaving: AtomicBool,
 }
 
 impl QuitState {
-    fn lock(&self) -> MutexGuard<'_, (u64, Option<Attempt>)> {
-        self.attempt.lock().unwrap_or_else(PoisonError::into_inner)
+    fn lock(&self) -> MutexGuard<'_, Attempts> {
+        self.attempts.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Start waiting for these windows. Not if a click before this one is still
     /// being seen to: every click starting over would put the end off.
     fn begin(&self, windows: HashSet<String>) -> Option<u64> {
-        let mut attempt = self.lock();
-        if attempt.1.is_some() {
+        let mut attempts = self.lock();
+        if attempts.open.is_some() {
             return None;
         }
-        attempt.0 += 1;
-        let number = attempt.0;
-        attempt.1 = Some(Attempt { number, waiting: windows, unsaved: Vec::new(), asked: None });
+        attempts.count += 1;
+        let number = attempts.count;
+        attempts.open = Some(Attempt { number, waiting: windows, unsaved: Vec::new(), asked: None, due: false });
         Some(number)
     }
 
     /// A window has saved what it could, or is gone.
     fn answer(&self, window: &str, unsaved: Vec<String>) -> Next {
-        let mut attempt = self.lock();
-        let Some(open) = attempt.1.as_mut() else { return Next::Wait };
+        let Attempts { open, question, .. } = &mut *self.lock();
+        let Some(open) = open else { return Next::Wait };
         if !open.waiting.remove(window) {
             return Next::Wait;
         }
@@ -99,14 +116,15 @@ impl QuitState {
             // Said when the person answers it: see `insist`
             Next::Wait
         } else {
-            open.ask()
+            open.ask(question)
         }
     }
 
     /// Patience has run out for that click.
     fn give_up(&self, number: u64) -> Next {
-        match self.lock().1.as_mut() {
-            Some(open) if open.number == number && open.asked.is_none() => open.ask(),
+        let Attempts { open, question, .. } = &mut *self.lock();
+        match open {
+            Some(open) if open.number == number && open.asked.is_none() => open.ask(question),
             _ => Next::Wait,
         }
     }
@@ -115,18 +133,27 @@ impl QuitState {
     /// good for what the question said: more may have turned out not to be
     /// saved since, or doc-md went on and more was typed.
     fn insist(&self, number: u64) -> Next {
-        match self.lock().1.as_mut() {
-            Some(open) if open.number != number => Next::StartOver,
-            Some(open) if open.asked.is_some_and(|named| open.unsaved.len() > named) => open.ask(),
+        let Attempts { open, question, .. } = &mut *self.lock();
+        *question = false;
+        match open {
+            Some(open) if open.number != number && open.due => open.ask(question),
+            // A newer click, which has not come to its question yet
+            Some(open) if open.number != number => Next::Wait,
+            Some(open) if open.asked.is_some_and(|named| open.unsaved.len() > named) => open.ask(question),
             Some(_) => Next::End,
             None => Next::StartOver,
         }
     }
 
+    /// "Go back" was the answer. Whatever is open ends with `stay`.
+    fn go_back(&self) {
+        self.lock().question = false;
+    }
+
     /// True if doc-md was about to end.
     fn stay(&self) -> bool {
         self.leaving.store(false, Ordering::SeqCst);
-        self.lock().1.take().is_some()
+        self.lock().open.take().is_some()
     }
 }
 
@@ -205,6 +232,7 @@ fn go_on(app: &AppHandle, next: Next) {
         if insists {
             go_on(&app, app.state::<QuitState>().insist(attempt));
         } else {
+            app.state::<QuitState>().go_back();
             crate::show_main_window(&app);
         }
     });
@@ -225,7 +253,7 @@ pub fn ready_to_quit(
 /// could hear it.
 #[tauri::command]
 pub fn is_quitting(state: tauri::State<'_, QuitState>) -> bool {
-    state.lock().1.is_some()
+    state.lock().open.is_some()
 }
 
 #[cfg(test)]
@@ -268,6 +296,7 @@ mod tests {
         assert_eq!(state.begin(windows(&["main"])), None);
 
         // "Go back". A late answer does not end doc-md after that, and Quit works again
+        state.go_back();
         assert!(state.stay());
         assert!(!state.stay());
         assert_eq!(state.answer("main", vec![]), Next::Wait);
@@ -290,6 +319,7 @@ mod tests {
         assert_eq!(state.answer("sticky-2", vec![]), Next::Wait);
 
         // Nothing but slow: it ends by itself, there is nothing left to decide
+        state.go_back();
         state.stay();
         let slow = state.begin(windows(&["main"])).unwrap();
         asks(state.give_up(slow), "ends by itself");
@@ -311,9 +341,45 @@ mod tests {
         state.stay();
         assert_eq!(state.insist(click), Next::StartOver);
         let next = state.begin(windows(&["main"])).unwrap();
-        assert_eq!(state.insist(click), Next::StartOver);
         asks(state.give_up(next), "still busy saving");
         assert_eq!(state.insist(next), Next::End);
+    }
+
+    #[test]
+    fn there_is_never_a_second_question_on_the_screen() {
+        let state = QuitState::default();
+        let click = state.begin(windows(&["main"])).unwrap();
+        asks(state.give_up(click), "still busy saving");
+        // Not answered. The window is brought back from the tray, and then Quit again
+        state.stay();
+        let next = state.begin(windows(&["main"])).unwrap();
+        assert_eq!(state.answer("main", names(&["Plan.md"])), Next::Wait);
+        assert_eq!(state.give_up(next), Next::Wait);
+        // "Quit anyway" to the old one: it did not say what is lost now
+        asks(state.insist(click), "Plan.md");
+        assert_eq!(state.insist(next), Next::End);
+
+        // The same, but nothing has turned out yet: the new click asks by itself
+        state.stay();
+        let old = state.begin(windows(&["main"])).unwrap();
+        asks(state.give_up(old), "still busy saving");
+        state.stay();
+        let new = state.begin(windows(&["main"])).unwrap();
+        assert_eq!(state.insist(old), Next::Wait);
+        asks(state.give_up(new), "still busy saving");
+
+        // "Go back" takes the question off the screen
+        state.go_back();
+        state.stay();
+        let last = state.begin(windows(&["main"])).unwrap();
+        asks(state.give_up(last), "still busy saving");
+    }
+
+    #[test]
+    fn does_not_promise_to_end_by_itself_whatever_happens() {
+        let state = QuitState::default();
+        let click = state.begin(windows(&["main"])).unwrap();
+        asks(state.give_up(click), "It ends by itself if everything can be saved.");
     }
 
     #[test]

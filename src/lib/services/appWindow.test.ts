@@ -175,6 +175,57 @@ describe("Quit", () => {
     editor.remove();
   });
 
+  it("a message that came up meanwhile gets the keyboard when doc-md goes on, not the note behind it", async () => {
+    document.body.innerHTML = `<textarea></textarea><div aria-modal="true" tabindex="-1"></div>`;
+    const [note, message] = document.body.children as unknown as HTMLElement[];
+    note.focus();
+    await answerQuit(saveAll);
+    await app.heard.get("quitting")!();
+    app.heard.get("staying")!();
+    expect(document.activeElement).toBe(message);
+
+    // One with a text box: the box, and the place it had there
+    message.innerHTML = "<input /><button></button>";
+    note.focus();
+    await app.heard.get("quitting")!();
+    app.heard.get("staying")!();
+    expect(document.activeElement).toBe(message.querySelector("input"));
+    message.querySelector("button")!.focus();
+    await app.heard.get("quitting")!();
+    app.heard.get("staying")!();
+    expect(document.activeElement).toBe(message.querySelector("button"));
+    document.body.replaceChildren();
+  });
+
+  it("says what could not be saved when doc-md goes on after all", async () => {
+    const tell = vi.fn();
+    saveAll.mockResolvedValue(["Plan.md"]);
+    await answerQuit(saveAll, tell);
+    await app.heard.get("quitting")!();
+    expect(tell).not.toHaveBeenCalled();
+    app.heard.get("staying")!();
+    expect(tell.mock.calls).toEqual([[["Plan.md"]]]);
+    // Once, and not when all is saved
+    app.heard.get("staying")!();
+    saveAll.mockResolvedValue([]);
+    await app.heard.get("quitting")!();
+    app.heard.get("staying")!();
+    expect(tell).toHaveBeenCalledOnce();
+  });
+
+  it("says it also when that turns out after doc-md went on, and does not answer the next Quit with it", async () => {
+    const tell = vi.fn();
+    let saved = (_: string[]) => {};
+    saveAll.mockReturnValue(new Promise((resolve) => (saved = resolve)));
+    await answerQuit(saveAll, tell);
+    const slow = app.heard.get("quitting")!();
+    app.heard.get("staying")!();
+    saved(["Plan.md"]);
+    await slow;
+    expect(tell.mock.calls).toEqual([[["Plan.md"]]]);
+    expect(app.calls).toEqual([]);
+  });
+
   it("is answered by a page that was loading when it was asked", async () => {
     app.quitting = async () => true;
     await answerQuit(saveAll);

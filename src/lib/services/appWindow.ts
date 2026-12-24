@@ -66,7 +66,11 @@ function lockPage(locked: boolean) {
   }
   document.body.toggleAttribute("inert", locked);
   if (locked) return;
-  if (focused instanceof HTMLElement) focused.focus();
+  // A message that came up while the page was locked could not take the
+  // keyboard. Without it, typing would go into the note behind (#191)
+  const dialog = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].pop();
+  if (dialog && !dialog.contains(focused)) (dialog.querySelector<HTMLElement>("input, textarea") ?? dialog).focus();
+  else if (focused instanceof HTMLElement) focused.focus();
   focused = null;
 }
 
@@ -76,25 +80,34 @@ function lockPage(locked: boolean) {
  *
  * From the question on, nothing can be typed here: another window may take
  * its time, and what is typed after the answer would be lost. If doc-md goes
- * on after all, the backend says so.
+ * on after all, the backend says so, and `tell` gets what could not be saved:
+ * the question may have been asked before that was known.
  */
-export async function answerQuit(saveAll: SaveAll): Promise<void> {
+export async function answerQuit(saveAll: SaveAll, tell: (unsaved: string[]) => void = () => {}): Promise<void> {
   if (!isTauri()) return;
+  let stays = 0;
+  let unsaved: string[] = [];
+  const goOn = () => {
+    if (unsaved.length > 0) tell(unsaved);
+    unsaved = [];
+  };
   const answer = async () => {
     lockPage(true);
-    let unsaved: string[];
+    const before = stays;
     try {
       unsaved = await saveAll();
     } catch (e) {
       console.error("[quit] saving failed:", e);
       unsaved = ["your last changes"];
     }
+    // doc-md went on meanwhile: this is no answer to a Quit that came after
+    if (stays !== before) return goOn();
     await invoke("ready_to_quit", { unsaved });
   };
-  let stays = 0;
   await listenEvent("staying", () => {
     stays++;
     lockPage(false);
+    goOn();
   });
   await listenEvent("quitting", answer);
   // It may have been said before this page could hear it: while it was

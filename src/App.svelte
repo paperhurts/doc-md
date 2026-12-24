@@ -39,7 +39,13 @@
         syncStore.start();
         vaultStore.init();
         initCloseToTray(() => vaultStore.saveAll());
-        answerQuit(() => vaultStore.saveAll());
+        answerQuit(
+          () => vaultStore.saveAll(),
+          (unsaved) =>
+            void dialogStore.alert(
+              `Could not save ${unsaved.join(", ")}. What you typed is still here, and doc-md tries again when you go on typing.`,
+            ),
+        );
         initStickies();
         initScreenshots();
       });
