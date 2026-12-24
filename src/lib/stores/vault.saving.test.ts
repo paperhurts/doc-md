@@ -140,6 +140,16 @@ describe("saving does not wait for the network (#191, #197)", () => {
   });
 });
 
+describe("a download that is not text (#197)", () => {
+  it("does not replace a note that is open: it could not be shown, and the next save would write over it", async () => {
+    await vaultStore.openFile(WELCOME, "Welcome.md");
+    const downloads = vi.spyOn(mockSync, "downloadBlob");
+    const change = { kind: "download", path: "Welcome.md", sha: "0".repeat(40), expect: null } as const;
+    expect(await vaultStore.applySynced(change, () => true)).toBe("skipped");
+    expect(downloads).not.toHaveBeenCalled();
+  });
+});
+
 describe("saveAll, the last thing before doc-md ends or another vault is opened (#191)", () => {
   it("covers notes that are closed while it waits", async () => {
     await vaultStore.openFile(WELCOME, "Welcome.md");
@@ -155,6 +165,32 @@ describe("saveAll, the last thing before doc-md ends or another vault is opened 
     expect(await saving).toEqual([]);
     expect(await onDisk(WELCOME)).toBe("one");
     expect(await onDisk(IDEAS)).toBe("two");
+  });
+
+  it("a note that was closed counts as unsaved until it is on disk", async () => {
+    await vaultStore.openFile(WELCOME, "Welcome.md");
+    expect(vaultStore.hasUnsaved()).toBe(false);
+    const release = busy();
+    type(WELCOME, "typed, then closed");
+    vaultStore.closeFile(WELCOME);
+    expect(vaultStore.hasUnsaved()).toBe(true);
+    release();
+    await vaultStore.saveAll();
+    expect(vaultStore.hasUnsaved()).toBe(false);
+  });
+
+  it("a line added to a note that is still being saved comes after what was typed there", async () => {
+    const { filePath } = getDailyNotePath(V, settingsStore.settings.dailyNoteFolder);
+    await vaultStore.openDailyNote();
+    const release = busy();
+    type(filePath, "typed\n");
+    vaultStore.closeFile(filePath);
+    const adding = vaultStore.appendToDailyNote("captured\n");
+    await settle();
+    release();
+    await adding;
+    await vaultStore.saveAll();
+    expect(await onDisk(filePath)).toBe("typed\ncaptured\n");
   });
 
   it("does not wait for the end of an import, which always has a next note to write", async () => {

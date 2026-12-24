@@ -207,8 +207,7 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
   }
 
   for (const file of found.files) {
-    // The second: found before the list of its folder broke off
-    if (isIgnoredPath(file.path) || leftOut(file.path)) continue;
+    if (isIgnoredPath(file.path)) continue;
     const problem = pathProblem(file.path, config.windowsPaths);
     if (problem) {
       excluded.set(file.path, problem);

@@ -896,6 +896,7 @@ describe("which files take part", () => {
 
   it("a folder that is left out is one, however the repository spells it, where capitals do not count", async () => {
     const { github, phone } = await inStep({ "a.md": "alpha\n", "Projects/Plan.md": "the plan\n" });
+    phone.remove("Projects/Plan.md");
     phone.leftOut.set("projects", "link");
     phone.write("a.md", "alpha, edited\n");
     ok(await sync(phone, "iPhone", { caseInsensitive: true }));
