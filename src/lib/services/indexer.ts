@@ -27,6 +27,8 @@ export class LinkIndex {
   private contentCache = new Map<string, string>();
   /** path -> the modified time the file had when its content was last read from disk. */
   private readAt = new Map<string, number>();
+  /** Notes that were removed since the index was emptied: a read from before that must not bring them back (#194). */
+  private gone = new Set<string>();
   /** Counts how often the index was emptied: a read from before that is not for it any more. */
   private generation = 0;
   /** Tail of the syncWithTree queue: syncs run one at a time. */
@@ -41,6 +43,7 @@ export class LinkIndex {
     this.allTags.clear();
     this.contentCache.clear();
     this.readAt.clear();
+    this.gone.clear();
   }
 
   /** The indexed text of a note, or undefined when it is not in the index. */
@@ -123,7 +126,7 @@ export class LinkIndex {
       // The index was empty when this pass began, so an entry that is here
       // now was put in while a batch was being read (a note saved meanwhile),
       // and is newer than what the batch holds
-      if (this.contentCache.has(filePath)) return;
+      if (this.contentCache.has(filePath) || this.gone.has(filePath)) return;
       this.contentCache.set(filePath, content);
       this.readAt.set(filePath, modifiedOf.get(filePath) ?? 0);
       const parsed = parseNote(content, filePath);
@@ -202,6 +205,7 @@ export class LinkIndex {
 
   /** Forget a note that was deleted or renamed away. */
   removeFile(filePath: string) {
+    this.gone.add(filePath);
     this.dropLinksAndTags(filePath);
     for (const [name, path] of this.noteNames) {
       if (path === filePath) this.noteNames.delete(name);

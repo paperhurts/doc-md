@@ -138,7 +138,7 @@ describe("opening a vault while another one is still being opened (#189)", () =>
   it.each(["just before", "while the next one is being listed"])(
     "a change that the watcher reports about the old vault %s stays out of the new one",
     async (when) => {
-      const changed = () => emitMockEvent("fs-change", { kind: "modify", paths: [`${MOCK_VAULT_PATH}\\Welcome.md`] });
+      const changed = () => emitMockEvent("fs-change", { kind: "modify", paths: [`${MOCK_VAULT_PATH}\\Welcome.md`], vault: MOCK_VAULT_PATH });
       if (when === "just before") changed();
       let release!: () => void;
       const held = new Promise<void>((resolve) => (release = resolve));
@@ -154,7 +154,7 @@ describe("opening a vault while another one is still being opened (#189)", () =>
       expect([...linkIndex.contents()].map(([path]) => path)).toEqual([`${OTHER}\\Elsewhere.md`]);
       // The new vault's own changes are still heard
       mockBackend.setExternal(`${OTHER}\\Elsewhere.md`, "# Elsewhere\n\nmore\n");
-      emitMockEvent("fs-change", { kind: "modify", paths: [`${OTHER}\\Elsewhere.md`] });
+      emitMockEvent("fs-change", { kind: "modify", paths: [`${OTHER}\\Elsewhere.md`], vault: OTHER });
       await vi.waitFor(() => expect(linkIndex.getContent(`${OTHER}\\Elsewhere.md`)).toContain("more"));
     },
   );

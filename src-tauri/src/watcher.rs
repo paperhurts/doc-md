@@ -77,6 +77,9 @@ mod desktop {
                         serde_json::json!({
                             "kind": kind,
                             "paths": paths,
+                            // An event can still be on its way when another
+                            // vault is opened: say whose it is (#192)
+                            "vault": root,
                         }),
                     );
                 }

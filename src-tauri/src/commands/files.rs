@@ -29,13 +29,20 @@ pub fn is_skipped_name(name: &str) -> bool {
     name.starts_with('.') || name == "node_modules" || name == "target"
 }
 
-fn build_tree(dir: &Path, depth: usize) -> Result<Vec<VaultEntry>, String> {
+/// `Ok(None)` for a folder inside the vault that doc-md may not read, like the
+/// links Windows keeps in Documents ("My Music"): it is left out (#193). Any
+/// other failure is one of the whole listing. A folder that is out of reach
+/// for a moment must not look like one whose notes are gone.
+fn build_tree(dir: &Path, depth: usize) -> Result<Option<Vec<VaultEntry>>, String> {
     if depth > 20 {
-        return Ok(vec![]);
+        return Ok(Some(vec![]));
     }
 
     let mut entries: Vec<VaultEntry> = Vec::new();
-    let read_dir = fs::read_dir(dir).map_err(|e| format!("Read dir error: {}", e))?;
+    let read_dir = match fs::read_dir(dir) {
+        Err(e) if depth > 0 && e.kind() == std::io::ErrorKind::PermissionDenied => return Ok(None),
+        read => read.map_err(|e| format!("Read dir error: {}", e))?,
+    };
 
     for entry in read_dir {
         let entry = entry.map_err(|e| format!("Entry error: {}", e))?;
@@ -52,7 +59,10 @@ fn build_tree(dir: &Path, depth: usize) -> Result<Vec<VaultEntry>, String> {
         let is_dir = meta.as_ref().is_some_and(|m| m.is_dir());
         let modified = meta.as_ref().and_then(modified_ms);
         let children = if is_dir {
-            Some(build_tree(&path, depth + 1)?)
+            match build_tree(&path, depth + 1)? {
+                Some(children) => Some(children),
+                None => continue,
+            }
         } else {
             None
         };
@@ -73,7 +83,7 @@ fn build_tree(dir: &Path, depth: usize) -> Result<Vec<VaultEntry>, String> {
         _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
     });
 
-    Ok(entries)
+    Ok(Some(entries))
 }
 
 #[tauri::command]
@@ -85,7 +95,7 @@ pub async fn list_files(
     if !validated.is_dir() {
         return Err(format!("Not a directory: {}", vault_path));
     }
-    build_tree(&validated, 0)
+    Ok(build_tree(&validated, 0)?.unwrap_or_default())
 }
 
 #[tauri::command]
@@ -278,6 +288,43 @@ mod tests {
         dir
     }
 
+    /// Let nobody list this folder, or everybody again.
+    fn forbid(dir: &std::path::Path, forbidden: bool) {
+        #[cfg(windows)]
+        {
+            let rule = if forbidden { ["/deny", "*S-1-1-0:(RD)"] } else { ["/remove:d", "*S-1-1-0"] };
+            let done = std::process::Command::new("icacls").arg(dir).args(rule).output().unwrap();
+            assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(dir, fs::Permissions::from_mode(if forbidden { 0o000 } else { 0o755 })).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_folder_that_may_not_be_read_is_left_out_and_the_rest_is_listed() {
+        let root = unique_temp_dir("forbidden");
+        fs::write(root.join("Welcome.md"), "x").unwrap();
+        let music = root.join("My Music");
+        fs::create_dir_all(&music).unwrap();
+        forbid(&music, true);
+        // As root (some containers) nothing is forbidden, and nothing is shown
+        let forbidden = fs::read_dir(&music).is_err();
+
+        let listed = build_tree(&root, 0);
+        forbid(&music, false);
+
+        let names: Vec<String> = listed.unwrap().unwrap().into_iter().map(|e| e.name).collect();
+        if forbidden {
+            assert_eq!(names, ["Welcome.md"]);
+        }
+        // The vault itself is another matter
+        assert!(build_tree(&root.join("gone"), 0).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn rename_refuses_to_replace_another_file() {
         let root = unique_temp_dir("noclobber");
@@ -326,7 +373,7 @@ mod tests {
         fs::create_dir_all(root.join("inbox")).unwrap();
         fs::write(root.join("inbox").join("quick.md"), "y").unwrap();
 
-        let tree = build_tree(&root, 0).unwrap();
+        let tree = build_tree(&root, 0).unwrap().unwrap();
         let note = tree.iter().find(|e| e.name == "note.md").unwrap();
         // Written a moment ago: after 2020, and not in the future
         let now = std::time::SystemTime::now()

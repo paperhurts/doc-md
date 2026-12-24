@@ -82,10 +82,27 @@ describe("FileExplorer empty states", () => {
     // Regression: an empty tree used to read "No vault open" — exactly what a
     // fresh phone vault looks like on first launch.
     vaultStore.vault = { path: "/docs/doc-md", name: "doc-md" };
+    vaultStore.listed = true;
     const text = render(FileExplorer, {}, true).textContent ?? "";
     expect(text).toContain("No notes yet");
     expect(text).toContain("New note");
     expect(text).not.toContain("No vault open");
+  });
+
+  it("a vault that is still being listed, or cannot be, does not read as an empty one (#193)", () => {
+    vaultStore.vault = { path: "/docs/doc-md", name: "doc-md" };
+    vaultStore.listed = false;
+    const target = render(FileExplorer, {}, false);
+    expect(target.textContent).toContain("Opening your notes…");
+    expect(target.textContent).not.toContain("No notes yet");
+
+    vaultStore.error = "The notes in this folder could not be listed: the device is not ready";
+    flushSync();
+    expect(target.textContent).toContain("the device is not ready");
+    expect(target.textContent).toContain("Try again");
+    expect(target.textContent).not.toContain("No notes yet");
+    expect(target.textContent).not.toContain("Opening your notes…");
+    vaultStore.error = null;
   });
 
   it("desktop with no vault still offers the folder picker", () => {

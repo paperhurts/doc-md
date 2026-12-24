@@ -19,6 +19,7 @@ import {
   NEW_NOTE_TEMPLATE,
 } from "../services/templates";
 import { settingsStore } from "./settings.svelte";
+import { dialogStore } from "./dialogs.svelte";
 import { searchIndex } from "../services/search";
 import {
   basename,
@@ -64,7 +65,12 @@ class VaultStore {
   activeFilePath = $state<string | null>(null);
   backlinks = $state<Backlink[]>([]);
   noteNames = $state<NoteName[]>([]);
+  /** What is wrong with the open vault, in words for the user (shown above its files). */
   error = $state<string | null>(null);
+  /** The files of the open vault have been listed at least once: an empty
+   * `tree` means an empty vault only then, and only then are the open notes
+   * all of those to remember for the next start (#193). */
+  listed = $state(false);
   /** Bumped whenever the link index changes. `linkIndex` itself is plain
    * Maps, so anything that renders from it reads this to stay in step. */
   indexVersion = $state(0);
@@ -103,6 +109,10 @@ class VaultStore {
   /** Tail of the file watcher's queue: it is started for one vault at a time. */
   private watching: Promise<void> = Promise.resolve();
   private restoringSession = false;
+  /** Set while the backend is told to open another vault: no note is open then (#191). */
+  private handingOver: Promise<void> | null = null;
+  /** Changes on disk are only gathered until the vault is listed and its notes are open again (#192). */
+  private gathering = false;
   /** False until the open vault's first index build is done; refreshFromDisk and sync wait for it. */
   ready = $state(false);
   /** Called after anything in the vault changed on this device (sync pushes a while later). */
@@ -141,19 +151,52 @@ class VaultStore {
     }
   }
 
-  async openVault(path: string) {
-    const accepted = this.switching.then(async () => {
-      await this.flushAll();
-      return setCurrentVault(path);
-    });
+  /**
+   * Open a vault in place of the one that is open. Resolves to null when that
+   * is done, or to the reason, in words for the user, why the vault that was
+   * open still is.
+   */
+  async openVault(path: string): Promise<string | null> {
+    const accepted = this.switching.then(() => this.handOver(path));
     this.switching = accepted.catch(() => {});
     try {
-      const config = await accepted;
-      this.openFiles = [];
-      this.activeFilePath = null;
-      await this.load(config);
+      const { loading } = await accepted;
+      await loading;
+      return null;
     } catch (e) {
       console.error("Failed to open vault:", e);
+      return e instanceof Error ? e.message : `This folder could not be opened: ${e}`;
+    }
+  }
+
+  /**
+   * Save everything, then tell the backend about the other vault. From then on
+   * it takes no more writes for this one, so nothing may be typed meanwhile:
+   * the open notes are put away first, and come back if it refuses (#191).
+   */
+  private async handOver(path: string): Promise<{ loading: Promise<void> }> {
+    const unsaved = await this.saveAll();
+    if (unsaved.length > 0) {
+      throw new Error(
+        `Could not save ${unsaved.join(", ")}, so the other vault was not opened. What you typed is still here.`,
+      );
+    }
+    const before = { files: this.openFiles, active: this.activeFilePath };
+    this.openFiles = [];
+    this.activeFilePath = null;
+    let done!: () => void;
+    this.handingOver = new Promise((resolve) => (done = resolve));
+    try {
+      const config = await setCurrentVault(path);
+      // Not waited for: the next vault may be chosen while this one is read
+      return { loading: this.load(config) };
+    } catch (e) {
+      this.openFiles = before.files;
+      this.activeFilePath = before.active;
+      throw e;
+    } finally {
+      this.handingOver = null;
+      done();
     }
   }
 
@@ -164,25 +207,40 @@ class VaultStore {
    * waiting for is dropped: every step that waits looks at `this.vault` again
    * before it touches anything, because all of it now belongs to the other
    * vault (#189).
+   *
+   * Watched before it is read: a change that comes later than the watcher is
+   * heard of, and one that came earlier is in what is read (#192).
    */
   private async load(config: VaultConfig) {
     this.ready = false;
     this.indexed = false;
     this.vault = config;
     const { vault } = this;
+    // Nothing of the vault before may pass for this one's (#193)
+    this.tree = [];
+    this.listed = false;
+    this.error = null;
     this.forgetFsChanges();
+    this.gathering = true;
     this.announce(this.openingListeners, "opening");
-    await this.refreshTree();
+    await this.startFileWatcher();
     if (this.vault !== vault) return;
-    // Reopen first: the note you were in shows up while the index builds
-    await this.restoreSession();
+    const problem = await this.refreshTree();
     if (this.vault !== vault) return;
+    if (problem === null) {
+      this.listed = true;
+      // Reopen first: the note you were in shows up while the index builds
+      await this.restoreSession();
+      if (this.vault !== vault) return;
+    } else {
+      this.error = `The notes in this folder could not be listed: ${problem}`;
+    }
+    this.gathering = false;
+    void this.processFsChanges();
     await this.buildIndex();
     if (this.vault !== vault) return;
     this.ready = true;
     this.refreshBacklinks();
-    await this.startFileWatcher();
-    if (this.vault !== vault) return;
     this.announceReady();
   }
 
@@ -234,7 +292,8 @@ class VaultStore {
 
   /** Remember the open notes (#84). Drafts are not on disk, so they are left out. */
   private persistSession() {
-    if (!this.vault || this.restoringSession) return;
+    // Until the notes of last time are open again, these are not all of them
+    if (!this.vault || !this.listed || this.restoringSession) return;
     const saved = this.openFiles.filter((f) => !f.draft);
     const active = saved.some((f) => f.path === this.activeFilePath) ? this.activeFilePath : null;
     saveSession(this.vault.path, { open: saved.map((f) => f.path), active });
@@ -245,7 +304,12 @@ class VaultStore {
     const { vault } = this;
     if (!vault) return;
     const saved = loadSession(vault.path);
-    if (!saved || saved.open.length === 0) return;
+    // Opened while the vault was being listed: that one stays in front
+    const wanted = this.activeFilePath;
+    if (!saved || saved.open.length === 0) {
+      if (wanted) this.persistSession();
+      return;
+    }
 
     const onDisk = new Map(collectNotes(this.tree).map((n) => [pathKey(n.path), n]));
     this.restoringSession = true;
@@ -256,8 +320,9 @@ class VaultStore {
         if (note) await this.openFile(path, note.name);
         if (this.vault !== vault) return;
       }
-      if (saved.active && this.openFiles.some((f) => f.path === saved.active)) {
-        this.activeFilePath = saved.active;
+      const active = wanted ?? saved.active;
+      if (active && this.openFiles.some((f) => f.path === active)) {
+        this.activeFilePath = active;
       }
     } finally {
       this.restoringSession = false;
@@ -309,10 +374,11 @@ class VaultStore {
   /**
    * Save every open note that has unsaved text, and wait for writes already
    * under way (a note closed a moment ago). When this resolves, everything
-   * typed is on disk: used when the app goes to the background and before a
-   * vault switch.
+   * typed until then is on disk, except for the notes it resolves to: those
+   * could not be saved. Used when the app goes to the background.
    */
-  async flushAll() {
+  async flushAll(): Promise<OpenFile[]> {
+    const failed: OpenFile[] = [];
     for (const file of [...this.openFiles]) {
       this.cancelSave(file.path);
       if (!file.dirty) continue;
@@ -320,9 +386,28 @@ class VaultStore {
         await this.enqueue(() => this.persist(file));
       } catch (e) {
         console.error("[vault] flush failed:", e);
+        failed.push(file);
       }
     }
     await this.writeQueue;
+    return failed;
+  }
+
+  /**
+   * The same, and again for what was typed meanwhile: when this resolves,
+   * nothing typed is left unsaved, except in the notes whose names it resolves
+   * to. For the moments after which nothing can be saved any more: another
+   * vault is opened, or doc-md ends (#191).
+   */
+  async saveAll(): Promise<string[]> {
+    for (;;) {
+      const failed = await this.flushAll();
+      const more = this.openFiles.some(
+        // A new note with nothing in it is not saved, and is no loss
+        (file) => file.dirty && !failed.includes(file) && !(file.draft && isBlankNote(file.content)),
+      );
+      if (!more) return failed.map((file) => file.name);
+    }
   }
 
   async saveFile(path: string) {
@@ -543,11 +628,13 @@ class VaultStore {
     try {
       await startWatching(vault.path);
 
-      this.fsUnlisten = await listenEvent<{ kind: string; paths: string[] }>(
+      this.fsUnlisten = await listenEvent<{ kind: string; paths: string[]; vault?: string }>(
         "fs-change",
         (payload) => {
-          // Until the next vault has a watcher of its own, this one goes on
-          if (this.vault === vault) this.handleFsChange(payload);
+          // Until the next vault has a watcher of its own, this one goes on,
+          // and what it reported last may arrive after the change
+          const ours = payload.vault === undefined || payload.vault === vault.path;
+          if (this.vault === vault && ours) this.handleFsChange(payload);
         },
       );
       console.log("[vault] file watcher started");
@@ -567,7 +654,7 @@ class VaultStore {
     this.fsDebounce = setTimeout(() => this.processFsChanges(), 500);
   }
 
-  /** Drop the changes that are still being gathered: they are about the vault before. */
+  /** Drop the changes that are still being gathered: they are taken care of, or about the vault before. */
   private forgetFsChanges() {
     clearTimeout(this.fsDebounce);
     this.fsPendingPaths.clear();
@@ -575,6 +662,7 @@ class VaultStore {
   }
 
   private async processFsChanges() {
+    if (this.gathering) return; // `load` comes back for them
     const { vault } = this;
     const allPaths = [...this.fsPendingPaths];
     const kinds = [...this.fsPendingKinds];
@@ -614,7 +702,9 @@ class VaultStore {
           openFile.lastSynced = content;
         }
       } catch {
-        // File was likely deleted — remove from search index
+        // File was likely deleted
+        if (this.vault !== vault) return;
+        linkIndex.removeFile(filePath);
         searchIndex.removeFile(filePath);
       }
     }
@@ -803,7 +893,7 @@ class VaultStore {
    * is no room to wait on a file write first.
    */
   createDraft(dir: string, content = ""): OpenFile | null {
-    if (!this.vault) return null;
+    if (!this.vault || this.handingOver) return null;
     const name = uniqueFileName(timestampName(), ".md", this.namesIn(dir));
     const path = joinPath(dir, name);
     this.openFiles.push({ path, name, content, dirty: false, lastSynced: content, draft: true });
@@ -923,16 +1013,19 @@ class VaultStore {
     }
   }
 
-  async refreshTree() {
+  /** List the vault again. Resolves to what went wrong, or null; the list stays as it was then. */
+  async refreshTree(): Promise<string | null> {
     const { vault } = this;
-    if (!vault) return;
+    if (!vault) return null;
     try {
       const tree = await listFiles(vault.path);
-      if (this.vault !== vault) return;
+      if (this.vault !== vault) return null;
       this.tree = tree;
       console.log("[vault] tree loaded:", this.tree.length, "entries");
+      return null;
     } catch (e) {
       console.error("[vault] refreshTree error:", e);
+      return e instanceof Error ? e.message : String(e);
     }
   }
 
@@ -972,6 +1065,10 @@ class VaultStore {
 
   async openFile(path: string, name: string) {
     path = stripUnc(path);
+    // Whose vault it is in shows when the backend has answered
+    const asked = this.vault;
+    if (this.handingOver) await this.handingOver;
+    if (this.vault !== asked) return;
     const existing = this.openFiles.find((f) => f.path === path);
     if (existing) {
       this.activeFilePath = path;
@@ -1015,15 +1112,28 @@ class VaultStore {
     }
   }
 
-  /** Close a note. Edits still waiting on the auto-save delay are written, not dropped. */
+  /**
+   * Close a note. Edits still waiting on the auto-save delay are written, not
+   * dropped, and if that fails the note is opened again (#191).
+   */
   closeFile(path: string) {
     const file = this.openFiles.find((f) => f.path === path);
     if (!file) return;
     this.cancelSave(path);
     if (file.dirty) {
-      this.enqueue(() => this.persist(file)).catch((e) =>
-        console.error("[vault] save on close failed:", e),
-      );
+      const { vault } = this;
+      this.enqueue(() => this.persist(file)).catch((e) => {
+        console.error("[vault] save on close failed:", e);
+        if (this.vault !== vault) return;
+        const again = this.openFiles.find((f) => f.path === file.path);
+        if (!again) this.openFiles.push(file);
+        else if (!again.dirty) {
+          // Opened again meanwhile, with the older text that is on disk
+          again.content = file.content;
+          again.dirty = true;
+        }
+        void dialogStore.alert(`Could not save ${file.name}: ${e}. It is open again, with what you typed.`);
+      });
     }
     this.dropOpenFile(path);
     this.refreshBacklinks();
