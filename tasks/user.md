@@ -1,21 +1,14 @@
-# #164: the share card now says when a share syncs. In TestFlight as 0.3.0.10; needs your look
+# #164: the share card now says when a share syncs. Your look PASSED (2026-12-23). One step left for you: say the word to merge
 
-Branch `issue-164-share-card-says-when`, on GitHub since 2026-12-23, 8:21 pm; no pull request yet. You chose this on 2026-12-23 ("A.").
+You chose this on 2026-12-23 ("A."), and it passed on your iPhone that evening from TestFlight build 0.3.0.10. The pull request from branch `issue-164-share-card-says-when` is open and merges on your word.
 
-## What you get
-Under the title of the card that comes up when you share something to doc-md, there is a small grey line: **"Syncs when you open doc-md"**. When a share syncs has not changed.
+**What you get:** under the title of the card that comes up when you share something to doc-md, there is a small grey line: **"Syncs when you open doc-md"**. When a share syncs has not changed.
 
-## What I checked
-In the iPhone simulator, sharing a page from Safari: the line shows with the keyboard up, without it, and in dark mode, and Save still works. Not checked: a small iPhone, and VoiceOver. No automated test covers the line, because iOS draws the card.
+**What was checked:** your iPhone, and the iPhone simulator (with the keyboard, without it, dark mode, and Save). Not checked: a small iPhone, and VoiceOver. No automated test covers the line, because iOS draws the card.
 
-## Your look (about two minutes, no cable)
-**Wait until TestFlight shows 0.3.0 (0.3.0.10), then update.** The build was uploaded on 2026-12-23 at 8:32 pm; until Apple has processed it, TestFlight offers an older one. It also has the faster opening (#168) and "Adding 1 shared item…" (#170).
+**The opening time you read out:** 473 ms, 464 of it reading the notes. The regular version is no faster than the test builds (458 and 430 ms), and about half of what it was before #168.
 
-1. Safari, any page → Share → **doc-md**. You should see "Syncs when you open doc-md" under the title, between Cancel and Save. What you save goes into your real notes, so share a page you do not mind keeping.
-2. **Save**, then open doc-md. The page is there as a note.
-3. ☰ → Settings → Debug log: read me the end of the newest line that starts with `[vault] indexed:`, like `in 240 ms (reading 150 ms)`. It says how fast the regular version opens (#168); so far only test builds were timed.
-
-Then tell me **"164 passed"**, or what you saw. The pull request merges on your word.
+**Your phone** has the TestFlight build with all of this, so there is nothing to install after the merge.
 
 ---
 
@@ -86,7 +79,7 @@ Options, what each costs and risks, and my recommendation are a comment on the i
 
 # #168: the wait on "Opening your notes…". DONE: about half as long on your phone. Your check passed, and it merged on your word as pull request #176 (2026-12-23)
 
-Branch `issue-168-first-read` in your doc-md folder (the main checkout). You approved the plan on 2026-12-22 (about 11:05 pm) and reported "All tests passed" on 2026-12-23. I pushed the branch after that and opened its pull request. **One step left for you: say the word to merge it.**
+Branch `issue-168-first-read` in your doc-md folder (the main checkout). You approved the plan on 2026-12-22 (about 11:05 pm) and reported "All tests passed" on 2026-12-23. It merged the same day. Nothing left for you.
 
 **The result, from your phone's debug log:** 458 and 430 ms, against 665 to 1166 ms on the seven starts before. That is about half, and less of a gain than I had hoped for: almost all of what is left is still the reading itself.
 

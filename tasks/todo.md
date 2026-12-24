@@ -1,6 +1,6 @@
 # Session scratchpad
 
-## 2026-12-23: #164, the share card says when a share syncs. in TestFlight as 0.3.0.10 from `issue-164-share-card-says-when`; waits for Sid's look
+## 2026-12-23: #164, the share card says when a share syncs. PASSED on Sid's iPhone (TestFlight 0.3.0.10, from `issue-164-share-card-says-when`); the merge waits for her word
 
 Sid chose option A of the options on #164 ("A.", 2026-12-23, 5:59 pm): the card says "Syncs when you open doc-md", nothing else changes. Branch from `main` at `01563f6`.
 
@@ -13,8 +13,8 @@ Sid chose option A of the options on #164 ("A.", 2026-12-23, 5:59 pm): the card 
 - [ ] Not checked: a narrow phone (the line is set to shrink to 70 % before it is cut off), and VoiceOver
 - [x] Docs: `README.md`, `CHANGELOG.md`, `docs/MOBILE.md`, `PLAN.md` (40a), `PROJECT_STATUS.md`, `tasks/user.md`
 - [x] Branch pushed and TestFlight build 0.3.0.10 uploaded on her word (2026-12-23, 8:32 pm)
-- [x] Opening time read out by Sid (2026-12-23, 11:13 pm): 473 ms (reading 464), one start. It is the first release-build number for #168 if the phone had 0.3.0.10 by then; seeing the new line on the card confirms that. Then it goes on #168 and into `docs/MOBILE.md`, `PROJECT_STATUS.md`, `PLAN.md`
-- [ ] Sid's look, then pull request ("Closes #164"), merge on her word
+- [x] Sid's look: "164 passed" (2026-12-23, 11:16 pm). The opening time she read out from the same build: 473 ms (reading 464), one start; the first release-build number for #168, noted there and in the docs
+- [ ] Pull request ("Closes #164"), merge on her word
 
 ## 2026-12-22 (late): #170, a shared note on its way; #164, plan only. DONE: Sid's iPhone test passed, merged on her word ("merge both", 2026-12-23) as pull request #175 (2026-12-23)
 
