@@ -230,6 +230,35 @@ describe("a keychain that cannot be read (#158)", () => {
   });
 });
 
+describe("a token that could not be removed (#187)", () => {
+  const LOCKED = "Could not remove the token from the keychain: it is locked";
+
+  it("is said above the form, also when the keychain cannot be read, until it is gone", async () => {
+    await connect();
+    click(button("Combine and sync"));
+    await settle();
+    vi.spyOn(mockSync, "disconnect").mockImplementationOnce(async (vault) => {
+      mockSync.leaveToken(vault);
+      throw LOCKED;
+    });
+    mockKeychain.fails(LOCKED);
+    await syncStore.disconnect();
+    await settle();
+
+    expect(text()).toContain("Nothing syncs any more, but the token is still on this computer.");
+    expect(text()).toContain(LOCKED);
+    // Not the keychain's own screen, which says that nothing was changed
+    expect(q('[data-testid="sync-unread"]')).toBeNull();
+    expect(q("#sync-token")).not.toBeNull();
+
+    click(button("Remove token"));
+    await settle();
+    expect(q('[data-testid="sync-token-left"]')).toBeNull();
+    mockKeychain.answers();
+    expect((await mockSync.status()).connected).toBe(false);
+  });
+});
+
 describe("the conflict notice", () => {
   it("appears after a sync that kept two versions, and Show leads on", async () => {
     let shown = 0;

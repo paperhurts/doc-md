@@ -32,9 +32,31 @@ import type {
 const HOUR = 3_600_000;
 
 let github = new FakeGitHub();
-let connection: { repo: string; branch: string } | null = null;
-let hasToken = false;
-let state: string | null = null;
+
+/** What the backend keeps for one vault, as the Rust host does: the keychain entry, the sync state, the mark. */
+interface MockVault {
+  connection: { repo: string; branch: string } | null;
+  hasToken: boolean;
+  state: string | null;
+  /** Not, or no longer, agreed to (`SyncStatusInfo.unconfirmed`). */
+  unconfirmed: boolean;
+}
+let vaults = new Map<string, MockVault>();
+
+/** A vault's id: "mock" for the demo vault, derived from the path for any other. */
+export function mockVaultId(path: string): string {
+  return path === MOCK_VAULT_PATH ? "mock" : `mock:${path}`;
+}
+
+const openId = () => mockVaultId(mockBackend.vaultPath);
+
+function vaultOf(id: string): MockVault {
+  let vault = vaults.get(id);
+  if (!vault) vaults.set(id, (vault = { connection: null, hasToken: false, state: null, unconfirmed: false }));
+  return vault;
+}
+/** The open vault's. */
+const mine = () => vaultOf(openId());
 
 /** The event the backend sends when a keychain read it was still waiting for has ended. */
 const STATUS_EVENT = "sync-status";
@@ -57,10 +79,10 @@ let keychain:
   | { mood: "ok" }
   | { mood: "failed" | "refused"; reason: string; left: number }
   | { mood: "waiting" } = { mood: "ok" };
-/** The app has read the connection during this run and keeps it in memory, as the Rust host does. */
-let known = false;
-/** A read that has started and not ended (the waiting mood). */
-let reading = false;
+/** The vaults whose connection the app has read during this run and keeps in memory, as the Rust host does. */
+const known = new Set<string>();
+/** The vaults with a read that has started and not ended (the waiting mood). */
+const reading = new Set<string>();
 let keychainReads = 0;
 
 /** What "the Mac" already pushed to the demo repo. */
@@ -87,20 +109,23 @@ function seedRepo() {
   }
 }
 
+/** As a restart of the app: nothing is in memory, and no question is open. */
+function forgetReads() {
+  known.clear();
+  reading.clear();
+}
+
 function reset() {
-  connection = null;
-  hasToken = false;
-  state = null;
+  vaults = new Map();
   keychain = { mood: "ok" };
-  known = false;
-  reading = false;
+  forgetReads();
   keychainReads = 0;
   seedRepo();
 }
 reset();
 onMockReset(reset);
 
-const abs = (rel: string) => toAbsolute(MOCK_VAULT_PATH, rel);
+const abs = (rel: string) => toAbsolute(mockBackend.vaultPath, rel);
 
 function shaAt(rel: string): string | null {
   const bytes = mockBackend.getBytes(abs(rel));
@@ -113,31 +138,45 @@ function isSkipped(rel: string): boolean {
 }
 
 /** The status for a connection that was read from the keychain, or for none. */
-function readStatus(): SyncStatusInfo {
-  const hasState = state !== null;
+function readStatus(vaultId = openId()): SyncStatusInfo {
+  const { connection, hasToken, state, unconfirmed } = vaultOf(vaultId);
+  const hasState = state !== null && !unconfirmed;
   if (!connection) {
-    return { vaultId: "mock", connected: false, repo: null, branch: null, problem: null, keychain: "ok", hasState };
+    return { vaultId, connected: false, repo: null, branch: null, problem: null, keychain: "ok", hasState, unconfirmed };
   }
   return {
-    vaultId: "mock",
+    vaultId,
     connected: hasToken,
     repo: connection.repo,
     branch: connection.branch,
     problem: hasToken ? null : "The token for this repository is no longer in the keychain. Connect again.",
     keychain: "ok",
     hasState,
+    unconfirmed,
   };
 }
 
-const unread = (keychainState: "failed" | "refused" | "waiting", problem: string): SyncStatusInfo => ({
-  vaultId: "mock",
+const unread = (
+  keychainState: "failed" | "refused" | "waiting",
+  problem: string,
+  vaultId = openId(),
+): SyncStatusInfo => ({
+  vaultId,
   connected: false,
   repo: null,
   branch: null,
   problem,
   keychain: keychainState,
-  hasState: state !== null,
+  hasState: vaultOf(vaultId).state !== null && !vaultOf(vaultId).unconfirmed,
+  unconfirmed: vaultOf(vaultId).unconfirmed,
 });
+
+/** The reads that were waiting end now: which vaults they were for. */
+function endReads(): string[] {
+  const ended = [...reading];
+  reading.clear();
+  return ended;
+}
 
 /**
  * The pretend keychain's switches (tests, and `window.__mockKeychain` for a
@@ -148,35 +187,30 @@ export const mockKeychain = {
   /** The next `times` reads fail with `reason`; without `times`, every read until `answers()`. */
   fails(reason: string = MOCK_ASLEEP, times = Number.POSITIVE_INFINITY) {
     keychain = { mood: "failed", reason, left: times };
-    known = false;
-    reading = false;
+    forgetReads();
   },
   /** As `fails`, but a person said no to the permission prompt: the app must not ask again unasked. */
   refuses(reason: string = MOCK_DENIED, times = Number.POSITIVE_INFINITY) {
     keychain = { mood: "refused", reason, left: times };
-    known = false;
-    reading = false;
+    forgetReads();
   },
   /** Reads get no answer until `answers()`: a permission prompt that is left open. */
   waits() {
     keychain = { mood: "waiting" };
-    known = false;
-    reading = false;
+    forgetReads();
   },
   /** The keychain can be read again. A read that was waiting ends now, and the page is told. */
   answers() {
     keychain = { mood: "ok" };
-    if (!reading) return;
-    reading = false;
-    known = connection !== null;
-    emitMockEvent(STATUS_EVENT, readStatus());
+    for (const vault of endReads()) {
+      if (vaultOf(vault).connection) known.add(vault);
+      emitMockEvent(STATUS_EVENT, readStatus(vault));
+    }
   },
   /** The prompt of a read that was waiting is denied: the read ends, and the page is told. */
   denies(reason: string = MOCK_DENIED) {
     keychain = { mood: "ok" };
-    if (!reading) return;
-    reading = false;
-    emitMockEvent(STATUS_EVENT, unread("refused", reason));
+    for (const vault of endReads()) emitMockEvent(STATUS_EVENT, unread("refused", reason, vault));
   },
   /** How many reads of the saved connection were started. */
   get reads(): number {
@@ -195,11 +229,11 @@ export const mockSync = {
 
   async status(): Promise<SyncStatusInfo> {
     // Like the Rust host: what was read once is answered from memory
-    if (known) return readStatus();
+    if (known.has(openId())) return readStatus();
     if (keychain.mood === "waiting") {
       // One read, however often it is asked for while it is under way
-      if (!reading) keychainReads++;
-      reading = true;
+      if (!reading.has(openId())) keychainReads++;
+      reading.add(openId());
       return unread("waiting", MOCK_WAITING);
     }
     keychainReads++;
@@ -208,11 +242,12 @@ export const mockSync = {
       if (--keychain.left <= 0) keychain = { mood: "ok" };
       return unread(mood, reason);
     }
-    known = connection !== null;
+    if (mine().connection) known.add(openId());
     return readStatus();
   },
 
-  async connect(repo: string, token: string): Promise<ConnectInfo> {
+  /** For the vault that was open when it was asked for: a switch meanwhile does not change that. */
+  async connect(repo: string, token: string, vault = openId()): Promise<ConnectInfo> {
     const name = repo.trim();
     if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(name)) {
       throw new Error("Write the repository as owner/name, for example paperhurts/dm-notes.");
@@ -228,35 +263,65 @@ export const mockSync = {
         `${name} is a public repository: notes synced to it could be read by anyone. Make it private on GitHub, or use another repository.`,
       );
     }
-    connection = { repo: name, branch: github.defaultBranch };
-    hasToken = true;
-    known = true;
-    state = null;
+    // The mark and the token, as one step here
+    vaults.set(vault, { connection: { repo: name, branch: github.defaultBranch }, hasToken: true, state: null, unconfirmed: true });
+    known.add(vault);
     return {
       repo: name,
-      branch: connection.branch,
+      branch: github.defaultBranch,
       warning: secret.startsWith("github_pat_")
         ? null
         : `This is not a fine-grained token, so it may reach more than this one repository. A fine-grained token limited to ${name} is safer.`,
     };
   },
 
-  async disconnect(): Promise<void> {
-    connection = null;
-    hasToken = false;
-    known = false;
-    state = null;
+  /** The user has agreed to the preview of this repository. */
+  async confirm(repo: string, branch: string): Promise<void> {
+    const { connection } = mine();
+    if (connection?.repo !== repo || connection.branch !== branch) {
+      throw new Error("The connection has changed since the preview. Connect again.");
+    }
+    mine().unconfirmed = false;
+  },
+
+  /** As the backend: works for any vault, open or not. */
+  async disconnect(vault = openId()): Promise<void> {
+    vaults.delete(vault);
+    known.delete(vault);
+  },
+
+  /** A disconnect that failed, as the backend leaves it: the token stays, the mark says it should not. */
+  leaveToken(vault = openId()): void {
+    vaultOf(vault).unconfirmed = true;
+    vaultOf(vault).state = null;
+  },
+
+  openVaultId: openId,
+
+  /** Whether a token is stored for a vault, asked without the keychain (tests). */
+  holdsToken(vault: string): boolean {
+    return vaultOf(vault).hasToken;
+  },
+
+  /** The backend refuses a command for a vault that is not the open one any more. */
+  mustBeOpen(vault: string): void {
+    if (vault !== openId()) {
+      throw new Error("Another vault was opened in the meantime. Nothing more was done to this one.");
+    }
   },
 
   async api(method: HttpMethod, path: string, body?: unknown, etag?: string | null): Promise<ApiResponse> {
-    if (!connection || !hasToken) throw new Error("This vault is not connected to a repository.");
+    if (!mine().connection || !mine().hasToken) throw new Error("This vault is not connected to a repository.");
+    if (method !== "GET" && mine().unconfirmed) {
+      throw new Error("Nothing is sent for this vault: syncing it has not been agreed to.");
+    }
     return github.handle(method, path, body, etag);
   },
 
   async scan(): Promise<ScanEntry[]> {
     const out: ScanEntry[] = [];
     for (const file of mockBackend.allFiles()) {
-      const path = toRelative(MOCK_VAULT_PATH, file.path);
+      const path = toRelative(mockBackend.vaultPath, file.path);
       if (path === null || isSkipped(path)) continue;
       out.push({ path, size: file.bytes.length, modified: file.modified });
     }
@@ -310,10 +375,10 @@ export const mockSync = {
   },
 
   async loadState(): Promise<string | null> {
-    return state;
+    return mine().state;
   },
 
   async saveState(next: string): Promise<void> {
-    state = next;
+    mine().state = next;
   },
 };

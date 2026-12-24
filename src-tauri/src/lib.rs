@@ -28,7 +28,7 @@ use transcription::{
     stop_transcription,
 };
 use sync::{
-    github_api, sync_connect, sync_delete, sync_disconnect, sync_download_blob, sync_hash,
+    github_api, sync_confirm, sync_connect, sync_delete, sync_disconnect, sync_download_blob, sync_hash,
     sync_load_state, sync_read_text, sync_save_state, sync_scan, sync_status, sync_upload_blob,
     sync_write_text,
 };
@@ -162,6 +162,7 @@ pub fn run() {
             start_transcription,
             stop_transcription,
             sync_connect,
+            sync_confirm,
             sync_disconnect,
             sync_status,
             github_api,

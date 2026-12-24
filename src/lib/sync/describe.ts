@@ -154,12 +154,27 @@ export function describeSync(snapshot: SyncSnapshot): SyncSummary {
  * screens): what is still safe, and who asks the keychain next. `place` is
  * "computer" or "phone".
  */
-export function describeUnread(keychain: Unread, hasState: boolean, place: "computer" | "phone"): string {
+export function describeUnread(
+  keychain: Unread,
+  vault: { hasState: boolean; unconfirmed: boolean },
+  place: "computer" | "phone",
+): string {
+  const it = place === "phone" ? "phone" : "vault";
+  if (vault.unconfirmed) {
+    // Disconnected, or never agreed to: here "sync carries on" would be a threat, not a comfort
+    const then =
+      keychain === "waiting"
+        ? "as soon as the keychain answers"
+        : keychain === "refused"
+          ? "once you press Try again and the keychain can be read"
+          : "as soon as the keychain can be read again";
+    return `Sync is off for this ${it}. A token for it may still be in the keychain; doc-md removes it ${then}.`;
+  }
   // Only what is known to be true: a vault that never synced here may never
   // have been connected at all
-  const safe = hasState
-    ? `This ${place === "phone" ? "phone" : "vault"} has synced before, so its connection should still be saved, with nothing about it changed. There is nothing to set up again.`
-    : `doc-md cannot tell whether this ${place === "phone" ? "phone" : "vault"} is connected until the keychain can be read. Nothing has been changed.`;
+  const safe = vault.hasState
+    ? `This ${it} has synced before, so its connection should still be saved, with nothing about it changed. There is nothing to set up again.`
+    : `doc-md cannot tell whether this ${it} is connected until the keychain can be read. Nothing has been changed.`;
   const back = place === "phone" ? "when you come back to the app" : "when you come back to this window, and every few minutes";
   const next =
     keychain === "waiting"
@@ -168,6 +183,11 @@ export function describeUnread(keychain: Unread, hasState: boolean, place: "comp
         ? "After a no to its prompt, doc-md does not ask the keychain again by itself: press Try again when you want it to."
         : `doc-md asks again by itself ${back}.`;
   return `${safe} ${next}`;
+}
+
+/** What both Sync screens say while a disconnected vault's token could not be removed (`syncStore.tokenLeft`). */
+export function describeTokenLeft(reason: string, place: "computer" | "phone"): string {
+  return `Nothing syncs any more, but the token is still on this ${place}. doc-md tries to remove it again the next time it starts. (${reason})`;
 }
 
 /** One line for the log about a finished pass. File counts only, never names or text. */

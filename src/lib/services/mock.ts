@@ -210,13 +210,23 @@ function allDirs(root: string): Set<string> {
   return out;
 }
 
+/** The folder the app has open. */
+let openVaultPath = MOCK_VAULT_PATH;
+onMockReset(() => (openVaultPath = MOCK_VAULT_PATH));
+
 export const mockBackend = {
   async getCurrentVault(): Promise<{ path: string; name: string } | null> {
     return { path: MOCK_VAULT_PATH, name: MOCK_VAULT_NAME };
   },
 
   async setCurrentVault(path: string): Promise<{ path: string; name: string }> {
+    openVaultPath = path;
     return { path, name: nameOf(path) || path };
+  },
+
+  /** The open vault's folder (mock sync works in whichever is open). */
+  get vaultPath(): string {
+    return openVaultPath;
   },
 
   async listFiles(vaultPath: string): Promise<VaultEntry[]> {

@@ -16,7 +16,7 @@
   import { syncStore } from "../stores/sync.svelte";
   import { settingsStore } from "../stores/settings.svelte";
   import { dialogStore } from "../stores/dialogs.svelte";
-  import { describePreview, describeUnread } from "../sync/describe";
+  import { describePreview, describeTokenLeft, describeUnread } from "../sync/describe";
   import { defaultDeviceName } from "../services/platform";
   import Icon from "./Icon.svelte";
 
@@ -68,6 +68,23 @@
   </header>
 
   <div class="sync-scroll">
+    {#if syncStore.tokenLeft}
+      <!-- In every state below: disconnected, but the token would not go -->
+      <div class="form" data-testid="sync-token-left">
+        <p class="warn" role="alert">
+          <Icon name="alert" size={16} />
+          {describeTokenLeft(syncStore.tokenLeft, "phone")}
+        </p>
+        <button
+          type="button"
+          class="btn btn-wide"
+          disabled={syncStore.removing || syncStore.connecting}
+          onclick={() => syncStore.disconnect()}
+        >
+          Remove token
+        </button>
+      </div>
+    {/if}
     {#if pending && previewText}
       <!-- First connect: say what will happen, do nothing until agreed -->
       <h3>Connect to {pending.info.repo}</h3>
@@ -87,7 +104,12 @@
       </div>
       <div class="actions">
         <button type="button" class="btn" onclick={() => syncStore.cancelConnect()}>Cancel</button>
-        <button type="button" class="btn btn-primary" onclick={() => syncStore.confirmConnect()}>
+        <button
+            type="button"
+            class="btn btn-primary"
+            disabled={syncStore.confirming}
+            onclick={() => syncStore.confirmConnect()}
+          >
           {previewText.action}
         </button>
       </div>
@@ -189,7 +211,7 @@
           <span class="row-main"><span class="row-name">Try again</span></span>
         </button>
       </div>
-      <p class="hint">{describeUnread(unread, syncStore.status.hasState, "phone")}</p>
+      <p class="hint">{describeUnread(unread, syncStore.status, "phone")}</p>
     {:else}
       <p class="intro">
         Keep your notes in step with your other devices through a private GitHub repository. Notes

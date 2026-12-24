@@ -254,6 +254,8 @@ pub struct MoodyStore {
     gate: std::sync::Mutex<Gate>,
     moved: std::sync::Condvar,
     reads: std::sync::atomic::AtomicUsize,
+    /// Why deletes fail, while they do.
+    stuck: std::sync::Mutex<Option<String>>,
 }
 
 #[cfg(test)]
@@ -307,6 +309,11 @@ impl MoodyStore {
         assert!(!timed_out.timed_out() && gate.held > 0, "no read reached the keychain");
     }
 
+    /// From now on a delete fails with this reason; `None` lets them through again.
+    pub fn refuse_deletes(&self, reason: Option<&str>) {
+        *self.stuck.lock().unwrap() = reason.map(str::to_string);
+    }
+
     /// How many reads were made.
     pub fn reads(&self) -> usize {
         self.reads.load(std::sync::atomic::Ordering::SeqCst)
@@ -336,6 +343,9 @@ impl TokenStore for MoodyStore {
         answer
     }
     fn delete(&self, account: &str) -> Result<(), String> {
+        if let Some(reason) = self.stuck.lock().unwrap().clone() {
+            return Err(reason);
+        }
         self.entries.delete(account)
     }
 }

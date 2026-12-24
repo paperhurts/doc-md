@@ -105,6 +105,8 @@ class VaultStore {
   private changeListeners = new Set<() => void>();
   /** Called once a vault is open and indexed, at start-up and after a vault switch. */
   private readyListeners = new Set<() => void>();
+  /** Called the moment another vault takes the place of the open one, before any of it is loaded. */
+  private openingListeners = new Set<() => void>();
 
   get activeFile(): OpenFile | undefined {
     return this.openFiles.find((f) => f.path === this.activeFilePath);
@@ -132,6 +134,7 @@ class VaultStore {
       console.log("[vault] init, saved:", saved);
       if (saved) {
         this.vault = saved;
+        this.announce(this.openingListeners, "opening");
         await this.refreshTree();
         // Reopen first: the note you were in shows up while the index builds
         await this.restoreSession();
@@ -153,6 +156,7 @@ class VaultStore {
       this.indexed = false;
       const config = await setCurrentVault(path);
       this.vault = config;
+      this.announce(this.openingListeners, "opening");
       this.openFiles = [];
       this.activeFilePath = null;
       await this.refreshTree();
@@ -176,6 +180,16 @@ class VaultStore {
     return () => this.readyListeners.delete(listener);
   }
 
+  /**
+   * Run `listener` as soon as another vault (or the same one again) is the
+   * open one. Its files are not listed yet: this is the moment to let go of
+   * whatever belongs to the vault before. Returns an unsubscribe.
+   */
+  onVaultOpening(listener: () => void): () => void {
+    this.openingListeners.add(listener);
+    return () => this.openingListeners.delete(listener);
+  }
+
   /** Run `listener` after any change to the vault made on this device. Returns an unsubscribe. */
   onLocalChange(listener: () => void): () => void {
     this.changeListeners.add(listener);
@@ -183,21 +197,20 @@ class VaultStore {
   }
 
   private announceReady() {
-    for (const listener of [...this.readyListeners]) {
-      try {
-        listener();
-      } catch (e) {
-        console.error("[vault] ready listener failed:", e);
-      }
-    }
+    this.announce(this.readyListeners, "ready");
   }
 
   private announceChange() {
-    for (const listener of [...this.changeListeners]) {
+    this.announce(this.changeListeners, "change");
+  }
+
+  /** Tell every listener; one that fails does not keep the others from hearing it. */
+  private announce(listeners: Set<() => void>, what: string) {
+    for (const listener of [...listeners]) {
       try {
         listener();
       } catch (e) {
-        console.error("[vault] change listener failed:", e);
+        console.error(`[vault] ${what} listener failed:`, e);
       }
     }
   }
