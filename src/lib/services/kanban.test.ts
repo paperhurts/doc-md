@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  keepIds,
   parseKanban,
   serializeKanban,
   isKanbanContent,
@@ -105,6 +106,18 @@ describe("kanban mutations", () => {
     expect(serializeKanban(board)).toBe("## Empty\n\n- [ ] New\n## Next\n");
   });
 
+  it.each([
+    ["Shift+Enter", "Call Ann\nabout the car"],
+    ["a paste from Windows", "Call Ann \r\n\r\n  about the car"],
+  ])("keeps all of a card's text on the card: %s (#226)", (_, typed) => {
+    const board = parseKanban(BOARD);
+    const added = parseKanban(serializeKanban(addCard(board, 0, typed)));
+    expect(cardsOf(added.columns[0]).pop()!.text).toBe("Call Ann about the car");
+    const card = cardsOf(board.columns[0])[0];
+    const edited = parseKanban(serializeKanban(updateCard(board, 0, card.id, { text: typed })));
+    expect(cardsOf(edited.columns[0])[0].text).toBe("Call Ann about the car");
+  });
+
   it("ignores blank card text", () => {
     const board = parseKanban(BOARD);
     expect(addCard(board, 0, "   ")).toBe(board);
@@ -181,5 +194,41 @@ describe("kanban mutations", () => {
     deleteCard(board, 0, card.id);
     moveCard(board, 0, card.id, 1, 0);
     expect(serializeKanban(board)).toBe(before);
+  });
+});
+
+describe("a board that is read again (#216)", () => {
+  /** The board after the note changed, and what each card and column was called before. */
+  const again = (before: string, after: string) => {
+    const last = parseKanban(before);
+    const names = new Map<string, string>();
+    for (const col of last.columns) {
+      names.set(col.id, col.title);
+      for (const card of cardsOf(col)) names.set(card.id, card.text);
+    }
+    const next = keepIds(parseKanban(after), last);
+    expect(serializeKanban(next)).toBe(after);
+    const ids = next.columns.flatMap((col) => [col.id, ...cardsOf(col).map((card) => card.id)]);
+    expect(new Set(ids).size).toBe(ids.length);
+    return next.columns.map((col) => [names.get(col.id), ...cardsOf(col).map((card) => names.get(card.id))]);
+  };
+
+  it("knows a card by its text and a column by its title", () => {
+    expect(again("## A\n- [ ] one\n- [ ] two\n## B\n- [ ] three", "## B\n- [x] three\n## A\n- [ ] new\n- [ ] two\n- [ ] one")).toEqual([
+      ["B", "three"],
+      ["A", undefined, "two", "one"],
+    ]);
+  });
+
+  it("knows a card that went to another column, and a column with a new title", () => {
+    expect(again("## A\n- [ ] one\n## B\n- [ ] two", "## A\n## Done\n- [ ] two\n- [ ] one")).toEqual([["A"], ["B", "two", "one"]]);
+  });
+
+  it("does not take one card for two", () => {
+    expect(again("## A\n- [ ] same\n- [ ] same", "## A\n- [ ] same\n- [ ] same\n- [ ] same")).toEqual([["A", "same", "same", undefined]]);
+  });
+
+  it("does not take a reworded card for the old one", () => {
+    expect(again("## A\n- [ ] one", "## A\n- [ ] one more")).toEqual([["A", undefined]]);
   });
 });

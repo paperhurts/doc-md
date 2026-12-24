@@ -102,10 +102,10 @@ User action → Svelte component → VaultStore → Tauri IPC (file I/O only) �
 ### Transcription notes (`src/lib/services/transcription.ts` + `TranscriptionBar.svelte`)
 - Typed-note pattern like kanban: `transcription: true` frontmatter → `EditorPane` mounts `TranscriptionBar` above the (normal, editable) editor.
 - Event contract (Rust → JS, also emitted by the mock engine):
-  - `transcription-line` `{source: "mic"|"system", text, tMs, kind: "partial"|"final"}` — partials only update the bar; finals are appended to the note via `vaultStore.appendToNote()` as `- **[HH:MM:SS] [me|audio]** text`
-  - `transcription-status` `{state: "listening"|"stopped"|"error", message?}`
+  - `transcription-line` `{session, source: "mic"|"system", text, tMs, kind: "partial"|"final"}` — partials only update the bar; finals are appended to the note via `vaultStore.appendToNote()` as `- **[HH:MM:SS] [me|audio]** text`
+  - `transcription-status` `{session, state: "listening"|"stopped"|"error", message?}` — `error` means one source is lost (the other may go on); `stopped` comes when nothing more follows, after the last words, which are transcribed after Stop. `session` is chosen by the bar, so late words go into their own note (#227)
   - `transcription-model-progress` `{model, downloaded, total, done?, error?}`
-- Commands: `start_transcription {mic, system, model}`, `stop_transcription`, `get_transcription_models`, `download_transcription_model {model}`. On mobile or `--no-default-features` builds these are stubs returning an error the bar surfaces as its error state — degradation is by design.
+- Commands: `start_transcription {session, mic, system, model}`, `stop_transcription`, `get_transcription_models`, `download_transcription_model {model}`. On mobile or `--no-default-features` builds these are stubs returning an error the bar surfaces as its error state — degradation is by design.
 - Mock engine: `startTranscription()` outside Tauri runs a 1.2 s interval over a canned script, alternating sources, each line partial-then-final; model downloads emit fake progress. Fully drives the UI at :5420 and in Vitest (fake timers).
 
 ### Transcription engine (`src-tauri/src/transcription/`, Cargo feature `transcription`, default-ON)

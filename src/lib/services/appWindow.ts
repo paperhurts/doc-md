@@ -12,6 +12,16 @@ import { settingsStore } from "../stores/settings.svelte";
 /** Save everything; resolves to the names of the notes that could not be saved. */
 type SaveAll = () => Promise<string[]>;
 
+/**
+ * Leave the text box that is being typed in: a card on a board, a new name.
+ * It hands its text on when the cursor leaves it, and nothing counts as
+ * unsaved before (#216). The editor is no such box: its text is in the note.
+ */
+function finishTyping() {
+  const field = document.activeElement;
+  if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.blur();
+}
+
 export async function initCloseToTray(saveAll: SaveAll): Promise<void> {
   if (!isTauri()) return;
   const { getCurrentWindow } = await import("@tauri-apps/api/window");
@@ -20,6 +30,7 @@ export async function initCloseToTray(saveAll: SaveAll): Promise<void> {
   await win.onCloseRequested(async (event) => {
     // Never closed by itself: see `close_main_window`
     event.preventDefault();
+    finishTyping();
     if (settingsStore.settings.closeToTray) await win.hide();
     else await invoke("close_main_window");
     // Not left to the auto-save: timers may stand still in a hidden window
@@ -35,6 +46,7 @@ export async function initCloseToTray(saveAll: SaveAll): Promise<void> {
  */
 export function askBeforeReload(hasUnsaved: () => boolean, saveAll: SaveAll): () => void {
   const onBeforeUnload = (event: BeforeUnloadEvent) => {
+    finishTyping();
     if (!hasUnsaved()) return;
     event.preventDefault();
     void saveAll();
@@ -48,7 +60,10 @@ let focused: Element | null = null;
 
 /** Take no more typing and clicks in this window, or take them again. */
 function lockPage(locked: boolean) {
-  if (locked && !document.body.hasAttribute("inert")) focused = document.activeElement;
+  if (locked && !document.body.hasAttribute("inert")) {
+    focused = document.activeElement;
+    finishTyping();
+  }
   document.body.toggleAttribute("inert", locked);
   if (locked) return;
   if (focused instanceof HTMLElement) focused.focus();

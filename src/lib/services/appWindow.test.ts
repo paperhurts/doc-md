@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Closing the main window and quitting (#190, #191), from the page's side.
 // Who is asked and when doc-md ends is decided and tested in quit.rs.
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 const app = vi.hoisted(() => ({
   label: "main",
@@ -66,6 +66,53 @@ describe("the main window's X", () => {
     app.label = "sticky-1";
     await initCloseToTray(saveAll);
     expect(app.onClose).toBeNull();
+  });
+});
+
+describe("a field that is still being typed in (#216)", () => {
+  /** A field that puts its text into the note when the cursor leaves it, like a card on a board. */
+  const field = (tag: "textarea" | "div" = "textarea") => {
+    const el = document.createElement(tag);
+    el.tabIndex = 0;
+    const left = vi.fn();
+    el.addEventListener("blur", left);
+    document.body.append(el);
+    el.focus();
+    return { el, left };
+  };
+  afterEach(() => document.body.replaceChildren());
+
+  it("is finished before X saves", async () => {
+    const { left } = field();
+    saveAll.mockImplementation(async () => (expect(left).toHaveBeenCalledOnce(), []));
+    await initCloseToTray(saveAll);
+    await pressX();
+    expect(saveAll).toHaveBeenCalledOnce();
+  });
+
+  it("is finished before Quit saves", async () => {
+    const { left } = field();
+    saveAll.mockImplementation(async () => (expect(left).toHaveBeenCalledOnce(), []));
+    await answerQuit(saveAll);
+    await app.heard.get("quitting")!();
+    expect(app.calls).toEqual([["ready_to_quit", { unsaved: [] }]]);
+  });
+
+  it("is finished before a reload looks for unsaved text", () => {
+    const { left } = field();
+    const stop = askBeforeReload(() => left.mock.calls.length > 0, saveAll);
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    stop();
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("the editor keeps the cursor: its text is in the note already", async () => {
+    const { el, left } = field("div");
+    await initCloseToTray(saveAll);
+    await pressX();
+    expect(left).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(el);
   });
 });
 

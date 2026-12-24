@@ -3,8 +3,8 @@
 //!
 //! Event contract (see docs/TECHNICAL_CONTEXT.md and
 //! src/lib/services/transcription.ts):
-//!   transcription-line           {source, text, tMs, kind}
-//!   transcription-status         {state, message?}
+//!   transcription-line           {session, source, text, tMs, kind}
+//!   transcription-status         {session, state, message?}
 //!   transcription-model-progress {model, downloaded, total, done?, error?}
 //!
 //! One capture thread + one engine thread per source; two sources give
@@ -44,6 +44,7 @@ mod real {
     #[derive(Clone, Serialize)]
     #[serde(rename_all = "camelCase")]
     struct LineEvent {
+        session: String,
         source: &'static str,
         text: String,
         t_ms: u64,
@@ -53,6 +54,7 @@ mod real {
     #[derive(Clone, Serialize)]
     #[serde(rename_all = "camelCase")]
     struct StatusEvent {
+        session: String,
         state: &'static str,
         #[serde(skip_serializing_if = "Option::is_none")]
         message: Option<String>,
@@ -129,6 +131,7 @@ mod real {
     }
 
     struct Session {
+        id: String,
         stop: Arc<AtomicBool>,
     }
 
@@ -138,20 +141,51 @@ mod real {
         }
     }
 
-    fn spawn_source(app: AppHandle, source: Source, engine: Arc<Engine>, stop: Arc<AtomicBool>) {
+    /// Every thread of a recording holds this. When the last one lets go,
+    /// nothing more comes, and the page is told (#227).
+    struct Recording {
+        app: AppHandle,
+        id: String,
+    }
+
+    impl Recording {
+        fn status(&self, state: &'static str, message: Option<String>) {
+            let event = StatusEvent { session: self.id.clone(), state, message };
+            let _ = self.app.emit(STATUS_EVENT, event);
+        }
+    }
+
+    impl Drop for Recording {
+        fn drop(&mut self) {
+            // It may have ended by itself, when no source works any more:
+            // that must not keep the next one from starting
+            if let Some(state) = self.app.try_state::<TranscriptionState>() {
+                if let Ok(mut session) = state.session.lock() {
+                    if session.as_ref().is_some_and(|s| s.id == self.id) {
+                        *session = None;
+                    }
+                }
+            }
+            self.status("stopped", None);
+        }
+    }
+
+    fn spawn_source(
+        recording: Arc<Recording>,
+        source: Source,
+        engine: Arc<Engine>,
+        stop: Arc<AtomicBool>,
+    ) {
         let (tx, rx) = mpsc::channel::<Vec<f32>>();
 
         // Capture thread: owns the cpal stream, rebuilds on device errors
         {
             let stop = stop.clone();
-            let app = app.clone();
+            let recording = recording.clone();
             std::thread::spawn(move || {
                 if let Err(msg) = audio::capture_loop(source, stop, tx) {
                     eprintln!("[transcription] {msg}");
-                    let _ = app.emit(
-                        STATUS_EVENT,
-                        StatusEvent { state: "error", message: Some(msg) },
-                    );
+                    recording.status("error", Some(msg));
                 }
                 // Dropping tx ends the engine thread's recv loop
             });
@@ -170,9 +204,10 @@ mod real {
                     Ok(text) => {
                         *infer_cost = started.elapsed();
                         if !is_noise_only(&text) {
-                            let _ = app.emit(
+                            let _ = recording.app.emit(
                                 LINE_EVENT,
                                 LineEvent {
+                                    session: recording.id.clone(),
                                     source: source.name(),
                                     text,
                                     t_ms: chunk.start_ms,
@@ -267,6 +302,7 @@ mod real {
     pub fn start_transcription(
         app: AppHandle,
         state: tauri::State<'_, TranscriptionState>,
+        session: String,
         mic: bool,
         system: bool,
         model: String,
@@ -283,21 +319,24 @@ mod real {
             return Err(format!("Model {model} is not downloaded"));
         }
 
-        let mut session = state.session.lock().unwrap();
-        if session.is_some() {
+        let mut current = state.session.lock().unwrap();
+        if current.is_some() {
             return Err("A transcription session is already running".into());
         }
 
         let engine = Arc::new(Engine::load(&model_path)?);
         let stop = Arc::new(AtomicBool::new(false));
+        let recording = Arc::new(Recording { app, id: session.clone() });
+        recording.status("listening", None);
         if mic {
-            spawn_source(app.clone(), Source::Mic, engine.clone(), stop.clone());
+            spawn_source(recording.clone(), Source::Mic, engine.clone(), stop.clone());
         }
         if system {
-            spawn_source(app.clone(), Source::System, engine, stop.clone());
+            spawn_source(recording.clone(), Source::System, engine, stop.clone());
         }
-        *session = Some(Session { stop });
-        let _ = app.emit(STATUS_EVENT, StatusEvent { state: "listening", message: None });
+        *current = Some(Session { id: session, stop });
+        // Before `recording` goes: if the threads are done already, its end needs the lock
+        drop(current);
         Ok(())
     }
 
@@ -310,13 +349,12 @@ mod real {
 
     #[tauri::command]
     pub fn stop_transcription(
-        app: AppHandle,
         state: tauri::State<'_, TranscriptionState>,
     ) -> Result<(), String> {
         // Dropping the session sets the stop flag; threads wind down and the
-        // engine thread flushes a last final chunk.
+        // engine thread flushes a last final chunk. "stopped" comes after
+        // that (see `Recording`).
         *state.session.lock().unwrap() = None;
-        let _ = app.emit(STATUS_EVENT, StatusEvent { state: "stopped", message: None });
         Ok(())
     }
 }
@@ -341,7 +379,12 @@ mod stubs {
     }
 
     #[tauri::command]
-    pub fn start_transcription(_mic: bool, _system: bool, _model: String) -> Result<(), String> {
+    pub fn start_transcription(
+        _session: String,
+        _mic: bool,
+        _system: bool,
+        _model: String,
+    ) -> Result<(), String> {
         Err(UNSUPPORTED.into())
     }
 

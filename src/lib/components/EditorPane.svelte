@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { EditorView } from "@codemirror/view";
-  import { vaultStore } from "../stores/vault.svelte";
+  import { vaultStore, type OpenFile } from "../stores/vault.svelte";
   import { dialogStore } from "../stores/dialogs.svelte";
   import { settingsStore, type ViewMode } from "../stores/settings.svelte";
   import Editor from "./Editor.svelte";
@@ -35,11 +35,10 @@
   // Transcription notes (frontmatter transcription: true) get a recorder bar
   const isTranscription = $derived(file ? isTranscriptionContent(file.content) : false);
   let boardView = $state(true);
-  let lastPath: string | null = null;
+  let lastFile: OpenFile | undefined;
   $effect(() => {
-    const path = file?.path ?? null;
-    if (path !== lastPath) {
-      lastPath = path;
+    if (file !== lastFile) {
+      lastFile = file;
       boardView = true;
     }
   });
@@ -94,13 +93,15 @@
     }
   }
 
+  function changeNote(path: string, content: string) {
+    // The store owns the auto-save timer, so a rename, delete or tab close
+    // can settle the pending save instead of racing it
+    vaultStore.updateContent(path, content);
+    vaultStore.scheduleSave(path);
+  }
+
   function handleChange(content: string) {
-    if (file) {
-      // The store owns the auto-save timer, so a rename, delete or tab close
-      // can settle the pending save instead of racing it
-      vaultStore.updateContent(file.path, content);
-      vaultStore.scheduleSave(file.path);
-    }
+    if (file) changeNote(file.path, content);
   }
 
   function handleSave() {
@@ -174,14 +175,18 @@
     {#if isTranscription}
       <!-- Keyed so switching between two transcription notes remounts the bar
            (stopping the session) instead of silently retargeting live finals
-           into the newly opened note. -->
-      {#key file.path}
-        <TranscriptionBar path={file.path} />
+           into the newly opened note. On the object, not its path: renaming
+           the note does not end the recording (#221). -->
+      {#key file}
+        <TranscriptionBar {file} />
       {/key}
     {/if}
 
     {#if showBoard}
-      <KanbanBoard content={file.content} onchange={handleChange} />
+      <!-- One board per open file: what is typed on it goes into that note only (#225) -->
+      {#key file}
+        <KanbanBoard {file} onchange={changeNote} />
+      {/key}
     {:else}
       <div class="flex min-h-0 flex-1 overflow-hidden">
         <div

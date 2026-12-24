@@ -1,0 +1,231 @@
+// @vitest-environment jsdom
+// Text that is still being typed on a board (#216, #225): the board is read
+// again whenever its note changes, and it goes away when another note is
+// opened. Either way the text belongs to this board's note, and stays.
+//
+// A browser also reports `blur` when a field with the cursor is taken off the
+// page; jsdom does not. `leave` plays that part where it matters.
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
+import { mount, unmount, flushSync, tick } from "svelte";
+import EditorPane from "./EditorPane.svelte";
+import { vaultStore } from "../stores/vault.svelte";
+import { dialogStore } from "../stores/dialogs.svelte";
+import { settingsStore } from "../stores/settings.svelte";
+import { mockBackend, resetMock, MOCK_VAULT_PATH } from "../services/mock";
+
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
+const BOARD = `${MOCK_VAULT_PATH}\\Plan.md`;
+const WELCOME = `${MOCK_VAULT_PATH}\\Welcome.md`;
+const TEXT = "---\nkanban: true\n---\n\n## To Do\n\n- [ ] Design\n- [ ] Tests\n\n## Done\n\n- [x] Idea\n";
+
+beforeAll(() => {
+  Range.prototype.getClientRects = () => ({ length: 0, item: () => null }) as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () =>
+    ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }) as DOMRect;
+  (globalThis as Record<string, unknown>).ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+});
+
+let target: HTMLElement;
+let app: Record<string, unknown>;
+
+async function settle() {
+  for (let i = 0; i < 5; i++) {
+    flushSync();
+    await tick();
+    await new Promise((r) => setTimeout(r, 0));
+  }
+}
+
+beforeEach(async () => {
+  localStorage.clear();
+  resetMock();
+  settingsStore.reset();
+  settingsStore.update({ viewMode: "source" });
+  vaultStore.vault = null;
+  vaultStore.openFiles = [];
+  vaultStore.activeFilePath = null;
+  mockBackend.setExternal(BOARD, TEXT);
+  await vaultStore.init();
+  await vaultStore.openFile(WELCOME, "Welcome.md");
+  await vaultStore.openFile(BOARD, "Plan.md");
+  target = document.createElement("div");
+  document.body.append(target);
+  app = mount(EditorPane, { target });
+  await settle();
+});
+
+afterEach(async () => {
+  while (dialogStore.current) dialogStore.cancel();
+  await vaultStore.flushAll();
+  await unmount(app);
+  target.remove();
+});
+
+const button = (text: string) => [...target.querySelectorAll("button")].find((b) => b.textContent!.includes(text))!;
+const box = () => target.querySelector<HTMLTextAreaElement>("textarea");
+const board = () => vaultStore.openFiles.find((f) => f.path === BOARD)!.content;
+const columns = () => [...target.querySelectorAll<HTMLInputElement>("[title='Rename column']")];
+const cards = () => [...target.querySelectorAll("[data-testid='kanban-card']")].map((c) => c.textContent!.trim());
+
+async function edit(text: string) {
+  [...target.querySelectorAll("[title='Double-click to edit']")]
+    .find((s) => s.textContent === text)!
+    .dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  await settle();
+}
+async function type(field: HTMLTextAreaElement | HTMLInputElement, text: string) {
+  field.focus();
+  field.value = text;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  await settle();
+}
+async function press(field: HTMLElement, key: string) {
+  field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  await settle();
+}
+/** The note changes from outside: another program, a sticky note, sync. */
+async function changes(content: string) {
+  vaultStore.openFiles.find((f) => f.path === BOARD)!.content = content;
+  await settle();
+}
+
+describe("the board changes while something is typed", () => {
+  it("a card's box stays, with the cursor, and Enter saves it next to the change", async () => {
+    await edit("Design");
+    const field = box()!;
+    await type(field, "Design the icon");
+    await changes(TEXT.replace("- [ ] Tests", "- [ ] New\n- [x] Tests"));
+    expect(box()).toBe(field);
+    expect(field.value).toBe("Design the icon");
+    expect(document.activeElement).toBe(field);
+    await press(field, "Enter");
+    expect(box()).toBeNull();
+    expect(board()).toBe(TEXT.replace("- [ ] Design\n- [ ] Tests", "- [ ] Design the icon\n- [ ] New\n- [x] Tests"));
+  });
+
+  it("a new card's box stays, also when its column gets another place", async () => {
+    button("Add card").click();
+    await settle();
+    await type(box()!, "Call Ann");
+    await changes("---\nkanban: true\n---\n\n## Soon\n\n" + TEXT.slice(TEXT.indexOf("## To Do")));
+    expect(box()!.value).toBe("Call Ann");
+    await press(box()!, "Enter");
+    expect(board()).toContain("- [ ] Tests\n- [ ] Call Ann\n\n## Done");
+  });
+
+  it("a column's title stays, and names that column", async () => {
+    await type(columns()[1], "Finished");
+    await changes("---\nkanban: true\n---\n\n## Soon\n\n" + TEXT.slice(TEXT.indexOf("## To Do")));
+    expect(columns().map((c) => c.value)).toEqual(["Soon", "To Do", "Finished"]);
+    await press(columns()[2], "Enter");
+    expect(board()).toContain("## Soon\n\n## To Do\n");
+    expect(board()).toContain("## Finished\n\n- [x] Idea");
+  });
+
+  it.each([
+    ["its card is deleted", TEXT.replace("- [ ] Design\n", ""), "- [ ] Tests\n- [ ] Design the icon\n"],
+    ["its card is reworded", TEXT.replace("Design", "Design v2"), "- [ ] Design v2\n- [ ] Tests\n- [ ] Design the icon\n"],
+    ["its column is deleted", "---\nkanban: true\n---\n\n## Done\n\n- [x] Idea\n", "## To Do\n\n- [ ] Design the icon"],
+  ])("the text becomes a card of its own when %s", async (_, after, expected) => {
+    await edit("Design");
+    await type(box()!, "Design the icon");
+    await changes(after);
+    expect(box()).toBeNull();
+    expect(board()).toContain(expected);
+    expect(board().split("Design the icon").length).toBe(2);
+  });
+
+  it("a card that is only opened, not changed, leaves nothing behind", async () => {
+    await edit("Design");
+    await changes(TEXT.replace("- [ ] Design\n", ""));
+    expect(board()).toBe(TEXT.replace("- [ ] Design\n", ""));
+  });
+});
+
+describe("another note is opened while something is typed", () => {
+  /** What a browser does with a field that has the cursor when it goes. */
+  const browserBlur = (field: HTMLElement) => {
+    const remove = Element.prototype.remove;
+    vi.spyOn(Element.prototype, "remove").mockImplementation(function (this: Element) {
+      if (this.contains(field) && document.activeElement === field) field.blur();
+      remove.call(this);
+    });
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([true, false])("the card goes on the board, not into that note (blur reported: %s)", async (reported) => {
+    button("Add card").click();
+    await settle();
+    await type(box()!, "Call Ann");
+    if (reported) browserBlur(box()!);
+    const welcome = await mockBackend.readFile(WELCOME);
+    await vaultStore.openFile(WELCOME, "Welcome.md");
+    await settle();
+    await vaultStore.flushAll();
+    expect(await mockBackend.readFile(WELCOME)).toBe(welcome);
+    expect(await mockBackend.readFile(BOARD)).toContain("- [ ] Tests\n- [ ] Call Ann\n");
+  });
+
+  it("another board gets a board of its own", async () => {
+    const other = `${MOCK_VAULT_PATH}\\Project Board.md`;
+    await edit("Design");
+    await type(box()!, "Design the icon");
+    const before = await mockBackend.readFile(other);
+    await vaultStore.openFile(other, "Project Board.md");
+    await settle();
+    expect(box()).toBeNull();
+    await vaultStore.flushAll();
+    expect(await mockBackend.readFile(other)).toBe(before);
+    expect(await mockBackend.readFile(BOARD)).toContain("- [ ] Design the icon\n- [ ] Tests");
+  });
+});
+
+describe("typing on a board", () => {
+  it("Escape leaves everything as it was", async () => {
+    await edit("Design");
+    await type(box()!, "Something else");
+    await press(box()!, "Escape");
+    expect(cards()).toContain("Design ✕");
+    await type(columns()[0], "Something else");
+    await press(columns()[0], "Escape");
+    columns()[0].blur();
+    await settle();
+    expect(columns()[0].value).toBe("To Do");
+    expect(board()).toBe(TEXT);
+  });
+
+  it("an emptied card is deleted, an emptied title is not taken", async () => {
+    await edit("Design");
+    await type(box()!, "");
+    box()!.blur();
+    await settle();
+    expect(board()).toBe(TEXT.replace("- [ ] Design\n", ""));
+    await type(columns()[0], " ");
+    columns()[0].blur();
+    await settle();
+    expect(columns()[0].value).toBe("To Do");
+  });
+
+  it("a new column gets its title", async () => {
+    button("Add column").click();
+    await settle();
+    const field = target.querySelector<HTMLInputElement>("[placeholder='Column title...']")!;
+    await type(field, "Later");
+    await press(field, "Enter");
+    expect(columns().map((c) => c.value)).toEqual(["To Do", "Done", "Later"]);
+  });
+
+  it("Delete column means the column that was asked about", async () => {
+    target.querySelectorAll<HTMLElement>("[title='Delete column']")[1].click();
+    await settle();
+    await changes("---\nkanban: true\n---\n\n## Soon\n\n" + TEXT.slice(TEXT.indexOf("## To Do")));
+    dialogStore.submit();
+    await settle();
+    expect(columns().map((c) => c.value)).toEqual(["Soon", "To Do"]);
+  });
+});
