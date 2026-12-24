@@ -387,6 +387,7 @@ export const mockBackend = {
     eachBelow(oldPath, (path) => {
       found = true;
       const target = newPath + path.slice(oldPath.length);
+      if (target === path) return;
       for (const all of [mtimes, textFiles, binaryFiles] as Map<string, unknown>[]) {
         if (!all.has(path)) continue;
         all.set(target, all.get(path));

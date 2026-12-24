@@ -30,6 +30,21 @@ function busy(): () => void {
   return done;
 }
 
+/** Open Ideas.md from a slow disk: its text has been read, and arrives when `arrives` is called. */
+async function openSlowly() {
+  const real = mockBackend.readFile.bind(mockBackend);
+  let arrives!: () => void;
+  const held = new Promise<void>((resolve) => (arrives = resolve));
+  vi.spyOn(mockBackend, "readFile").mockImplementationOnce(async (path) => {
+    const text = await real(path);
+    await held;
+    return text;
+  });
+  const opening = vaultStore.openOnly(IDEAS, "Ideas.md");
+  await vi.waitFor(() => expect(mockBackend.readFile).toHaveBeenCalled());
+  return { arrives, opening };
+}
+
 beforeEach(async () => {
   localStorage.clear();
   resetMock();
@@ -240,6 +255,25 @@ describe("deleteNotes", () => {
     expect(await onDisk(vaultStore.activeFilePath!)).toBe("a thought");
   });
 
+  it("nor twice, when it was being closed at that moment", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const draft = vaultStore.createDraft(`${V}\\inbox`)!;
+    vaultStore.updateContent(draft.path, "a thought");
+    vi.spyOn(mockBackend, "writeFile").mockRejectedValue(new Error("disk full"));
+    vaultStore.closeFile(draft.path);
+    expect((await vaultStore.deleteNotes([draft.path])).failed).toEqual([draft.path]);
+    expect(vaultStore.openFiles.map((f) => f.content)).toEqual(["a thought"]);
+  });
+
+  it("a note that is just being opened is not on the screen after it was deleted", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { arrives, opening } = await openSlowly();
+    await vaultStore.deleteNotes([IDEAS]);
+    arrives();
+    await opening;
+    expect(vaultStore.openFiles).toEqual([]);
+  });
+
   it("a note that somebody else changed meanwhile goes as it is on the disk, with what was typed here", async () => {
     await mockBackend.writeFile(IDEAS, "one\n\ntwo\n\nthree");
     await vaultStore.openFile(IDEAS, "Ideas.md");
@@ -420,13 +454,11 @@ describe("editNotes", () => {
     expect(dialogStore.current).toBeNull();
   });
 
-  it("a note that is opened before its turn comes shows the change", async () => {
-    const written = busy();
-    const editing = vaultStore.editNotes([IDEAS], pin);
-    const opening = vaultStore.openOnly(IDEAS, "Ideas.md");
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    written();
-    await Promise.all([editing, opening]);
+  it("a note that is just being opened shows the change", async () => {
+    const { arrives, opening } = await openSlowly();
+    await vaultStore.editNotes([IDEAS], pin);
+    arrives();
+    await opening;
     expect(isPinned(vaultStore.openFiles[0].content)).toBe(true);
   });
 

@@ -415,6 +415,14 @@ describe("two open notes never have one path (#219)", () => {
     expect(await vaultStore.renameNote(IDEAS, WELCOME)).toBe(true);
   }
 
+  it("a rename to the name it has already leaves the note open", async () => {
+    await vaultStore.openFile(IDEAS, "Ideas.md");
+    const text = vaultStore.openFiles[0].content;
+    expect(await vaultStore.renameNote(IDEAS, IDEAS)).toBe(true);
+    expect(vaultStore.openFiles.map((f) => [f.path, f.content])).toEqual([[IDEAS, text]]);
+    expect(await mockBackend.readFile(IDEAS)).toBe(text);
+  });
+
   it("the note that had the name is closed: its file is gone", async () => {
     const ideas = await onDisk(IDEAS);
     await takeItsName();
