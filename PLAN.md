@@ -223,7 +223,7 @@ Design + rationale: `docs/MOBILE.md`. Tauri 2 iOS reusing the Svelte frontend; C
 46. Sync: a folder renamed only in its capitals never arrives on a Mac (#184). Older bug, found by the review of #174; depends on 37 (sync)
 47. Phone: in a search, notes that match equally well change places after a label or pin change (#268). Small; depends on 45
 48. Phone: the Labels sheet shows matching labels while you type (#273). Small; depends on 45 (merged). Built, Sid's test passed 2026-12-26; its pull request merges on her word
-49. The downloads page and the docs name the page's new address, paperhurts.dev/doc-md (#277). Small; depends on nothing. Built 2026-12-26, not pushed yet
+49. The downloads page and the docs name the page's new address, paperhurts.dev/doc-md (#277). Small; depends on nothing. **Done 2026-12-26**, merged on Sid's word as pull request #278
 
 ```
 35 M1 foundation ──┬──► 39 M5 photos

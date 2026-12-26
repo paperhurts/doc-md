@@ -1,8 +1,8 @@
-# #277: the downloads page names its new address. Ready, not pushed; one look after it is merged (2026-12-26)
+# #277: the downloads page names its new address. Merged on your word as pull request #278 (2026-12-26); one look is left
 
 The page is at https://paperhurts.dev/doc-md/. The old github.io address sends people there, so nothing was broken, but the page still called the old address the official one. Nothing you see on the page changes.
 
-1. After the merge, wait two minutes and open https://paperhurts.dev/doc-md/. **Expected:** the page looks as before, and its buttons offer v0.3.0.
+1. Open https://paperhurts.dev/doc-md/ (GitHub publishes it again a few minutes after the merge). **Expected:** the page looks as before, and its buttons offer v0.3.0.
 
 **Not for updating your own PC:** the page has v0.3.0 from August, which is older than what you run. Use the installer further down in this file.
 
