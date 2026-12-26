@@ -277,6 +277,28 @@ describe("the text of a note", () => {
         expect(note({ ...both, text: "Mine", texts: ["First text", both.sourceText] })).toBe("Mine\n");
       });
 
+      it("in a box that starts with a line of its own, such as a title", () => {
+        const quote = { sourceText: "Page title\nA quote", texts: ["A quote"], urls: ["https://example.com/p"] };
+        expect(note({ ...quote, text: quote.sourceText })).toBe("Page title\nA quote\n\n<https://example.com/p>\n");
+        expect(note({ ...quote, text: "Page title" })).toBe("Page title\n\n<https://example.com/p>\n");
+      });
+
+      it("when one of them begins like another", () => {
+        const texts = ["Milk", "Milk\nEggs", "Bread"];
+        expect(note({ text: "Milk\nEggs\nBread", sourceText: "Milk\nEggs\nBread", texts })).toBe("Milk\nEggs\nBread\n");
+      });
+
+      it.each([
+        ["indented", "First text\n    Second text"],
+        ["with an empty line", "First text\n\nSecond text"],
+      ])("one that the box shows line for line, but %s, is not another text", (_, attached) => {
+        expect(note({ ...both, text: both.sourceText, texts: [attached] })).toBe("First text\nSecond text\n");
+      });
+
+      it("one with a line that the box did not show is kept whole", () => {
+        expect(note({ ...both, text: "Mine", texts: ["First text\nMore"] })).toBe("Mine\n\nFirst text\nMore\n");
+      });
+
       it("only whole lines count: the start of a line in the box is another text", () => {
         expect(note({ text: "Mine", sourceText: "First text", texts: ["First"] })).toBe("Mine\n\nFirst\n");
       });
@@ -285,6 +307,17 @@ describe("the text of a note", () => {
     it("an emptied box beside a page with a title leaves the link alone", () => {
       const page = { sourceText: "Ten ways to fold a map", texts: ["Ten ways to fold a map"], urls: ["https://example.com/maps"] };
       expect(note({ ...page, text: "" })).toBe("[Ten ways to fold a map](https://example.com/maps)\n");
+    });
+
+    it.each([["tel:+15550100"], ["mailto:a@example.com"]])("an address that is not a web address, and the same as text: %s", (address) => {
+      expect(note({ text: address, sourceText: address, texts: [address], urls: [address, address] })).toBe(`\`${address}\`\n`);
+      expect(note({ text: "Mine", sourceText: "", texts: [address], urls: [address] })).toBe(`Mine\n\n\`${address}\`\n`);
+    });
+
+    it("an address of a few thousand characters is still a link; one of a hundred thousand is only text", () => {
+      const long = (n: number) => `https://example.com/?q=${"x".repeat(n)}`;
+      expect(webAddress(long(8_000))).toBe(long(8_000));
+      expect(webAddress(long(100_000))).toBeNull();
     });
 
     it.each([
@@ -324,6 +357,7 @@ describe("the text of a note", () => {
       ["spaces", `a${" ".repeat(60_000)}b`],
       ["accents", `a${"\u0315".repeat(30_000)}${"\u0316".repeat(30_000)}`],
       ["short lines", `${"a\n".repeat(30_000)}b`],
+      ["accents in what looks like an address", `https://a${"\u0315".repeat(30_000)}${"\u0316".repeat(30_000)}`],
     ])("a very long run of %s does not stop the app", (_, long) => {
       const began = performance.now();
       const written = note({ text: long, sourceText: long, texts: [`${long}\uFFFC`, long] });
