@@ -50,9 +50,9 @@ pub fn shown_files(dir: &Path) -> Vec<String> {
 
 /// True for `._Plan.md` beside `Plan.md`: on a volume that has no room for
 /// them (most USB sticks), macOS keeps a file's Finder tags and the like in
-/// such a second file. It makes, moves and removes it by itself, together with
-/// the real one, so to copy it would get in its way. Known by its first bytes:
-/// a file that only has such a name is a file like any other.
+/// such a second file. It makes, copies, moves and removes it by itself,
+/// together with the real one, so we would only get in its way. Known by its
+/// first bytes: a file that only has such a name is a file like any other.
 pub fn is_companion(path: &Path) -> bool {
     let of = path.file_name().and_then(|name| name.to_str()).and_then(|name| name.strip_prefix("._"));
     let Some(of) = of.filter(|_| cfg!(target_os = "macos")) else { return false };
@@ -61,51 +61,84 @@ pub fn is_companion(path: &Path) -> bool {
     read.is_ok() && start == [0x00, 0x05, 0x16, 0x07] && fs::symlink_metadata(path.with_file_name(of)).is_ok()
 }
 
+/// Make a folder that only its owner may look into.
+pub fn new_private_folder(path: &Path) -> Result<()> {
+    let mut folder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
+    folder.create(path)
+}
+
 /// Copy the file, folder or link at `from` to `to`, where nothing may be yet.
-/// Date and permissions go with it where the volume has them, Finder tags do
-/// not. What cannot be copied (a socket, a file nobody may read) is an error,
-/// and the copy is not whole.
+/// `to` has to be in a `new_private_folder`: until a copy is finished, others
+/// may be able to read it who may not read the original.
+///
+/// Date, permissions, Finder tags and the mark of a file that came from the
+/// internet go with it, where the volume has them. What cannot be copied (a
+/// socket, a file nobody may read) is an error, and the copy is not whole.
 pub fn copy(from: &Path, to: &Path) -> Result<()> {
     let meta = fs::symlink_metadata(from)?;
+    if is_locked(&meta) {
+        // Its copy would be, too, and nothing could remove that again
+        return Err(Error::new(ErrorKind::PermissionDenied, "it is locked"));
+    }
     if meta.file_type().is_symlink() {
         return copy_link(from, to);
     }
     if meta.is_dir() {
-        fs::create_dir(to)?;
+        new_private_folder(to)?;
         for entry in fs::read_dir(from)? {
             let entry = entry?;
             if !is_companion(&entry.path()) {
                 copy(&entry.path(), &to.join(entry.file_name()))?;
             }
         }
-        keep_folder_private(to, &meta);
+        share_as(to, &meta);
         return Ok(());
     }
     if !meta.is_file() {
         return Err(Error::new(ErrorKind::Unsupported, "neither a file nor a folder"));
     }
-    let mut source = fs::File::open(from)?;
-    let mut target = fs::OpenOptions::new().write(true).create_new(true).open(to)?;
-    std::io::copy(&mut source, &mut target)?;
+    if fs::symlink_metadata(to).is_ok() {
+        return Err(ErrorKind::AlreadyExists.into());
+    }
+    // By the system, which knows what else belongs to a file
+    fs::copy(from, to)?;
+    // On the disk before the original goes. A read-only copy cannot be opened
+    // for writing, and then not every system can be asked
+    let copied = fs::OpenOptions::new().write(true).open(to);
+    if let Ok(copied) = &copied {
+        copied.sync_all()?;
+    }
     // Some volumes keep no such date. That is no reason to keep no copy
-    let _ = meta.modified().and_then(|time| target.set_modified(time));
-    target.sync_all()?;
-    drop(target);
-    let _ = fs::set_permissions(to, meta.permissions());
+    let _ = copied.or_else(|_| fs::File::open(to)).and_then(|copied| copied.set_modified(meta.modified()?));
     Ok(())
 }
 
-/// Who may look into the folder. Its owner always may, and may change it: a
-/// copy that is read-only could not be removed again.
+/// "Locked" in the Finder: may not be changed, moved or removed.
+#[cfg(target_os = "macos")]
+fn is_locked(meta: &fs::Metadata) -> bool {
+    const IMMUTABLE_BY_OWNER_OR_SYSTEM: u32 = 0x0000_0002 | 0x0002_0000;
+    std::os::macos::fs::MetadataExt::st_flags(meta) & IMMUTABLE_BY_OWNER_OR_SYSTEM != 0
+}
+
+#[cfg(not(target_os = "macos"))]
+fn is_locked(_meta: &fs::Metadata) -> bool {
+    false
+}
+
+/// Now that the copy is finished: whoever could look into the original folder
+/// may look into this one. Its owner always may, and may change it: a copy
+/// that is read-only could not be removed again.
 #[cfg(unix)]
-fn keep_folder_private(to: &Path, meta: &fs::Metadata) {
+fn share_as(to: &Path, meta: &fs::Metadata) {
     use std::os::unix::fs::PermissionsExt;
     let _ = fs::set_permissions(to, fs::Permissions::from_mode(meta.permissions().mode() | 0o700));
 }
 
 /// On Windows it takes this from the folder it is in, as any new one does.
 #[cfg(not(unix))]
-fn keep_folder_private(_to: &Path, _meta: &fs::Metadata) {}
+fn share_as(_to: &Path, _meta: &fs::Metadata) {}
 
 #[cfg(unix)]
 fn copy_link(from: &Path, to: &Path) -> Result<()> {
@@ -309,7 +342,36 @@ mod tests {
         copy(&dir.join("Work"), &dir.join("Copy")).unwrap();
         assert_eq!((mode(dir.join("Copy/Plan.md")), mode(dir.join("Copy/notes"))), (0o600, 0o700));
         fs::remove_dir_all(dir.join("Copy")).unwrap();
+        new_private_folder(&dir.join("Mine")).unwrap();
+        assert_eq!(mode(dir.join("Mine")), 0o700);
+        // A read-only file keeps its date as well
+        let when = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        fs::File::open(dir.join("Work/Plan.md")).unwrap().set_modified(when).unwrap();
+        fs::set_permissions(dir.join("Work/Plan.md"), fs::Permissions::from_mode(0o400)).unwrap();
+        copy(&dir.join("Work/Plan.md"), &dir.join("Mine/Plan.md")).unwrap();
+        assert_eq!(fs::metadata(dir.join("Mine/Plan.md")).unwrap().modified().unwrap(), when);
         fs::set_permissions(dir.join("Work/notes"), fs::Permissions::from_mode(0o700)).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_file_from_the_internet_stays_marked_and_a_locked_one_is_not_copied() {
+        let dir = dir("marked");
+        let run = |tool: &str, args: &[&str], path: &Path| {
+            let output = std::process::Command::new(tool).args(args).arg(path).output().unwrap();
+            assert!(output.status.success(), "{tool}: {output:?}");
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let mark = "0081;00000000;Test;";
+        run("/usr/bin/xattr", &["-w", "com.apple.quarantine", mark], &dir.join("Work/Plan.md"));
+        copy(&dir.join("Work"), &dir.join("Copy")).unwrap();
+        assert!(run("/usr/bin/xattr", &["-p", "com.apple.quarantine"], &dir.join("Copy/Plan.md")).starts_with(mark));
+        run("/usr/bin/chflags", &["uchg"], &dir.join("Work/Plan.md"));
+        let refused = copy(&dir.join("Work"), &dir.join("Second"));
+        run("/usr/bin/chflags", &["nouchg"], &dir.join("Work/Plan.md"));
+        assert!(refused.unwrap_err().to_string().contains("locked"));
+        fs::remove_dir_all(dir.join("Second")).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
 

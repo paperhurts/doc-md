@@ -56,7 +56,7 @@
 
 use crate::commands::files::is_skipped_name;
 use crate::commands::vault::{entry_within, resolve_within, VaultState};
-use crate::copy_tree::{bytes_up_to, copy, is_companion, is_covered, remove_folder, shown_files};
+use crate::copy_tree::{bytes_up_to, copy, is_companion, is_covered, new_private_folder, remove_folder, shown_files};
 use crate::sync::{blocking, current_vault, files};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -126,7 +126,8 @@ pub struct DeletedNote {
 
 /// What became of one item of a call: its entry id or its path in the vault,
 /// or why it was left where it is. The reason names no note: it ends up in
-/// the debug log.
+/// the debug log. For a delete the page puts it behind "could not be moved to
+/// Recently deleted:".
 #[derive(Debug, Default, Serialize, PartialEq)]
 pub struct Outcome {
     done: Option<String>,
@@ -154,9 +155,12 @@ impl From<Result<String, String>> for Outcome {
 struct Disk {
     rename: fn(&Path, &Path) -> std::io::Result<()>,
     link: fn(&Path, &Path) -> std::io::Result<()>,
+    /// Where these two do not reach (`copy_tree::copy`).
+    copy: fn(&Path, &Path) -> std::io::Result<()>,
 }
 
-const DISK: Disk = Disk { rename: |from, to| fs::rename(from, to), link: |from, to| fs::hard_link(from, to) };
+const DISK: Disk =
+    Disk { rename: |from, to| fs::rename(from, to), link: |from, to| fs::hard_link(from, to), copy };
 
 fn millis(time: SystemTime) -> u64 {
     time.duration_since(UNIX_EPOCH).ok().and_then(|d| u64::try_from(d.as_millis()).ok()).unwrap_or(0)
@@ -268,21 +272,21 @@ fn put(root: &Path, bin: &Path, path: &str, now: u64, next: &mut u32, disk: Disk
     // would take away another note than the one that was named
     let link = match fs::symlink_metadata(path) {
         Ok(meta) => meta.file_type().is_symlink(),
-        Err(e) if e.kind() == ErrorKind::NotFound => return Err("The note is not there any more.".to_string()),
-        Err(e) => return Err(format!("The note cannot be read: {}", e)),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Err("it is not there any more".to_string()),
+        Err(e) => return Err(format!("it cannot be read: {}", e)),
     };
     let item = if link { entry_within(root, path) } else { resolve_within(root, path) }
-        .map_err(|_| "The note is outside the notes folder.".to_string())?;
+        .map_err(|_| "it is outside the notes folder".to_string())?;
     let rel = item
         .strip_prefix(root)
         .ok()
         .and_then(|rel| rel.components().map(|c| c.as_os_str().to_str()).collect::<Option<Vec<_>>>())
         .map(|parts| parts.join("/"))
-        .ok_or("The note's name cannot be read.")?;
+        .ok_or("its name cannot be read")?;
     if rel.is_empty() {
-        return Err("The notes folder itself cannot be deleted here.".to_string());
+        return Err("it is the notes folder itself".to_string());
     }
-    let name = item.file_name().ok_or("The note's name cannot be read.")?;
+    let name = item.file_name().ok_or("its name cannot be read")?;
 
     let (id, entry) = new_entry(bin, now, next)?;
     let moved = serde_json::to_string(&Info { path: rel, deleted_at: now })
@@ -291,14 +295,14 @@ fn put(root: &Path, bin: &Path, path: &str, now: u64, next: &mut u32, disk: Disk
         .and_then(|()| fs::create_dir(entry.join(ITEM_DIR)).map_err(|e| e.to_string()))
         // Last, and one step: before it the item is in the vault, after it here
         .and_then(|()| match (disk.rename)(&item, &entry.join(ITEM_DIR).join(name)) {
-            Err(e) if e.kind() == ErrorKind::CrossesDevices => put_from_another_drive(&item, bin, &id),
+            Err(e) if e.kind() == ErrorKind::CrossesDevices => put_from_another_drive(&item, bin, &id, disk),
             moved => moved.map_err(|e| e.to_string()),
         });
     match moved {
         Ok(()) => Ok(id),
         Err(e) => {
             remove_empty(&entry);
-            Err(format!("The note could not be moved to Recently deleted: {}", e))
+            Err(e)
         }
     }
 }
@@ -306,7 +310,7 @@ fn put(root: &Path, bin: &Path, path: &str, now: u64, next: &mut u32, disk: Disk
 /// `put` where a rename does not reach: see the top of this file. The entry is
 /// there, with an empty `item` folder. On any error the item is where it was,
 /// and what was copied is gone again.
-fn put_from_another_drive(item: &Path, bin: &Path, id: &str) -> Result<(), String> {
+fn put_from_another_drive(item: &Path, bin: &Path, id: &str, disk: Disk) -> Result<(), String> {
     let name = item.file_name().ok_or("its name cannot be read")?;
     let entry = bin.join(id);
     let coming = entry.join(COMING_DIR);
@@ -314,7 +318,7 @@ fn put_from_another_drive(item: &Path, bin: &Path, id: &str) -> Result<(), Strin
         if bytes > MOST_COPIED {
             return Err(format!("it is on another drive, and has more than {} MB", MOST_COPIED / 1024 / 1024));
         }
-        fs::create_dir(&coming).and_then(|()| copy(item, &coming.join(name))).map_err(|e| e.to_string())
+        new_private_folder(&coming).and_then(|()| (disk.copy)(item, &coming.join(name))).map_err(|e| e.to_string())
     });
     if let Err(e) = copied {
         // The original has not been touched: this is only a part of a copy
@@ -336,19 +340,25 @@ fn put_from_another_drive(item: &Path, bin: &Path, id: &str) -> Result<(), Strin
         return Err(e.to_string());
     }
     if finish_away(&away, bin, id) {
-        Ok(())
-    } else {
-        Err("it was changed while it was being copied".to_string())
+        return Ok(());
     }
+    // It has its place again (or is still aside, and `tidy` tries once more).
+    // Nothing of it was removed, so the older copy is not needed
+    if !is_real_dir(&away) {
+        take_away(bin, id);
+    }
+    Err("it was changed while it was being copied".to_string())
 }
 
 /// Finish with an original that was moved aside (`AWAY_MARK`): remove it if
-/// all of it is in the entry `id`, or else put it back in its place and drop
-/// the entry. False if it went back.
+/// all of it is in the entry `id`, or else put it back in its place. False if
+/// it was not removed.
 ///
 /// Also if there is no such entry: then this is the folder of another computer
 /// that uses the same drive, or something is not as it should be. What comes
-/// back once too often can be deleted again.
+/// back once too often can be deleted again. For the same reason the entry is
+/// left alone here: a removal may have been cut short, and then only the
+/// entry has everything.
 fn finish_away(away: &Path, bin: &Path, id: &str) -> bool {
     let copy = entry_dir(bin, id).map(|entry| entry.join(ITEM_DIR));
     if copy.is_ok_and(|copy| is_covered(away, &copy)) {
@@ -357,23 +367,17 @@ fn finish_away(away: &Path, bin: &Path, id: &str) -> bool {
         return true;
     }
     let Some(home) = away.parent() else { return false };
-    let mut all_back = true;
     // All looked at before the first one moves: a companion moves with its file
     let inside = fs::read_dir(away).into_iter().flatten().flatten();
     let originals: Vec<_> = inside.filter(|entry| !is_companion(&entry.path())).collect();
     for original in originals {
         let name = original.file_name().to_string_lossy().into_owned();
         let folder = is_real_dir(&original.path());
-        let back = (1..=9_999)
-            .map(|n| home.join(numbered(&name, n, folder)))
-            .any(|target| matches!(move_new(&original.path(), &target, DISK), Ok(true)));
-        all_back &= back;
+        let mut places = (1..=9_999).map(|n| home.join(numbered(&name, n, folder)));
+        let _ = places.any(|place| !matches!(move_new(&original.path(), &place, DISK), Ok(false)));
     }
-    // Only when the original has its place again: before, this may be the only
-    // whole one. Not a folder with something in it: `remove_dir` leaves that
-    if all_back && fs::remove_dir(away).is_ok() {
-        take_away(bin, id);
-    }
+    // Leaves a folder that has something in it
+    let _ = fs::remove_dir(away);
     false
 }
 
@@ -492,9 +496,9 @@ fn bring_back(item: &Path, target: &Path, id: &str, disk: Disk) -> std::io::Resu
     let beside = target.with_file_name(format!("{BACK_MARK}{id}"));
     // Left by an earlier try that was cut short: a copy, and maybe half of one
     let _ = remove_folder(&beside);
-    fs::create_dir(&beside)?;
+    new_private_folder(&beside)?;
     let coming = beside.join(target.file_name().unwrap_or_default());
-    let moved = copy(item, &coming).and_then(|()| {
+    let moved = (disk.copy)(item, &coming).and_then(|()| {
         if !is_covered(item, &coming) {
             return Err(std::io::Error::other("the copy is not whole"));
         }
@@ -859,6 +863,7 @@ mod tests {
     const APART: Disk = Disk {
         rename: |_, _| Err(ErrorKind::CrossesDevices.into()),
         link: |_, _| Err(ErrorKind::CrossesDevices.into()),
+        copy,
     };
 
     impl Drop for Place {
@@ -1090,7 +1095,7 @@ mod tests {
             bin.push("d".repeat(left.clamp(1, 200)));
         }
         let error = put(&p.root, &bin, &path, NOW, &mut 1, DISK).unwrap_err();
-        assert!(error.contains("could not be moved"), "{error}");
+        assert!(error.contains("os error"), "{error}");
         assert_eq!(p.read(&name), "x");
         assert_eq!(fs::read_dir(&bin).unwrap().count(), 0);
     }
@@ -1246,14 +1251,15 @@ mod tests {
             assert_eq!(p.ids(), vec![id]);
         }
 
-        // Moved aside, and the copy is not the same: the original has something newer
+        // Moved aside, half removed, and what is left is not the same: only the
+        // entry has the rest, so both stay
         let p = place("cut-changed");
         let id = put(&p.root, &p.bin, &p.work(), NOW, &mut 1, APART).unwrap();
         p.note(&format!("{AWAY_MARK}{id}/Work/Plan.md"), "plan, and a word more");
         p.note("Work/Meanwhile.md", "x");
         tidy(&p.root, &p.bin);
         assert_eq!(p.vault(), ["Work 2/", "Work 2/Plan.md = plan, and a word more", "Work/", "Work/Meanwhile.md = x"]);
-        assert!(p.ids().is_empty(), "and it is not in the list as well");
+        assert_eq!((p.ids().len(), list(&p.bin)[0].files), (1, 2));
 
         // Copied, not moved aside yet: it is in both places
         let p = place("cut-before");
@@ -1273,6 +1279,29 @@ mod tests {
         assert!(p.ids().is_empty(), "half a copy is not offered");
         expire(&p.all, NOW);
         assert_eq!((p.vault(), entry.exists()), (vec!["A.md = a".to_string()], false));
+    }
+
+    #[test]
+    fn an_original_that_changes_while_it_is_copied_stays_and_a_bad_copy_is_not_used() {
+        // Right after the copy, before the two are compared
+        let changed = Disk {
+            copy: |from, to| copy(from, to).and_then(|()| fs::write(from.join("Plan.md"), "plan, and a word more")),
+            ..APART
+        };
+        let p = place("changed");
+        let error = put(&p.root, &p.bin, &p.work(), NOW, &mut 1, changed).unwrap_err();
+        assert!(error.contains("changed"), "{error}");
+        assert_eq!((p.read("Work/Plan.md").as_str(), p.vault().len()), ("plan, and a word more", 6));
+        assert!(p.ids().is_empty(), "it is not in the list as well");
+        assert_eq!(fs::read_dir(&p.bin).unwrap().count(), 0);
+
+        // The other way: a copy that is not the same never gets the note's name
+        let bad = Disk { copy: |from, to| copy(from, to).and_then(|()| fs::write(to, "ol")), ..APART };
+        let id = put(&p.root, &p.bin, &p.note("Old.md", "old"), NOW, &mut 1, APART).unwrap();
+        assert!(restore(&p.root, &p.bin, &id, bad).is_err());
+        assert_eq!((p.ids().len(), p.vault().len()), (1, 6), "it is still in the list, and nowhere else");
+        assert_eq!(restore(&p.root, &p.bin, &id, APART).unwrap().0, "Old.md");
+        assert_eq!(p.read("Old.md"), "old");
     }
 
     #[test]
