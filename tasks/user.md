@@ -1,4 +1,4 @@
-# #271: text shared from Gemini arrived twice. Fixed (2026-12-26); your test needs the next phone build
+# #271: text shared from Gemini arrived twice. Fixed, and merged on your word as pull request #272 (2026-12-26); your test needs the next phone build
 
 You found it on 2026-12-25. The phone hands a shared text to doc-md in two copies. They looked the same, but one had invisible characters where Gemini shows pictures or buttons, so doc-md took them for two texts. Now it compares what one can see, and keeps those characters out of the note.
 
