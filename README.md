@@ -4,7 +4,7 @@ A local-first markdown knowledge management app — an Obsidian alternative buil
 
 Notes are stored as **plain markdown files** on disk. No proprietary formats, no cloud lock-in. Targets **Windows, macOS, Linux, and iOS** from a single codebase; Android is planned ([#79](https://github.com/paperhurts/doc-md/issues/79)). An iPhone build runs via a private TestFlight beta, with its own Keep-style phone UI (see [On the phone](#on-the-phone)). Notes sync between your devices through a private GitHub repository that you own (see [Sync between devices](#sync-between-devices); design: [docs/MOBILE.md](docs/MOBILE.md); iPhone build and dev loop: [RELEASING.md → iOS](RELEASING.md#ios-testflight)).
 
-**⬇️ [Download the latest release](https://paperhurts.github.io/doc-md/)** — installers for Windows, macOS, and Linux, with install instructions. (Or browse [raw releases](https://github.com/paperhurts/doc-md/releases).)
+**⬇️ [Download the latest release](https://paperhurts.dev/doc-md/)** — installers for Windows, macOS, and Linux, with install instructions. (Or browse [raw releases](https://github.com/paperhurts/doc-md/releases).)
 
 ## Features
 

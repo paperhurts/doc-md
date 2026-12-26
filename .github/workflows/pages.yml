@@ -1,6 +1,6 @@
 name: Deploy downloads page
 
-# Publishes site/ to GitHub Pages (https://paperhurts.github.io/doc-md/).
+# Publishes site/ to GitHub Pages (https://paperhurts.dev/doc-md/).
 # The page fetches the latest release client-side, so releases never require
 # a redeploy — this only runs when the page itself changes.
 on:
