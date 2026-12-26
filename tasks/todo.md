@@ -1,5 +1,17 @@
 # Session scratchpad
 
+## 2026-12-26: #273, the Labels sheet shows matching labels while you type
+
+Asked for by Sid during her test of #174. Branch `issue-273-labels-match-while-typing`, made from `issue-174-select-several` (the sheet for several notes is only there), so that the build under test stays as it is.
+
+- [x] Failing tests first (rules in `selection.test.ts`, the sheet in `MobileApp.select.test.ts`), then the change
+- [x] Found while trying it: the keyboard's done key would have made a label of the half word typed to find one. Fixed, failing test first
+- [x] Browser at phone size with real clicks and keys
+- [x] 17 deliberate breakages of the new rules: 15 caught, 2 not (the order, the `#tag` rows at the bottom); the tests made stronger, then all caught
+- [ ] iOS simulator: the keyboard under the taller sheet
+- [ ] Pull request #269 (#174) merged first, on Sid's word
+- [ ] Then on her word: push, pull request, TestFlight build, her test (`tasks/user.md`)
+
 ## 2026-12-24: #174, select several notes, part 1 (the phone). Sid's test passed; the merge waits for her word
 
 Plan approved by Sid 2026-12-24. Her choices: press and hold selects; Recently deleted + Undo; the phone first, the computer as a second pull request. Branch from `main` at `d7ad684`; baseline `npm test` 1151 in 68 files, `cargo test` 149.

@@ -5,11 +5,14 @@
     open,
     onclose,
     title,
+    tall = false,
     children,
   }: {
     open: boolean;
     onclose: () => void;
     title?: string;
+    /** As high as a sheet can be, however little is in it: for content that changes while it is used. */
+    tall?: boolean;
     children: Snippet;
   } = $props();
 
@@ -25,7 +28,7 @@
   <div class="sheet-backdrop" role="presentation" onclick={onclose}>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div
-      class="sheet"
+      class={["sheet", { tall }]}
       role="dialog"
       aria-modal="true"
       aria-label={title ?? "Actions"}
@@ -65,6 +68,9 @@
       env(safe-area-inset-left);
     animation: sheet-up 0.18s ease-out;
     outline: none;
+  }
+  .sheet.tall {
+    height: 82%;
   }
   /* The keyboard already covers the home-indicator area */
   :global(html.kb-open) .sheet {

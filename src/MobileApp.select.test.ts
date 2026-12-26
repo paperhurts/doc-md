@@ -385,8 +385,8 @@ describe("actions on the selection", () => {
     expect(getTags(await disk(TRIP))).toEqual([]);
     expect(card("Trip to Lisbon"), "it left the view").toBeNull();
     // The label is in use nowhere now, so it is not offered; the sheet still is
-    expect(q('input[aria-label="New label"]')).not.toBeNull();
-    const input = q<HTMLInputElement>('input[aria-label="New label"]')!;
+    expect(q('input[aria-label="Find or add a label"]')).not.toBeNull();
+    const input = q<HTMLInputElement>('input[aria-label="Find or add a label"]')!;
     input.value = "travel";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     await settle(1);
@@ -402,7 +402,7 @@ describe("actions on the selection", () => {
     await hold("Ideas");
     await tap("Book list");
     await press("Labels");
-    const input = q<HTMLInputElement>('input[aria-label="New label"]')!;
+    const input = q<HTMLInputElement>('input[aria-label="Find or add a label"]')!;
     input.value = "someday";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     await settle(1);
@@ -410,6 +410,103 @@ describe("actions on the selection", () => {
     await settle();
     expect(getTags(await disk(IDEAS))).toEqual(["someday"]);
     expect(getTags(await disk(BOOKS))).toEqual(["someday"]);
+  });
+
+  describe("typing in the Labels sheet (#273)", () => {
+    const box = () => q<HTMLInputElement>("form.label-new input")!;
+    const rows = () => [...target.querySelectorAll('.sheet .sheet-row[role="checkbox"]')].map((r) => r.textContent?.trim());
+    async function type(typed: string) {
+      box().value = typed;
+      box().dispatchEvent(new Event("input", { bubbles: true }));
+      await settle(1);
+    }
+
+    it("shows only the labels that match, and all of them again when the box is empty", async () => {
+      await hold("Ideas");
+      await press("Labels");
+      const all = rows();
+      expect(all).toEqual(expect.arrayContaining(["shopping", "travel"]));
+      expect(q(".label-fixed")?.textContent, "a #tag in its text").toContain("ideas");
+      await type("TRA");
+      expect(rows()).toEqual(["travel"]);
+      expect(q(".label-fixed")).toBeNull();
+      // A match can be tapped as before, and stays there to show its tick
+      click(target.querySelector('.sheet .sheet-row[role="checkbox"]'));
+      await settle();
+      expect(getTags(await disk(IDEAS))).toEqual(["travel"]);
+      expect(rows()).toEqual(["travel"]);
+      expect(q('.sheet .sheet-row[role="checkbox"]')!.getAttribute("aria-checked")).toBe("true");
+      await type("");
+      expect(rows()).toEqual(all);
+      expect(q(".label-fixed")).not.toBeNull();
+    });
+
+    it("says so when nothing matches, and how to add it", async () => {
+      await hold("Ideas");
+      await press("Labels");
+      await type("someday");
+      expect(rows()).toEqual([]);
+      expect(q(".sheet [role=status]")?.textContent).toMatch(/No label .*someday.*\+/);
+      // Nothing a label could be made of: no advice that leads nowhere
+      await type(",");
+      expect(q(".sheet [role=status]")?.textContent).not.toMatch(/\+/);
+    });
+
+    it("typed in other capitals, the notes get the label that is there", async () => {
+      await hold("Ideas");
+      await press("Labels");
+      await type("Travel");
+      q("form.label-new")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await settle();
+      expect(getTags(await disk(IDEAS))).toEqual(["travel"]);
+      expect(box().value).toBe("");
+    });
+
+    it("the keyboard's done key makes no label of a word that was only typed to find one", async () => {
+      await hold("Ideas");
+      await press("Labels");
+      box().focus();
+      await type("trav");
+      q("form.label-new")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await settle();
+      expect(getTags(await disk(IDEAS))).toEqual([]);
+      expect(document.activeElement, "the keyboard goes away").not.toBe(box());
+      expect(rows(), "the match is there to be tapped").toEqual(["travel"]);
+      // + says plainly that a new one is wanted
+      await press("Add label");
+      await settle();
+      expect(getTags(await disk(IDEAS))).toEqual(["trav"]);
+      expect(box().value).toBe("");
+    });
+
+    it("starts with all of them when the sheet is opened again", async () => {
+      await hold("Ideas");
+      await press("Labels");
+      const all = rows();
+      await type("tra");
+      click(q(".sheet-backdrop"));
+      await settle(2);
+      await press("Labels");
+      expect(box().value).toBe("");
+      expect(rows()).toEqual(all);
+    });
+
+    it("the sheet keeps its height from the first tap into the box, so that the box stays put", async () => {
+      await hold("Ideas");
+      await press("Labels");
+      const tall = () => q(".sheet")!.classList.contains("tall");
+      expect(tall()).toBe(false);
+      box().dispatchEvent(new FocusEvent("focus"));
+      await settle(1);
+      expect(tall()).toBe(true);
+      box().dispatchEvent(new FocusEvent("blur"));
+      await settle(1);
+      expect(tall(), "a tap on a label must not move the label").toBe(true);
+      click(q(".sheet-backdrop"));
+      await settle(2);
+      await press("Labels");
+      expect(tall()).toBe(false);
+    });
   });
 
   it("says when a note could not be changed, and keeps only that one selected", async () => {

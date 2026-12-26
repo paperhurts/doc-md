@@ -8,7 +8,7 @@ You said "174 passed" on 2026-12-24, after the eight steps below on your iPhone 
 1. In TestFlight, wait until it shows **0.3.0 (0.3.0.13)**, then update and open doc-md. **Expected:** your notes are there as before.
 2. Tap **+**, type `zebra one` as the title and nothing else, and go back. **Expected:** a card "zebra one".
 3. Tap **+**, type `zebra two` as the title, and right away tap **⋮ → Delete**, then OK. **Expected:** "Note deleted" with **Undo**. Tap **Undo**. **Expected:** a card "zebra two".
-4. Search for `zebra`, hold one card, **Select all**, **Labels**, add `testing`. **Expected:** both have it.
+4. Search for `zebra`, hold one card, **Select all**, **Labels**, add `testing`: type the whole word and tap **+** (in this build the list below does not follow what you type; that is #273, further down). **Expected:** both have it.
 5. Select both again, **Delete**, OK, and let Undo disappear. Then ☰ → **Recently deleted**. **Expected:** both are there. Leave them; they go by themselves after 30 days.
 6. Open one of your own notes, type a word at the end, go back, and open it again. **Expected:** the word is there.
 
@@ -47,6 +47,21 @@ You found it on 2026-12-25. The phone hands a shared text to doc-md in two copie
 3. Share another answer, but type a line of your own in the box, above the text. **Expected:** your line and the text, once.
 
 **Notes you already have are not changed.** You left the two notes tagged `doc-md-bug` as they were so that the fault could be looked at. That is done: delete one copy in each whenever you like.
+
+---
+
+# #273: the Labels list shows what matches while you type. Built, not on your phone yet (2026-12-26)
+
+You asked for it while testing #174. It is on its own branch, `issue-273-labels-match-while-typing`, so that the build you are testing (0.3.0.13) stays as it is. It needs a next TestFlight build, on your word.
+
+**The test (a minute), once a build has it:**
+1. Hold a card, tap **Labels**, tap the box. **Expected:** the sheet is tall and the keyboard comes up under it.
+2. Type the first letters of a label you have. **Expected:** only labels with these letters, those that start with them first. The box does not move.
+3. Tap **done** on the keyboard. **Expected:** the keyboard goes away and no new label is made. Tap the label you were looking for: it gets a tick.
+4. Type `zebra`. **Expected:** "No label with “zebra”. Tap + to add it." Tap **+**: the label is made. Tap its tick to take it off again.
+5. Close the sheet and open it again. **Expected:** the box is empty and all labels are there.
+
+---
 
 # #185 to #270: the fixes for the computer app, sync and the phone since #182 (2026-12-24). Merged as pull requests #260 and #267. The installer for your PC is ready; running it is yours
 

@@ -333,6 +333,10 @@ Sid's choices (2026-12-24): press and hold selects, as in Keep; deleted notes ca
 - The bars at the top and the bottom are replaced by bars of the same height, and a selected card gets a ring and a check mark that take no room: the grid does not move.
 - **Select all** takes every card of the view, also those further down that are not drawn yet. The search is fuzzy, and a near match can even rank above a note that has the word. So in a search Select all takes only notes in which every typed word occurs, and a second tap on "Add 3 near matches" takes the rest.
 - Pin and Archive switch off only when every selected note has it already. Labels show a tick (all), a dash (some) or nothing; a `#tag` in the text of every note belongs to the text and cannot be taken off there.
+- **Typing in the Labels sheet narrows the list** (#273; `matchingLabels`, `labelToAdd`): labels that contain the text, those that start with it first, whatever the capitals. One box both finds and adds, so three things keep it from making labels nobody wanted:
+  - A name that is there in other capitals gives the notes that label, not a second one.
+  - The keyboard's done key adds only when no label contains the text, or one is called exactly that. Otherwise it was typed to find one, and the key just puts the keyboard away. **+** always adds.
+  - The sheet stands on the bottom edge, so a shorter list would move the box down while one types. From the first tap into the box the sheet keeps its full height (`tall` in `BottomSheet.svelte`).
 - What could not be done stays selected, and the app says how many.
 - **A hold is judged by the times of the touch as well as by a timer** (`NoteCard.svelte`). When the page is busy (a search in thousands of notes, the grid being drawn again), its half-second timer starts late, and a hold that long opened the note instead. The other way round, a timer that is late waits a moment longer, so that a lift or a scroll the page has not heard of yet still counts.
 

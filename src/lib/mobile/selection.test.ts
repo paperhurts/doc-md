@@ -7,6 +7,8 @@ import {
   chosenCards,
   containsAllWords,
   labelChoices,
+  labelToAdd,
+  matchingLabels,
   removeLabel,
   selectAllStep,
   shouldArchive,
@@ -176,5 +178,47 @@ describe("labels on several notes", () => {
   it("removing takes one label and leaves the text as it is", () => {
     expect(removeLabel(notes[0].content, "home")).toBe("---\ntags: [trip]\n---\n\nx");
     expect(removeLabel(notes[1].content, "garden")).toBe(notes[1].content);
+  });
+});
+
+describe("finding a label by typing (#273)", () => {
+  const labels = labelChoices([], ["Archive box", "boxes", "book list", "Books", "c#", "mom's recipes", "Café", "notebook", "work/books"]);
+  const found = (typed: string) => matchingLabels(labels, typed).map((label) => label.tag);
+
+  it("shows the labels with the text in them, those that start with it first", () => {
+    expect(found("book")).toEqual(["book list", "Books", "notebook", "work/books"]);
+    expect(found("box")).toEqual(["boxes", "Archive box"]);
+    expect(found("zebra")).toEqual([]);
+  });
+
+  it("shows all of them, in their order, while nothing is typed", () => {
+    const all = labels.map((label) => label.tag);
+    for (const nothing of ["", "   ", "#"]) expect(found(nothing), `"${nothing}"`).toEqual(all);
+  });
+
+  it("does not mind capitals, spaces around it, a # in front, or how an accent is written", () => {
+    for (const typed of ["BOOKS", " books ", "#books"]) expect(found(typed), typed).toEqual(["Books", "work/books"]);
+    expect(found("cafe\u0301")).toEqual(["Café"]);
+  });
+
+  it("finds what no new label could be called", () => {
+    expect(found("mom's")).toEqual(["mom's recipes"]);
+    expect(found("c#")).toEqual(["c#"]);
+  });
+
+  it("adds the label that is there already, however it was typed", () => {
+    expect(labelToAdd(labels, "books")).toBe("Books");
+    expect(labelToAdd(labels, "#CAFE\u0301 ")).toBe("Café");
+    expect(labelToAdd(labels, "Mom's Recipes")).toBe("mom's recipes");
+    // Two that differ only in capitals: the one that was typed
+    const both = labelChoices([], ["Work", "work"]);
+    expect(labelToAdd(both, "Work")).toBe("Work");
+    expect(labelToAdd(both, "work")).toBe("work");
+  });
+
+  it("makes a new one of anything else, also of a part of one that is there", () => {
+    expect(labelToAdd(labels, "book")).toBe("book");
+    expect(labelToAdd(labels, " to, read ")).toBe("to read");
+    expect(labelToAdd(labels, " , ")).toBe("");
   });
 });
