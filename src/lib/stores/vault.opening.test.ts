@@ -371,6 +371,8 @@ describe("a note that is gone (#194)", () => {
   }
 
   it("a folder deleted while the notes are being read: none of its notes comes back", async () => {
+    // One with the name of another note, too: the index knows only one of the two by name
+    await mockBackend.writeFile(`${V}\\inbox\\Ideas.md`, "the other one");
     await whileReading(() => vaultStore.deleteNotes([`${V}\\inbox`]));
     const inFolder = (path: string) => path.startsWith(`${V}\\inbox\\`);
     expect([...linkIndex.contents()].map(([path]) => path).filter(inFolder)).toEqual([]);

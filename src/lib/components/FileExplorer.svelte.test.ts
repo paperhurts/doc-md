@@ -147,6 +147,17 @@ describe("selecting", () => {
     expect(marked()).toEqual([]);
   });
 
+  it("what was deleted and put back is not selected again", async () => {
+    click("Ideas.md", ctrl);
+    click("Welcome.md", ctrl);
+    const { ids } = await vaultStore.deleteNotes([IDEAS]);
+    flushSync();
+    await vaultStore.restoreNotes(ids);
+    flushSync();
+    expect(row("Ideas.md")).toBeDefined();
+    expect(marked()).toEqual(["Welcome.md"]);
+  });
+
   it("what is gone is not selected any more, and nothing is in another vault", async () => {
     click("Ideas.md", ctrl);
     click("Welcome.md", ctrl);
