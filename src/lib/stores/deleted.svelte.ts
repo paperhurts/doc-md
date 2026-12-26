@@ -1,12 +1,19 @@
 /**
- * Recently deleted on the phone (#174): the Undo offered right after a
- * delete, and the list behind the menu. The notes are kept by the backend
+ * Recently deleted (#174): the Undo offered right after a delete, and the
+ * list, on the phone and on the computer. What was deleted is kept by the backend
  * (`src-tauri/src/deleted.rs`); moving them in and out of the vault is the
  * vault store's business, because it goes through the write queue.
  */
 import { deletedExpire, deletedList, deletedRemove } from "../services/tauri";
-import { failedText } from "../services/deleted";
-import type { DeletedNote } from "../types";
+import {
+  deleteEntriesQuestion,
+  failedText,
+  forGoodInsteadQuestion,
+  kindOf,
+  nounFor,
+  type Noun,
+} from "../services/deleted";
+import type { DeletedNote, VaultEntry } from "../types";
 import { dialogStore } from "./dialogs.svelte";
 import { vaultStore } from "./vault.svelte";
 
@@ -16,6 +23,8 @@ export const UNDO_MS = 10_000;
 class DeletedStore {
   /** Entries the last delete made: what Undo puts back. */
   private undoable = $state<string[]>([]);
+  /** What these are called. */
+  undoNoun = $state<Noun>("note");
   /** The list, the last deleted first; null until it has been read. */
   notes = $state<DeletedNote[] | null>(null);
   /** The list could not be read. Not the same as an empty one. */
@@ -47,13 +56,38 @@ class DeletedStore {
 
   /** Delete notes, with Undo. Resolves to the paths that could not be deleted. */
   async deleteNotes(paths: string[]): Promise<string[]> {
-    const { ids, failed } = await vaultStore.deleteNotes(paths);
+    return (await this.deleteWithUndo(paths, "note")).failed;
+  }
+
+  private async deleteWithUndo(paths: string[], noun: Noun) {
+    const { ids, failed, reasons } = await vaultStore.deleteNotes(paths);
     if (ids.length > 0) {
       this.undoable = ids;
+      this.undoNoun = noun;
       clearTimeout(this.timer);
       this.timer = setTimeout(() => this.dismissUndo(), UNDO_MS);
     }
-    return failed;
+    return { failed, reasons };
+  }
+
+  /**
+   * Delete files and folders from the computer's file list, with Undo. Asks
+   * first. What cannot be kept (it is on another drive and too big, say) stays
+   * where it is, and is only deleted for good if the user says so.
+   */
+  async deleteEntries(entries: VaultEntry[]): Promise<void> {
+    if (entries.length === 0 || !(await dialogStore.confirm(deleteEntriesQuestion(entries), { ok: "Delete" }))) return;
+    const { failed, reasons } = await this.deleteWithUndo(
+      entries.map((entry) => entry.path),
+      nounFor(entries.map(kindOf)),
+    );
+    const stuck = entries.filter((entry) => failed.includes(entry.path));
+    if (stuck.length === 0) return;
+    const agreed = await dialogStore.confirm(forGoodInsteadQuestion(stuck, reasons), {
+      ok: "Delete for good",
+      careful: true,
+    });
+    if (agreed) for (const { path } of stuck) await vaultStore.deleteForGood(path);
   }
 
   dismissUndo() {
@@ -65,7 +99,7 @@ class DeletedStore {
   async undo() {
     const ids = [...this.undoable];
     this.dismissUndo();
-    if (ids.length > 0) await this.putBack(ids);
+    if (ids.length > 0) await this.putBack(ids, this.undoNoun);
   }
 
   /** Read the list. */
@@ -80,16 +114,22 @@ class DeletedStore {
     }
   }
 
-  /** Put notes back into the vault, and say so if one could not be. */
-  async putBack(ids: string[]) {
+  /** What these entries of the list are called together. */
+  nounOf(ids: string[]): Noun {
+    return nounFor((this.notes ?? []).filter((note) => ids.includes(note.id)).map((note) => note.kind));
+  }
+
+  /** Put entries back into the vault, and say so if one could not be. */
+  async putBack(ids: string[], noun: Noun = this.nounOf(ids)) {
     const { failed } = await vaultStore.restoreNotes(ids);
     this.forget(ids.filter((id) => !failed.includes(id)));
     if (this.notes) await this.load();
-    if (failed.length > 0) await dialogStore.alert(failedText("putBack", failed.length));
+    if (failed.length > 0) await dialogStore.alert(failedText("putBack", failed.length, noun));
   }
 
-  /** Delete notes for good. The caller has asked; there is no way back. */
+  /** Delete entries for good. The caller has asked; there is no way back. */
   async removeForGood(ids: string[]) {
+    const noun = this.nounOf(ids);
     let gone = 0;
     try {
       gone = await deletedRemove(ids);
@@ -102,7 +142,7 @@ class DeletedStore {
     this.forget(ids.filter((id) => !left.has(id)));
     // One that was gone already (its 30 days were over) is no failure
     const stuck = this.notes ? ids.filter((id) => left.has(id)).length : ids.length - gone;
-    if (stuck > 0) await dialogStore.alert(failedText("remove", stuck));
+    if (stuck > 0) await dialogStore.alert(failedText("remove", stuck, noun));
   }
 
   private forget(ids: string[]) {

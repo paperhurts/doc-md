@@ -81,8 +81,8 @@ export async function deleteFile(filePath: string): Promise<void> {
 // Recently deleted (#174): `src-tauri/src/deleted.rs`
 
 /**
- * Move notes out of the vault into Recently deleted. Answers in the order
- * asked: an entry id, or why the note was left where it is.
+ * Move notes, other files and folders out of the vault into Recently deleted.
+ * Answers in the order asked: an entry id, or why the item was left where it is.
  */
 export async function deletedPut(paths: string[]): Promise<DeletedOutcome[]> {
   if (!isTauri()) return mockBackend.deletedPut(paths);
@@ -95,19 +95,23 @@ export async function deletedList(): Promise<DeletedNote[]> {
   return await invoke("deleted_list");
 }
 
-/** Put notes back. Answers in the order asked: where the note is now (vault-relative), or why not. */
+/** Put entries back. Answers in the order asked: where the item is now (vault-relative), or why not. */
 export async function deletedRestore(ids: string[]): Promise<DeletedOutcome[]> {
   if (!isTauri()) return mockBackend.deletedRestore(ids);
   return await invoke("deleted_restore", { ids });
 }
 
-/** Delete notes in Recently deleted for good. Resolves to how many went. */
+/** Delete entries of Recently deleted for good. Resolves to how many went. */
 export async function deletedRemove(ids: string[]): Promise<number> {
   if (!isTauri()) return mockBackend.deletedRemove(ids);
   return await invoke("deleted_remove", { ids });
 }
 
-/** Delete what has been kept for 30 days. Resolves to how many went. */
+/**
+ * For when a vault has been opened: finish in it what was cut short when the
+ * app ended, and delete what has been kept for 30 days. Resolves to how many
+ * entries that were.
+ */
 export async function deletedExpire(): Promise<number> {
   if (!isTauri()) return mockBackend.deletedExpire();
   return await invoke("deleted_expire");

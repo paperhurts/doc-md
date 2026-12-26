@@ -5,6 +5,18 @@ import type { VaultEntry } from "../types";
 import { legalPath } from "./noteNames";
 import { noteExt, pathKey, toAbsolute } from "./paths";
 
+/** The picture in front of a name, in the file list and in Recently deleted. */
+export function entryIcon(name: string, isFolder: boolean, open = false): string {
+  if (isFolder) return open ? "📂" : "📁";
+  if (noteExt(name)) return "📝";
+  return isPicture(name) ? "🖼️" : "📄";
+}
+
+/** True for the name or path of a picture. */
+export function isPicture(name: string): boolean {
+  return /\.(png|jpe?g|gif|svg|webp|heic|bmp|avif)$/i.test(name);
+}
+
 /** The tree entry for a path, or null. Tolerates a UNC prefix or mixed separators on either side. */
 export function findEntry(tree: VaultEntry[], path: string): VaultEntry | null {
   const key = pathKey(path);

@@ -16,28 +16,36 @@ export interface FileRead {
   error: string | null;
 }
 
-/** A note in Recently deleted (#174), as the backend lists it. */
+/** What an entry of Recently deleted is. `file`: any file that is no note, or a link. */
+export type DeletedKind = "note" | "file" | "folder";
+
+/** An entry of Recently deleted (#174), as the backend lists it: mostly a note. */
 export interface DeletedNote {
   id: string;
+  kind: DeletedKind;
   /** Where it was, vault-relative and `/`-separated. */
   path: string;
   /** Milliseconds since 1970. */
   deletedAt: number;
-  /** When the note was last edited. */
+  /** When the file was last edited; null for a folder. */
   modified: number | null;
-  /** The start of its text. */
+  /** The start of a note's text; "" for anything else. */
   text: string;
+  /** How many files a folder has; 1 for a file. */
+  files: number;
 }
 
 /**
- * One note's answer in a call about Recently deleted: what it is called there
+ * One item's answer in a call about Recently deleted: what it is called there
  * or where it is now, or why nothing was done with it. Exactly one is set.
  */
 export interface DeletedOutcome {
   done: string | null;
   error: string | null;
-  /** For a delete, with `error`: there was no note there any more. */
-  gone?: boolean;
+  /** For a delete, with `error`: there was nothing there any more. */
+  gone: boolean;
+  /** For what was put back: every file that is in the vault again, vault-relative. */
+  files: string[];
 }
 
 export interface GraphNode {

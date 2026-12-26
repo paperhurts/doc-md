@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Deleting, putting back and editing many notes in one go (#174). The phone
-// shell: that is where deletes go to Recently deleted for now.
+// Deleting, putting back, moving and editing many notes in one go (#174), on
+// the phone and on the computer alike.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { addLabel } from "../mobile/selection";
 import { vaultStore } from "./vault.svelte";
@@ -10,6 +10,9 @@ import { linkIndex } from "../services/indexer";
 import { searchIndex } from "../services/search";
 import { compareCards } from "../services/noteCards";
 import { isPinned, setFlag } from "../services/frontmatter";
+import { findEntry } from "../services/vaultTree";
+import { putBackPaths } from "../services/putBack";
+import { looseKey } from "../sync/plan";
 import { dialogStore } from "./dialogs.svelte";
 
 const V = MOCK_VAULT_PATH;
@@ -17,9 +20,11 @@ const WELCOME = `${V}\\Welcome.md`;
 const IDEAS = `${V}\\Ideas.md`;
 const BOOKS = `${V}\\inbox\\Book list.md`;
 const GROCERIES = `${V}\\inbox\\Groceries.md`;
+const INBOX = `${V}\\inbox`;
 
 const onDisk = (path: string) => mockBackend.readFile(path);
 const exists = (path: string) => onDisk(path).then(() => true, () => false);
+const byPath = (a: { path: string }, b: { path: string }) => a.path.localeCompare(b.path);
 const modifiedOf = (path: string) => vaultStore.notes.find((n) => n.path === path)?.modified;
 
 /** Something else is being written; call the result when it is done. Done at the latest after the test. */
@@ -49,7 +54,6 @@ beforeEach(async () => {
   localStorage.clear();
   resetMock();
   settingsStore.reset();
-  window.history.replaceState(null, "", "/?mobile=1");
   vaultStore.vault = null;
   vaultStore.openFiles = [];
   vaultStore.activeFilePath = null;
@@ -61,7 +65,6 @@ afterEach(() => {
   while (dialogStore.current) dialogStore.cancel();
   vi.useRealTimers();
   vi.restoreAllMocks();
-  window.history.replaceState(null, "", "/");
 });
 
 describe("deleteNotes", () => {
@@ -93,7 +96,7 @@ describe("deleteNotes", () => {
     const outright = vi.spyOn(mockBackend, "deleteFile");
     vi.spyOn(mockBackend, "deletedPut").mockImplementation(async (paths) => {
       const answers = await real(paths.filter((p) => p !== IDEAS));
-      return paths.map((p) => (p === IDEAS ? { done: null, error: "disk full" } : answers.shift()!));
+      return paths.map((p) => (p === IDEAS ? { done: null, error: "disk full", gone: false, files: [] } : answers.shift()!));
     });
     const { ids, failed } = await vaultStore.deleteNotes([IDEAS, BOOKS]);
     expect(failed).toEqual([IDEAS]);
@@ -166,7 +169,7 @@ describe("deleteNotes", () => {
 
   it("an unsaved new note: an empty one just goes, one with text is kept", async () => {
     const empty = vaultStore.createDraft(`${V}\\inbox`)!;
-    expect(await vaultStore.deleteNotes([empty.path])).toEqual({ ids: [], failed: [] });
+    expect(await vaultStore.deleteNotes([empty.path])).toEqual({ ids: [], failed: [], reasons: [] });
     expect(vaultStore.openFiles).toHaveLength(0);
 
     const draft = vaultStore.createDraft(`${V}\\inbox`)!;
@@ -247,7 +250,7 @@ describe("deleteNotes", () => {
     const draft = vaultStore.createDraft(`${V}\\inbox`)!;
     vaultStore.updateContent(draft.path, "a thought");
     vi.spyOn(mockBackend, "writeFile").mockRejectedValue(new Error("disk full"));
-    expect(await vaultStore.deleteNotes([draft.path])).toEqual({ ids: [], failed: [draft.path] });
+    expect(await vaultStore.deleteNotes([draft.path])).toEqual({ ids: [], failed: [draft.path], reasons: ["what was typed last could not be saved (disk full)"] });
     expect(vaultStore.openFiles.map((f) => f.content)).toEqual(["a thought"]);
     expect(vaultStore.activeFile?.content).toBe("a thought");
     vi.restoreAllMocks();
@@ -283,24 +286,163 @@ describe("deleteNotes", () => {
     expect((await mockBackend.deletedList())[0].text).toBe("one, synced\n\ntwo\n\nthree, typed");
   });
 
-  it("deleteNote says so if it did not work", async () => {
+  it("says why a note stayed, each reason once", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.spyOn(mockBackend, "deletedPut").mockRejectedValue(new Error("no app data folder"));
-    expect(await vaultStore.deleteNote(IDEAS)).toBe(false);
-    expect(dialogStore.current?.title).toBe("1 note could not be deleted. It is still where it was.");
+    vi.spyOn(mockBackend, "deletedPut").mockImplementation(async (paths) =>
+      paths.map(() => ({ done: null, error: "the disk is full", gone: false, files: [] })),
+    );
+    expect((await vaultStore.deleteNotes([IDEAS, BOOKS])).reasons).toEqual(["the disk is full"]);
+    await vaultStore.openFile(IDEAS, "Ideas.md");
+    vaultStore.updateContent(IDEAS, "typed");
+    vi.spyOn(mockBackend, "writeFile").mockRejectedValue(new Error("read-only"));
+    expect((await vaultStore.deleteNotes([IDEAS])).reasons).toEqual(["what was typed last could not be saved (read-only)"]);
+  });
+});
+
+describe("deleteNotes with a folder", () => {
+  it("everything in it goes, is forgotten everywhere, and comes back whole", async () => {
+    const before = mockBackend.allFiles();
+    const text = await onDisk(BOOKS);
+    vaultStore.updateContent(BOOKS, text); // not open: nothing happens
+    const { ids, failed } = await vaultStore.deleteNotes([INBOX, IDEAS]);
+    expect({ kept: ids.length, failed }).toEqual({ kept: 2, failed: [] });
+    expect(findEntry(vaultStore.tree, INBOX)).toBeNull();
+    expect([...linkIndex.contents()].map(([path]) => path).filter((path) => path.startsWith(INBOX))).toEqual([]);
+    expect(searchIndex.searchPaths("Piranesi")).toEqual([]);
+    expect(vaultStore.notes.some((n) => n.path.startsWith(INBOX))).toBe(false);
+
+    expect(await vaultStore.restoreNotes(ids)).toEqual({ failed: [] });
+    expect(mockBackend.allFiles().sort(byPath)).toEqual(before.sort(byPath));
+    expect(linkIndex.getContent(BOOKS)).toBe(text);
+    expect(searchIndex.searchPaths("Piranesi")).toContain(BOOKS);
   });
 
-  it("deleting one note goes the same way", async () => {
-    const outright = vi.spyOn(mockBackend, "deleteFile");
-    expect(await vaultStore.deleteNote(IDEAS)).toBe(true);
-    expect(outright).not.toHaveBeenCalled();
-    expect(await mockBackend.deletedList()).toHaveLength(1);
+  it("a folder beside it whose name starts the same is another one", async () => {
+    await mockBackend.writeFile(`${V}\\inbox 2\\Other.md`, "other");
+    await vaultStore.refreshFromDisk();
+    await vaultStore.deleteNotes([INBOX]);
+    expect(linkIndex.getContent(`${V}\\inbox 2\\Other.md`)).toBe("other");
+    expect(await exists(`${V}\\inbox 2\\Other.md`)).toBe(true);
   });
 
-  it("on the computer nothing changes yet", async () => {
-    window.history.replaceState(null, "", "/");
-    expect(await vaultStore.deleteNote(IDEAS)).toBe(true);
-    expect(await mockBackend.deletedList()).toEqual([]);
+  it("open notes in it are saved first and then closed; others stay open", async () => {
+    await vaultStore.openFile(BOOKS, "Book list.md");
+    await vaultStore.openFile(IDEAS, "Ideas.md");
+    vaultStore.updateContent(BOOKS, "typed just now");
+    const draft = vaultStore.createDraft(INBOX, "a new one")!;
+    const { ids } = await vaultStore.deleteNotes([INBOX]);
+    expect(vaultStore.openFiles.map((f) => f.path)).toEqual([IDEAS]);
+    await vaultStore.restoreNotes(ids);
+    expect(await onDisk(BOOKS)).toBe("typed just now");
+    expect(await onDisk(draft.path)).toBe("a new one");
+  });
+
+  it("one that cannot be saved: the folder stays, with all its notes open", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await vaultStore.openFile(BOOKS, "Book list.md");
+    vaultStore.updateContent(BOOKS, "typed just now");
+    vi.spyOn(mockBackend, "writeFile").mockRejectedValue(new Error("disk full"));
+    const { ids, failed } = await vaultStore.deleteNotes([INBOX, IDEAS]);
+    expect({ kept: ids.length, failed }).toEqual({ kept: 1, failed: [INBOX] });
+    expect(vaultStore.openFiles.map((f) => f.content)).toEqual(["typed just now"]);
+    expect(await exists(GROCERIES)).toBe(true);
+  });
+
+  it("sync hears of every single file that came back", async () => {
+    const { ids } = await vaultStore.deleteNotes([INBOX]);
+    await vaultStore.restoreNotes(ids);
+    const back = putBackPaths(V);
+    for (const path of vaultStore.notes.map((n) => n.path).filter((path) => path.startsWith(INBOX))) {
+      expect([...back]).toContain(looseKey(path.slice(V.length + 1).replace(/\\/g, "/")));
+    }
+    expect(back.size).toBeGreaterThan(3);
+  });
+
+  it("an edit made here does not stick to a note that comes back", async () => {
+    let now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => (now += 1000));
+    await vaultStore.openFile(BOOKS, "Book list.md");
+    vaultStore.updateContent(BOOKS, `${await onDisk(BOOKS)} `);
+    await vaultStore.saveFile(BOOKS);
+    const saved = mockBackend.allFiles().find((f) => f.path === BOOKS)!.modified;
+    expect(modifiedOf(BOOKS), "shown as edited now").not.toBe(saved);
+    const { ids } = await vaultStore.deleteNotes([INBOX]);
+    await vaultStore.restoreNotes(ids);
+    expect(modifiedOf(BOOKS)).toBe(saved);
+  });
+});
+
+describe("moveEntries", () => {
+  const DAILY = `${V}\\daily`;
+
+  it("moves files and folders in one go: open notes, links, search and dates go along", async () => {
+    const text = await onDisk(BOOKS);
+    const modified = modifiedOf(BOOKS);
+    await vaultStore.openFile(IDEAS, "Ideas.md");
+    vaultStore.updateContent(IDEAS, "typed just now");
+    const list = vi.spyOn(mockBackend, "listFiles");
+    const read = vi.spyOn(mockBackend, "readFiles");
+    const heard = vi.fn();
+    const stop = vaultStore.onLocalChange(heard);
+    expect(await vaultStore.moveEntries([INBOX, IDEAS], DAILY)).toEqual({ moved: 2, failed: [] });
+    stop();
+    // Heard twice: the typed text was saved, and then all of it was moved
+    expect([list, read, heard].map((spy) => spy.mock.calls.length)).toEqual([1, 0, 2]);
+
+    const [books, ideas] = [`${DAILY}\\inbox\\Book list.md`, `${DAILY}\\Ideas.md`];
+    expect(await onDisk(books)).toBe(text);
+    expect(modifiedOf(books)).toBe(modified);
+    expect(await onDisk(ideas)).toBe("typed just now");
+    expect(vaultStore.activeFilePath).toBe(ideas);
+    expect(linkIndex.getContent(ideas)).toBe("typed just now");
+    expect(linkIndex.getContent(books)).toBe(text);
+    expect(searchIndex.searchPaths("Piranesi")).toEqual([books]);
+    expect([await exists(IDEAS), linkIndex.getContent(BOOKS)]).toEqual([false, undefined]);
+
+    vaultStore.updateContent(ideas, "and typed after it");
+    await vaultStore.flush(ideas);
+    expect(await onDisk(ideas)).toBe("and typed after it");
+    expect(await exists(IDEAS)).toBe(false);
+  });
+
+  it("replaces nothing: a taken name stays where it is, with the reason, and the others go", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await mockBackend.writeFile(`${DAILY}\\Ideas.md`, "another one");
+    const text = await onDisk(IDEAS);
+    const { moved, failed } = await vaultStore.moveEntries([IDEAS, WELCOME], DAILY);
+    expect(moved).toBe(1);
+    expect(failed).toEqual([{ path: IDEAS, why: '"Ideas.md" already exists' }]);
+    expect([await onDisk(IDEAS), await onDisk(`${DAILY}\\Ideas.md`)]).toEqual([text, "another one"]);
+    expect(linkIndex.getContent(IDEAS)).toBe(text);
+  });
+
+  it("never a folder into itself or into one inside it", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const rename = vi.spyOn(mockBackend, "renameFile");
+    for (const target of [INBOX, `${INBOX}\\deeper`]) {
+      expect((await vaultStore.moveEntries([INBOX], target)).failed).toEqual([
+        { path: INBOX, why: "a folder cannot go into itself" },
+      ]);
+    }
+    expect(rename).not.toHaveBeenCalled();
+  });
+
+  it("what is there already is left alone, and to the top of the vault it can go as well", async () => {
+    const list = vi.spyOn(mockBackend, "listFiles");
+    expect(await vaultStore.moveEntries([BOOKS, GROCERIES], INBOX)).toEqual({ moved: 0, failed: [] });
+    expect(list).not.toHaveBeenCalled();
+    expect(await vaultStore.moveEntries([BOOKS, IDEAS], V)).toEqual({ moved: 1, failed: [] });
+    expect(await exists(`${V}\\Book list.md`)).toBe(true);
+  });
+
+  it("a note whose last text cannot be saved stays where it is", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await vaultStore.openFile(IDEAS, "Ideas.md");
+    vaultStore.updateContent(IDEAS, "typed");
+    vi.spyOn(mockBackend, "writeFile").mockRejectedValue(new Error("disk full"));
+    expect((await vaultStore.moveEntries([IDEAS], DAILY)).failed).toEqual([{ path: IDEAS, why: "disk full" }]);
+    expect(vaultStore.activeFile?.content).toBe("typed");
+    expect(vaultStore.activeFilePath).toBe(IDEAS);
   });
 });
 

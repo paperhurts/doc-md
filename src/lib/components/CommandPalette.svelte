@@ -17,12 +17,14 @@
     onsearch,
     ongraph,
     onsettings,
+    ondeleted,
   }: {
     open: boolean;
     onclose: () => void;
     onsearch: () => void;
     ongraph: () => void;
     onsettings: () => void;
+    ondeleted: () => void;
   } = $props();
 
   let query = $state("");
@@ -37,7 +39,7 @@
     label: string;
     shortcut?: string;
     action: () => void;
-    /** Needs desktop windowing (extra windows, global hotkey, audio capture) */
+    /** Needs desktop windowing (extra windows, global hotkey, audio capture), or is in the phone's own menu */
     desktopOnly?: true;
   }
 
@@ -58,6 +60,7 @@
     { label: "Pop out as sticky note", action: () => { onclose(); if (vaultStore.activeFilePath) popOutSticky(vaultStore.activeFilePath); }, desktopOnly: true },
     { label: "Toggle sticky notes", action: () => { onclose(); toggleAllStickies(); }, desktopOnly: true },
     { label: "Import from Google Keep…", action: () => { onclose(); keepImportStore.start(); }, desktopOnly: true },
+    { label: "Recently deleted", action: () => ondeleted(), desktopOnly: true },
     { label: "Switch theme...", action: () => { mode = "themes"; query = ""; selectedIndex = 0; } },
     { label: "Settings", shortcut: "Ctrl+,", action: () => onsettings() },
   ];

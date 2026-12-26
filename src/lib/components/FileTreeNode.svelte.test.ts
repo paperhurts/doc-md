@@ -3,10 +3,9 @@
 // system accepts. On Windows, `Q1: plan.md` would be written where no list shows it.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
-import FileTreeNode from "./FileTreeNode.svelte";
+import FileExplorer from "./FileExplorer.svelte";
 import { vaultStore } from "../stores/vault.svelte";
 import { dialogStore } from "../stores/dialogs.svelte";
-import { findEntry } from "../services/vaultTree";
 import { mockBackend, resetMock, MOCK_VAULT_PATH } from "../services/mock";
 
 const IDEAS = `${MOCK_VAULT_PATH}\\Ideas.md`;
@@ -14,7 +13,8 @@ let node: Record<string, unknown>;
 
 /** Rename Ideas.md the way the user does: right-click, Rename, type, Enter. */
 async function renameTo(name: string) {
-  document.querySelector("button")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  const row = [...document.querySelectorAll("button")].find((button) => button.textContent?.includes("Ideas.md"))!;
+  row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   flushSync();
   [...document.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Rename")!.click();
   flushSync();
@@ -31,7 +31,7 @@ beforeEach(async () => {
   vaultStore.vault = null;
   vaultStore.openFiles = [];
   await vaultStore.init();
-  node = mount(FileTreeNode, { target: document.body, props: { entry: findEntry(vaultStore.tree, IDEAS)!, depth: 0 } });
+  node = mount(FileExplorer, { target: document.body });
   flushSync();
 });
 

@@ -1,12 +1,27 @@
 // Recently deleted: the words on the screen, and the one number the page and
 // the backend have to agree on (#174).
 import { describe, it, expect } from "vitest";
-import { KEPT_DAYS, deleteQuestion, deletedNoticeText, deletedWhen, describeDeleted, failedText } from "./deleted";
-import type { DeletedNote } from "../types";
+import {
+  KEPT_DAYS,
+  deleteEntriesQuestion,
+  deleteQuestion,
+  deletedNoticeText,
+  deletedWhen,
+  describeDeleted,
+  describeItem,
+  failedText,
+  forGoodInsteadQuestion,
+  notMovedText,
+  nounFor,
+  removeQuestion,
+} from "./deleted";
+import type { DeletedNote, VaultEntry } from "../types";
 
 const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime();
 const note = (over: Partial<DeletedNote> = {}): DeletedNote => ({
   id: "1798100000000-000001",
+  kind: "note",
+  files: 1,
   path: "inbox/Old list.md",
   deletedAt: at(2026, 12, 24),
   modified: at(2026, 1, 2),
@@ -47,6 +62,72 @@ describe("a row in the list", () => {
   it("a picture and an empty note have a name too", () => {
     expect(describeDeleted(note({ path: "2026-12-08 0915.md", text: "![](attachments/a.jpg)\n" })).title).toBe("Photo");
     expect(describeDeleted(note({ path: "2026-12-08 0915.md", text: "" })).title).toBe("Empty note");
+  });
+});
+
+describe("a row in the computer's list", () => {
+  it("goes by the file's name, with what tells it from others", () => {
+    expect(describeItem(note({ path: "inbox/2026-12-08 0915.md", text: "Call the dentist\n" }))).toEqual({
+      title: "2026-12-08 0915.md",
+      line: "Call the dentist",
+      folder: "inbox",
+    });
+    expect(describeItem(note({ path: "a/b/Scan.pdf", kind: "file", text: "" }))).toEqual({
+      title: "Scan.pdf",
+      line: "",
+      folder: "a/b",
+    });
+    expect(describeItem(note({ path: "Work", kind: "folder", text: "", files: 14 })).line).toBe("14 files");
+    expect(describeItem(note({ path: "Work", kind: "folder", text: "", files: 0 })).line).toBe("Empty folder");
+  });
+});
+
+describe("the sentences on the computer", () => {
+  const file = (name: string): VaultEntry => ({ name, path: `/v/${name}`, is_dir: false });
+  const folder = (name: string, ...children: VaultEntry[]): VaultEntry => ({ name, path: `/v/${name}`, is_dir: true, children });
+  const work = folder("Work", file("a.md"), folder("Old", file("b.md")), folder("Empty"));
+
+  it("the question says what goes, and how much", () => {
+    const start = (...entries: VaultEntry[]) => deleteEntriesQuestion(entries).split("?")[0];
+    expect(start(file("Plan.md"))).toBe('Delete "Plan.md"');
+    expect(start(file("a.md"), file("b.md"))).toBe("Delete 2 notes");
+    expect(start(file("a.pdf"), file("b.png"))).toBe("Delete 2 files");
+    expect(start(file("a.md"), file("b.png"))).toBe("Delete 2 items");
+    expect(start(work)).toBe('Delete the folder "Work" and the 2 files in it');
+    expect(start(folder("One", file("a.md")))).toBe('Delete the folder "One" and the 1 file in it');
+    expect(start(folder("Empty"))).toBe('Delete the folder "Empty"');
+    expect(start(work, file("c.md"), file("d.md"))).toBe("Delete 3 items, 4 files in all");
+    expect(start(folder("A"), folder("B"))).toBe("Delete 2 folders");
+    expect(deleteEntriesQuestion([work])).toContain("? It stays in Recently deleted for 30 days.");
+    expect(deleteEntriesQuestion([work, file("c.md")])).toContain("? They stay in Recently deleted for 30 days.");
+  });
+
+  it("what cannot be kept is named, with the reason, and that there is no way back", () => {
+    expect(forGoodInsteadQuestion([work], ["it is too big"])).toBe(
+      'The folder "Work" could not be moved to Recently deleted: it is too big. Delete it for good instead? This cannot be undone.',
+    );
+    expect(forGoodInsteadQuestion([file("a.md"), file("b.md")], ["one", "two"])).toBe(
+      "2 notes could not be moved to Recently deleted: one; two. Delete them for good instead? This cannot be undone.",
+    );
+  });
+
+  it("what was not moved is named, but no endless list", () => {
+    const failed = (n: number) => Array.from({ length: n }, (_, i) => ({ path: `/v/${i}.md`, why: "taken" }));
+    expect(notMovedText(failed(1))).toBe("Not moved, and still where it was: 0.md: taken.");
+    expect(notMovedText(failed(7))).toContain("4.md: taken; and 2 more.");
+  });
+
+  it("several are called what they all are", () => {
+    expect([nounFor(["note", "note"]), nounFor(["folder"]), nounFor(["note", "folder"]), nounFor([])]).toEqual([
+      "note",
+      "folder",
+      "item",
+      "item",
+    ]);
+    expect(deletedNoticeText(1, "folder")).toBe("Folder deleted");
+    expect(deletedNoticeText(5, "item")).toBe("5 items deleted");
+    expect(removeQuestion(2, "file")).toBe("Delete 2 files for good? This cannot be undone.");
+    expect(failedText("putBack", 2, "folder")).toContain("2 folders could not be put back");
   });
 });
 

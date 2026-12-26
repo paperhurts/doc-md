@@ -18,6 +18,7 @@ const DESKTOP_ONLY_COMMANDS = [
   "Pop out as sticky note",
   "Toggle sticky notes",
   "Import from Google Keep…",
+  "Recently deleted",
 ];
 
 let mounted: { app: Record<string, unknown>; target: HTMLElement }[] = [];
@@ -44,7 +45,7 @@ afterEach(() => {
 });
 
 const noop = () => {};
-const paletteProps = { open: true, onclose: noop, onsearch: noop, ongraph: noop, onsettings: noop };
+const paletteProps = { open: true, onclose: noop, onsearch: noop, ongraph: noop, onsettings: noop, ondeleted: noop };
 
 describe("CommandPalette", () => {
   it("lists desktop-only commands on desktop", () => {

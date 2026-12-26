@@ -186,7 +186,7 @@ describe("delete", () => {
     vaultStore.updateContent(IDEAS, "typed, then deleted");
     vaultStore.scheduleSave(IDEAS);
 
-    expect(await vaultStore.deleteNote(IDEAS)).toBe(true);
+    expect(await vaultStore.deleteForGood(IDEAS)).toBe(true);
     await vi.advanceTimersByTimeAsync(5000);
 
     expect(await exists(IDEAS)).toBe(false);
@@ -195,7 +195,7 @@ describe("delete", () => {
   });
 
   it("forgets the note in the indexes and the note list", async () => {
-    await vaultStore.deleteNote(IDEAS);
+    await vaultStore.deleteForGood(IDEAS);
     expect(linkIndex.getContent(IDEAS)).toBeUndefined();
     expect(linkIndex.allTags.has("ideas")).toBe(false);
     expect(vaultStore.noteNames.map((n) => n.name)).not.toContain("ideas");
@@ -204,7 +204,7 @@ describe("delete", () => {
   });
 
   it("deleting a folder still drops every note inside it from the index", async () => {
-    await vaultStore.deleteNote(INBOX);
+    await vaultStore.deleteForGood(INBOX);
     // The mock only removes the folder entry, so its notes are still "on
     // disk"; what matters is that the folder path took the full-rebuild route
     expect(vaultStore.indexVersion).toBeGreaterThan(0);
@@ -310,7 +310,7 @@ describe("drafts", () => {
     const del = vi.spyOn(mockBackend, "deleteFile");
     const draft = vaultStore.createDraft(INBOX)!;
     vaultStore.updateContent(draft.path, "never mind");
-    expect(await vaultStore.deleteNote(draft.path)).toBe(true);
+    expect(await vaultStore.deleteForGood(draft.path)).toBe(true);
     await vaultStore.flushAll();
     expect(del).not.toHaveBeenCalled();
     expect(vaultStore.openFiles).toHaveLength(0);

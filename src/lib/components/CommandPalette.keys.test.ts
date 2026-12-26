@@ -10,7 +10,7 @@ let app: ReturnType<typeof mount> | undefined;
 let target: HTMLElement;
 
 function openPalette() {
-  const callbacks = { onclose: vi.fn(), onsearch: vi.fn(), ongraph: vi.fn(), onsettings: vi.fn() };
+  const callbacks = { onclose: vi.fn(), onsearch: vi.fn(), ongraph: vi.fn(), onsettings: vi.fn(), ondeleted: vi.fn() };
   target = document.createElement("div");
   document.body.appendChild(target);
   app = mount(CommandPalette, { target, props: { open: true, ...callbacks } });

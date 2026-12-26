@@ -1,13 +1,14 @@
 <script lang="ts">
   /**
-   * "12 notes deleted · Undo", on the phone's home screen for a few seconds
-   * after a delete (#174). When it is gone, the notes are still in the menu
-   * under Recently deleted. Renders nothing when there is nothing to undo.
+   * "12 notes deleted · Undo", for a few seconds after a delete (#174): on
+   * the phone's home screen, and in the corner of the computer's window. When
+   * it is gone, they are still in Recently deleted. Renders nothing when there
+   * is nothing to undo.
    */
   import { deletedStore } from "../stores/deleted.svelte";
   import { deletedNoticeText } from "../services/deleted";
 
-  const text = $derived(deletedNoticeText(deletedStore.undoCount));
+  const text = $derived(deletedNoticeText(deletedStore.undoCount, deletedStore.undoNoun));
 </script>
 
 {#if text}
