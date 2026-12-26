@@ -59,12 +59,14 @@ describe("Recently deleted", () => {
     expect(button("Put back").disabled).toBe(true);
     folder.querySelector("input")!.click();
     flushSync();
+    button("Put back").focus();
     button("Put back").click();
     await settled();
     expect([await exists(BOOKS), await exists(IDEAS)]).toEqual([true, false]);
     expect(rows()).toHaveLength(1);
     expect(button("Put back").disabled).toBe(true);
-    expect(win().contains(document.activeElement), "the keyboard stays in the window").toBe(true);
+    // Not on the button: it is switched off now, and a browser hands it no Esc
+    expect(document.activeElement?.getAttribute("role")).toBe("dialog");
   });
 
   it("deletes for good only after a yes", async () => {

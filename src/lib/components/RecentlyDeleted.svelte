@@ -37,13 +37,13 @@
   const chosen = $derived(rows.filter((row) => selected.has(row.id)).map((row) => row.id));
 
   async function run(action: (ids: string[]) => Promise<void>, ids: string[]) {
+    // The button that was pressed is switched off next, and Esc would be lost on it
+    panelEl.focus({ preventScroll: true });
     busy = true;
     try {
       await action(ids);
     } finally {
       busy = false;
-      // The button that was pressed is switched off now, and lets go of the keyboard
-      if (!backdropEl?.contains(document.activeElement)) panelEl?.focus({ preventScroll: true });
     }
   }
 

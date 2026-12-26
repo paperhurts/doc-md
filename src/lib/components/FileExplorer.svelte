@@ -163,14 +163,15 @@
     </button>
   {/if}
   <TagsPanel />
+
+  {#if menu}
+    <!-- In here for the colours of the side bar. A second right-click opens a new one, in its own place -->
+    {#key menu}
+      <FileTreeMenu {...menu} onclose={() => (menu = null)} onmove={(entries) => (moving = entries)} />
+    {/key}
+  {/if}
 </aside>
 
-{#if menu}
-  <!-- A second right-click opens a new one, in its own place -->
-  {#key menu}
-    <FileTreeMenu {...menu} onclose={() => (menu = null)} onmove={(entries) => (moving = entries)} />
-  {/key}
-{/if}
 {#if moving}
   <MoveDialog entries={moving} onclose={() => (moving = null)} />
 {/if}
