@@ -4,8 +4,8 @@ You said "174 passed" on 2026-12-24, after the eight steps below on your iPhone 
 
 **What has changed since.** The fixes for the computer app and sync (pull request #260, further down) were merged the same afternoon. They had rewritten the same saving and deleting code, so I had to bring the two together, and that combination is not what you tried. Tests cover it; your phone does not have it yet. It also brings what you missed in step 2: a new note with only a title is kept (#213).
 
-**The short repeat** (about three minutes), once the new TestFlight build is there (you asked for it on 2026-12-24, "when ready").
-1. In TestFlight, wait until it shows **0.3.0 (0.3.0.12)**, then update and open doc-md. **Expected:** your notes are there as before.
+**The short repeat** (about three minutes), with TestFlight build **0.3.0.13** (your yes, 2026-12-26). It holds this, the fixes of #260 and #267, and the one for texts from Gemini (#271, next entry), so both tests go in one sitting. If you have done these steps with 0.3.0.12 already, only the Gemini test is left.
+1. In TestFlight, wait until it shows **0.3.0 (0.3.0.13)**, then update and open doc-md. **Expected:** your notes are there as before.
 2. Tap **+**, type `zebra one` as the title and nothing else, and go back. **Expected:** a card "zebra one".
 3. Tap **+**, type `zebra two` as the title, and right away tap **⋮ → Delete**, then OK. **Expected:** "Note deleted" with **Undo**. Tap **Undo**. **Expected:** a card "zebra two".
 4. Search for `zebra`, hold one card, **Select all**, **Labels**, add `testing`. **Expected:** both have it.
@@ -41,7 +41,7 @@ Branch `issue-174-select-several`. You chose: press and hold selects; Recently d
 
 You found it on 2026-12-25. The phone hands a shared text to doc-md in two copies. They looked the same, but one had invisible characters where Gemini shows pictures or buttons, so doc-md took them for two texts. Now it compares what one can see, and keeps those characters out of the note.
 
-**The test (a minute), once the phone has a build with #271** (0.3.0.12 does not have it):
+**The test (a minute), with TestFlight build 0.3.0.13** (0.3.0.12 does not have the fix):
 1. In Gemini, open an answer with several paragraphs → Share → doc-md → Save.
 2. Open doc-md. **Expected:** a new note with the text once, and no small boxes at the start of lines.
 3. Share another answer, but type a line of your own in the box, above the text. **Expected:** your line and the text, once.
@@ -61,7 +61,7 @@ After #182 you said: file everything you find and fix it. Seventy-two faults wer
 
 **To go back:** in the new version first Settings → Sync → **Disconnect**, then Quit, then run `doc-md_0.3.1-main.475f380_x64-setup.exe` from the same folder. It says that a newer version is installed: choose **Do not uninstall** there too. Connecting again takes your token and deletes nothing.
 
-**This installer is for the PC only.** The phone gets all of this with TestFlight build 0.3.0.12 (top of this file), the Mac with its next build. **Until every device has it:**
+**This installer is for the PC only.** The phone gets all of this with TestFlight build 0.3.0.13 (top of this file), the Mac with its next build. **Until every device has it:**
 - Do not rename a note or folder in its capitals only, on any device, also not by way of another name. An older Mac would lose the note from its disk (it stays on GitHub), and an older phone may start a second folder.
 - On the Mac, do not rename a synced folder to `target`, `node_modules` or a name with a dot in front, and do not replace one with a link. The old version there would delete its notes everywhere.
 - On the phone, a note with `#`, `[`, `]` or `^` in its name is renamed when you open it and go back.

@@ -35,8 +35,9 @@ Plan approved by Sid 2026-12-24. Her choices: press and hold selects; Recently d
 - [x] Pull request #269 (2026-12-24)
 - [x] `main` merged in again with pull request #267 (conflicts in documents only). Its rules meet this branch's at one place, the sync pass that has nothing to do: read, and four deliberate breakages there, all caught; `npm test` 1753 in 86 files. Build 0.3.0.12 does not have #267; on the phone it changes a line in Settings and a rare leftover of the older version (#262), so the short repeat holds without a new build
 - [x] `main` merged in again with pull request #272 (2026-12-26; conflicts in documents only, the share code and this branch do not touch): `npm test` 1799 in 86 files. Build 0.3.0.12 does not have #271 either: its test needs one more build
-- [ ] Merge on her word. Her test covers build 0.3.0.11, not the merge with #260: the short repeat in `tasks/user.md` with build 0.3.0.12 first
+- [ ] Merge on her word. Her test covers build 0.3.0.11, not the merge with #260: the short repeat in `tasks/user.md` first, with build 0.3.0.13 (or 0.3.0.12, if she has done it already)
 - [x] TestFlight build 0.3.0.12 started from `bcef5f0`, with the merge in it, now that the review, the deliberate breakages and the simulator are through; her word: "i want it when ready" (2026-12-24)
+- [x] TestFlight build 0.3.0.13 started, with #267 and #272 in it too, so that the short repeat and the test of #271 go together; her word: "Yes" (2026-12-26)
 - [ ] Part 2: the computer (file list, folders, moving, Recently deleted from the palette)
 
 ## 2026-12-23: #164, the share card says when a share syncs. DONE: passed on Sid's iPhone (TestFlight 0.3.0.10), merges on her word ("automerge after ci") as pull request #177
