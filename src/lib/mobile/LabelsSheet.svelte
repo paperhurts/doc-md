@@ -100,6 +100,8 @@
       aria-label="Find or add a label"
       autocapitalize="off"
       autocomplete="off"
+      autocorrect="off"
+      spellcheck="false"
       enterkeyhint="done"
     />
     <button type="button" class="m-icon-btn" aria-label="Add label" disabled={!cleanLabel(draft)} onclick={add}>

@@ -8,7 +8,8 @@ Asked for by Sid during her test of #174. Branch `issue-273-labels-match-while-t
 - [x] Found while trying it: the keyboard's done key would have made a label of the half word typed to find one. Fixed, failing test first
 - [x] Browser at phone size with real clicks and keys
 - [x] 17 deliberate breakages of the new rules: 15 caught, 2 not (the order, the `#tag` rows at the bottom); the tests made stronger, then all caught
-- [ ] iOS simulator: the keyboard under the taller sheet
+- [x] iOS simulator with the made-up notes: the sheet ends at the keyboard, `tes` leaves only `testing`, the ✓ key makes no label, one tap on a match with the keyboard up ticks it. Found: autocorrect was on in the box; switched off, failing test first (that last change is tested, not seen in the simulator)
+- [x] `npm test` 1812 in 86 files, `npm run check` without errors
 - [ ] Pull request #269 (#174) merged first, on Sid's word
 - [ ] Then on her word: push, pull request, TestFlight build, her test (`tasks/user.md`)
 

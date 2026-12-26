@@ -57,7 +57,7 @@ You asked for it while testing #174. It is on its own branch, `issue-273-labels-
 **The test (a minute), once a build has it:**
 1. Hold a card, tap **Labels**, tap the box. **Expected:** the sheet is tall and the keyboard comes up under it.
 2. Type the first letters of a label you have. **Expected:** only labels with these letters, those that start with them first. The box does not move.
-3. Tap **done** on the keyboard. **Expected:** the keyboard goes away and no new label is made. Tap the label you were looking for: it gets a tick.
+3. Tap the blue **✓** on the keyboard. **Expected:** the keyboard goes away and no new label is made. Tap the label you were looking for: it gets a tick.
 4. Type `zebra`. **Expected:** "No label with “zebra”. Tap + to add it." Tap **+**: the label is made. Tap its tick to take it off again.
 5. Close the sheet and open it again. **Expected:** the box is empty and all labels are there.
 

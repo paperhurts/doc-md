@@ -441,6 +441,13 @@ describe("actions on the selection", () => {
       expect(q(".label-fixed")).not.toBeNull();
     });
 
+    it("the keyboard does not correct what is typed: it may be half a word", async () => {
+      await hold("Ideas");
+      await press("Labels");
+      expect(box().getAttribute("autocorrect")).toBe("off");
+      expect(box().getAttribute("spellcheck")).toBe("false");
+    });
+
     it("says so when nothing matches, and how to add it", async () => {
       await hold("Ideas");
       await press("Labels");
