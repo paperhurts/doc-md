@@ -201,6 +201,177 @@ describe("the text of a note", () => {
     expect(noteOf("text")).toBe("A sentence that was selected on a page.\nAnd its second line.\n");
   });
 
+  describe("a text that the box and an attachment hold in two forms (#271)", () => {
+    const LINES = "Three things to pack:\nA lamp for the evenings.\nA map of the coast.\nAnd a second pair of shoes.";
+    const MARKED = LINES.replace(/\n/g, "\n\uFFFC");
+    const note = (fields: Partial<ShareItem>) => shareNoteText({ ...item("text"), text: LINES, sourceText: LINES, texts: [], ...fields }, []);
+
+    it("arrives once, without the marks iOS leaves where a picture or a button stood", () => {
+      expect(noteOf("text-with-placeholders")).toBe(`${LINES}\n`);
+    });
+
+    it.each([
+      ["the box started without the marks", LINES],
+      ["it started with them", MARKED],
+      ["nobody knows what it started with", ""],
+    ])("whatever the box started with: %s", (_, sourceText) => {
+      expect(note({ sourceText, texts: [MARKED] })).toBe(`${LINES}\n`);
+      // Shown in the box as it was attached
+      expect(note({ text: MARKED, sourceText, texts: [MARKED] })).toBe(`${LINES}\n`);
+    });
+
+    it("a box that was changed before Save is what is kept", () => {
+      expect(note({ text: "Only the lamp", texts: [MARKED] })).toBe("Only the lamp\n");
+    });
+
+    it.each([
+      ["Windows line endings", LINES.replace(/\n/g, "\r\n")],
+      ["old Mac line endings", LINES.replace(/\n/g, "\r")],
+      ["Unicode's line separator", LINES.replace(/\n/g, "\u2028")],
+      ["Unicode's paragraph separator", LINES.replace(/\n/g, "\u2029")],
+      ["the next-line character", LINES.replace(/\n/g, "\u0085")],
+      ["white space at the ends of lines", LINES.replace(/\n/g, " \t\n")],
+      ["no-break spaces", LINES.replace(/ /g, "\u00A0")],
+      ["a zero-width space", LINES.replace(/\n/g, "\n\u200B")],
+      ["a word joiner", LINES.replace(/\n/g, "\n\u2060")],
+      ["a byte order mark", LINES.replace(/\n/g, "\n\uFEFF")],
+    ])("differs only in %s", (_, other) => {
+      expect(note({ sourceText: "", texts: [other] })).toBe(`${LINES}\n`);
+      // The box was changed, whichever of the two copies has the difference
+      expect(note({ text: "Mine", sourceText: LINES, texts: [other] })).toBe("Mine\n");
+      expect(note({ text: "Mine", sourceText: other, texts: [LINES] })).toBe("Mine\n");
+    });
+
+    it("a text that is kept is kept as it is, but for the marks", () => {
+      // Two spaces at a line's end are a line break in markdown
+      const other = "One  \ntwo\u00A0three\r\nfour\u200B";
+      expect(note({ text: "Mine", texts: [`\uFFFC${other}`] })).toBe(`Mine\n\n${other}\n`);
+      expect(note({ text: `\uFFFC${other}` })).toBe(`${other}\n`);
+    });
+
+    describe("several texts, which the sheet shows one under the other", () => {
+      const both = { sourceText: "First text\nSecond text", texts: ["First text", "Second text"] };
+
+      it("arrive once", () => {
+        expect(note({ ...both, text: both.sourceText })).toBe("First text\nSecond text\n");
+        expect(note({ ...both, text: `Mine\n${both.sourceText}` })).toBe("Mine\nFirst text\nSecond text\n");
+      });
+
+      it("one that was taken out of the box stays out", () => {
+        expect(note({ ...both, text: "First text" })).toBe("First text\n");
+        expect(note({ ...both, text: "Mine" })).toBe("Mine\n");
+      });
+
+      it("with marks, white space around them and an empty one between", () => {
+        const texts = ["\uFFFCFirst text \n\n", " \n", "    Second\n\uFFFCtext\n"];
+        const sourceText = [texts[0], texts[2]].join("\n").replace(/\uFFFC/g, "");
+        expect(note({ text: "Mine", sourceText, texts })).toBe("Mine\n");
+      });
+
+      it("one the box did not hold is kept, before or between those it held", () => {
+        expect(note({ ...both, text: "Mine", texts: ["Third", ...both.texts] })).toBe("Mine\n\nThird\n");
+        expect(note({ ...both, text: "Mine", texts: ["First text", "Third", "Second text"] })).toBe("Mine\n\nThird\n");
+      });
+
+      it("one that is the whole box is not kept, wherever it stands", () => {
+        expect(note({ ...both, text: "Mine", texts: ["First text", both.sourceText] })).toBe("Mine\n");
+      });
+
+      it("in a box that starts with a line of its own, such as a title", () => {
+        const quote = { sourceText: "Page title\nA quote", texts: ["A quote"], urls: ["https://example.com/p"] };
+        expect(note({ ...quote, text: quote.sourceText })).toBe("Page title\nA quote\n\n<https://example.com/p>\n");
+        expect(note({ ...quote, text: "Page title" })).toBe("Page title\n\n<https://example.com/p>\n");
+      });
+
+      it("when one of them begins like another", () => {
+        const texts = ["Milk", "Milk\nEggs", "Bread"];
+        expect(note({ text: "Milk\nEggs\nBread", sourceText: "Milk\nEggs\nBread", texts })).toBe("Milk\nEggs\nBread\n");
+      });
+
+      it.each([
+        ["indented", "First text\n    Second text"],
+        ["with an empty line", "First text\n\nSecond text"],
+      ])("one that the box shows line for line, but %s, is not another text", (_, attached) => {
+        expect(note({ ...both, text: both.sourceText, texts: [attached] })).toBe("First text\nSecond text\n");
+      });
+
+      it("one with a line that the box did not show is kept whole", () => {
+        expect(note({ ...both, text: "Mine", texts: ["First text\nMore"] })).toBe("Mine\n\nFirst text\nMore\n");
+      });
+
+      it("only whole lines count: the start of a line in the box is another text", () => {
+        expect(note({ text: "Mine", sourceText: "First text", texts: ["First"] })).toBe("Mine\n\nFirst\n");
+      });
+    });
+
+    it("an emptied box beside a page with a title leaves the link alone", () => {
+      const page = { sourceText: "Ten ways to fold a map", texts: ["Ten ways to fold a map"], urls: ["https://example.com/maps"] };
+      expect(note({ ...page, text: "" })).toBe("[Ten ways to fold a map](https://example.com/maps)\n");
+    });
+
+    it.each([["tel:+15550100"], ["mailto:a@example.com"]])("an address that is not a web address, and the same as text: %s", (address) => {
+      expect(note({ text: address, sourceText: address, texts: [address], urls: [address, address] })).toBe(`\`${address}\`\n`);
+      expect(note({ text: "Mine", sourceText: "", texts: [address], urls: [address] })).toBe(`Mine\n\n\`${address}\`\n`);
+    });
+
+    it("an address of a few thousand characters is still a link; one of a hundred thousand is only text", () => {
+      const long = (n: number) => `https://example.com/?q=${"x".repeat(n)}`;
+      expect(webAddress(long(8_000))).toBe(long(8_000));
+      expect(webAddress(long(100_000))).toBeNull();
+    });
+
+    it.each([
+      ["an accent in two characters", "https://example.com/cafe\u0301"],
+      ["a zero-width space", "https://example.com/a\u200Bb"],
+      ["a no-break space", "https://example.com/a\u00A0b"],
+    ])("an address with %s is still the address of its link", (_, address) => {
+      expect(note({ text: address, sourceText: address, urls: [address] })).toBe(`<${new URL(address).href}>\n`);
+      expect(note({ text: "Mine", sourceText: "", texts: [address], urls: [address] })).toBe(`Mine\n\n<${new URL(address).href}>\n`);
+    });
+
+    it.each([
+      ["a word", LINES.replace("lamp", "tent")],
+      ["a capital", LINES.replace("A map", "a map")],
+      ["an indented line", LINES.replace("\nA map", "\n    A map")],
+      ["an empty line", LINES.replace("\nA map", "\n\nA map")],
+    ])("differs in %s: both are kept", (_, attached) => {
+      expect(note({ sourceText: "", texts: [attached] })).toBe(`${LINES}\n\n${attached}\n`);
+    });
+
+    it("a share of nothing but such marks is empty, and beside a picture they add nothing", () => {
+      const json = (fields: object) => JSON.stringify({ version: 1, created: Date.UTC(2026, 11, 22), ...fields });
+      expect(parseShareItem("20261222T160000000Z-ffffffff", json({ text: " \uFFFC\n", texts: ["\uFFFC"] }))).toBe("empty");
+      const picture = parseShareItem("20261222T160000000Z-ffffffff", json({ texts: ["\uFFFC"], pictures: ["1.jpg"] }));
+      expect(shareNoteText(picture as ShareItem, ["![](x)"])).toBe("![](x)\n");
+    });
+
+    it("thousands of attached texts do not stop the app either", () => {
+      const texts = Array.from({ length: 5_000 }, (_, i) => `Line ${i}`);
+      const began = performance.now();
+      expect(note({ text: "Mine", sourceText: texts.join("\n"), texts })).toBe("Mine\n");
+      expect(performance.now() - began).toBeLessThan(1000);
+    });
+
+    // Long enough that a slow way of comparing fails here, short enough that it does not hang
+    it.each([
+      ["spaces", `a${" ".repeat(60_000)}b`],
+      ["accents", `a${"\u0315".repeat(30_000)}${"\u0316".repeat(30_000)}`],
+      ["short lines", `${"a\n".repeat(30_000)}b`],
+      ["accents in what looks like an address", `https://a${"\u0315".repeat(30_000)}${"\u0316".repeat(30_000)}`],
+    ])("a very long run of %s does not stop the app", (_, long) => {
+      const began = performance.now();
+      const written = note({ text: long, sourceText: long, texts: [`${long}\uFFFC`, long] });
+      expect(performance.now() - began).toBeLessThan(1000);
+      // Not toBe on the texts: showing how two such texts differ takes minutes
+      expect(written === `${long}\n`).toBe(true);
+    });
+
+    it("a page's title with such a mark is still its title", () => {
+      const page = { text: "\uFFFCTen ways to fold a map", sourceText: "\uFFFCTen ways to fold a map", urls: ["https://example.com/maps"] };
+      expect(note(page)).toBe("[Ten ways to fold a map](https://example.com/maps)\n");
+    });
+  });
+
   it("a picture alone", () => {
     expect(noteOf("picture", ["jpg"])).toBe("![](attachments/shared-20261222T154901000Z-4e5f6071-1.jpg)\n");
   });

@@ -144,6 +144,18 @@ describe("what is typed in a sticky note", () => {
     expect(document.querySelector("[role=status]")).toBeNull();
   });
 
+  it("names one copy once, if another program writes the very same text a second time (#263)", async () => {
+    const theirs = "theirs " + editor().state.doc.toString();
+    for (const word of ["mine ", "more "]) {
+      type(word);
+      const typed = editor().state.doc.toString();
+      mockBackend.setExternal(WELCOME, theirs);
+      await vi.waitFor(async () => expect(await mockBackend.readFile(WELCOME)).toBe(typed), 4000);
+    }
+    flushSync();
+    expect(document.querySelector("[role=status]")!.textContent!.match(/conflict from elsewhere/g)).toHaveLength(1);
+  });
+
   it("the same, found by the last save before it is un-stuck: it stays until that was read (#263)", async () => {
     type("mine ");
     const typed = editor().state.doc.toString();

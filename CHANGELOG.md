@@ -47,6 +47,7 @@
 - **Deleting or renaming a link in the file list touches only the link** (#218), not the folder it points to. And no path leads out of the vault by way of a `/` in Windows' long form (#231).
 - **A save that breaks off leaves the note as it was** (#212). With a full disk, half a note could be left, and the next save made that final.
 - **A save that fails is always said, and tried again** (#215, #238, #257): also with Ctrl+S, when pinning, archiving or labelling, and when the window is closed to the tray. Once per failure, not twice; and a screenshot that is already in the open daily note is no longer called "not added".
+- **Phone: a text shared from another app arrives once** (#271). Text from Gemini could stand in the note twice: the phone hands it over in two copies that look the same but differ in a character nobody sees. That character no longer gets into the note either. Several texts shared at once arrive once, too, and one that you delete from the share card stays out. So does a phone number or mail address that an app hands over in two ways.
 - **Phone: a new note that only has a title is kept** (#213), also when you put the app away while the cursor is still in the title. It was thrown away.
 - **Phone: only a title that you type renames a note** (#254). Opening a note called `C# notes` and going back renamed it, and going back could undo a rename from another device.
 - **Phone: deleting a new, empty note** can no longer take the next new note with it (#255).

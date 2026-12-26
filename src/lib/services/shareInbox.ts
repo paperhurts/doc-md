@@ -54,6 +54,11 @@ export const MAX_SHARE_PICTURE_BYTES = MAX_FILE_BYTES;
 export const MAX_PICTURE_TRIES = 2;
 /** A page title longer than this is treated as text, not as a link's label. */
 const MAX_TITLE_LENGTH = 300;
+/**
+ * A longer text is not read as an address. Working out the host takes far
+ * longer than its length would say when it is made of accents.
+ */
+const MAX_ADDRESS_LENGTH = 10_000;
 /** How many numbered names are tried when the note's name is taken. */
 const MAX_NAME_TRIES = 50;
 
@@ -171,6 +176,7 @@ const ADDRESS_ESCAPES: Record<string, string> = {
  * the markdown it sits in. A server reads the encoded form the same way.
  */
 export function webAddress(raw: string): string | null {
+  if (raw.length > MAX_ADDRESS_LENGTH) return null;
   let url: URL;
   try {
     url = new URL(raw.trim());
@@ -215,44 +221,80 @@ function literal(text: string): string {
   return `${fence}${pad}${flat}${pad}${fence}`;
 }
 
+/**
+ * A shared text as it goes into a note: without U+FFFC, which iOS leaves in a
+ * text where a picture or a button stood (#271). It stands for something that
+ * was not shared, and shows as nothing or as a small box.
+ */
+const withoutPlaceholders = (text: string) => text.replace(/\uFFFC/g, "").trim();
+
+/**
+ * A text without what nobody can see: equal for two copies of one text that
+ * came by different ways. The sheet's text box, for one, drops placeholders
+ * that the attachment still has (#271). Only for comparing: a note gets the
+ * text itself. Anything that shows inside it (a word, an indent, an empty
+ * line) counts.
+ *
+ * The text is whatever another app sent, so every step takes time in
+ * proportion to its length. Two that do not, on a very long run of spaces or
+ * of accents: `/\s+$/gm` and `normalize("NFC")`.
+ */
+function asSeen(text: string): string {
+  return withoutPlaceholders(text)
+    .replace(/\r\n?|[\u0085\u2028\u2029]/g, "\n")
+    .replace(/[\u200B\u2060\uFEFF]/g, "")
+    .replace(/\u00A0/g, " ")
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .join("\n")
+    .trim();
+}
+
+/** The lines of a text that say something, without their indents. */
+const linesSeen = (text: string) =>
+  asSeen(text)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+
 /** The paragraphs of an item's note, without its pictures. */
 function shareParagraphs(item: ShareItem): string[] {
-  const own = item.text.trim();
-  const source = item.sourceText.trim();
-  const links: string[] = [];
-  const notLinks: string[] = [];
+  const own = withoutPlaceholders(item.text);
+  const source = withoutPlaceholders(item.sourceText);
+  const links = new Set<string>();
+  const notLinks = new Set<string>();
   for (const raw of item.urls) {
     const address = webAddress(raw);
-    if (address) {
-      if (!links.includes(address)) links.push(address);
-    } else if (raw.trim()) {
-      notLinks.push(raw.trim());
-    }
+    if (address) links.add(address);
+    else if (raw.trim()) notLinks.add(raw.trim());
   }
 
   // What the other app put into the box is the page's title when there is
   // one page to name: one link, one line
   const title =
-    links.length === 1 && source && !source.includes("\n") && source.length <= MAX_TITLE_LENGTH && !webAddress(source)
+    links.size === 1 && source && !source.includes("\n") && source.length <= MAX_TITLE_LENGTH && !webAddress(source)
       ? source
       : "";
 
   const paragraphs: string[] = [];
-  const add = (text: string) => {
-    const trimmed = text.trim();
-    // The box, the title and an attachment often hold the same words: once is enough
-    if (trimmed && trimmed !== title && !paragraphs.includes(trimmed) && !links.includes(webAddress(trimmed) ?? "")) {
-      paragraphs.push(trimmed);
-    }
+  // The box, the title and an attachment often hold the same words: once is enough
+  const seen = new Set(["", asSeen(title)]);
+  const add = (raw: string) => {
+    const text = withoutPlaceholders(raw);
+    const key = asSeen(text);
+    // The address as it came, not the key: the links were made from that, too
+    if (seen.has(key) || links.has(webAddress(text) ?? "") || notLinks.has(text)) return;
+    seen.add(key);
+    paragraphs.push(text);
   };
   add(own);
-  // An attached text that is what the box started with was there to be edited
-  for (const text of item.texts) if (text.trim() !== source) add(text);
+  // An attached text that the box started with was there to be edited. Line by
+  // line: several stand in it one under the other (`showAttachedText` in the
+  // extension), and other apps put a title above
+  const shown = new Set(linesSeen(source));
+  for (const text of item.texts) if (!linesSeen(text).every((line) => shown.has(line))) add(text);
   // An attached address that is not a web address is shown, never linked
-  for (const address of notLinks) {
-    const shown = literal(address);
-    if (!paragraphs.includes(shown)) paragraphs.push(shown);
-  }
+  for (const address of notLinks) paragraphs.push(literal(address));
   // A link with no title stands in angle brackets: whatever the address
   // holds (`_`, `*`, `~`), it is read as an address and nothing else
   for (const link of links) paragraphs.push(title ? `[${linkLabel(title)}](${link})` : `<${link}>`);
