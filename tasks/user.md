@@ -50,9 +50,9 @@ You found it on 2026-12-25. The phone hands a shared text to doc-md in two copie
 
 ---
 
-# #273: the Labels list shows what matches while you type. Your test passed (2026-12-26); its pull request merges on your word
+# #273: the Labels list shows what matches while you type. Done: your test passed, merged as pull request #274 (2026-12-26)
 
-You asked for it while testing #174. It is on its own branch, `issue-273-labels-match-while-typing`. Your phone has it already, with TestFlight build 0.3.0.14.
+You asked for it while testing #174. Your phone has it already, with TestFlight build 0.3.0.14.
 
 **The test you did** (build 0.3.0.14):
 1. Hold a card, tap **Labels**, tap the box. **Expected:** the sheet is tall and the keyboard comes up under it.

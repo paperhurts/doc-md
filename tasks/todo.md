@@ -13,7 +13,7 @@ Asked for by Sid during her test of #174. Branch `issue-273-labels-match-while-t
 - [x] Pushed, and TestFlight build 0.3.0.14 started from this branch, on her word ("yes, push it and start testflight", 2026-12-26). It is 0.3.0.13 plus this
 - [x] Her test (`tasks/user.md`): "all tests passed" (2026-12-26, TestFlight 0.3.0.14)
 - [x] Pull request #269 (#174) merged first, on her word ("merge it", 2026-12-26); `main` merged in here, no conflict
-- [ ] The pull request for this one merges on her word
+- [x] Pull request #274, merged on her word ("Yes", 2026-12-26)
 
 ## 2026-12-24: #174, select several notes, part 1 (the phone). DONE, merged as pull request #269 (2026-12-26)
 

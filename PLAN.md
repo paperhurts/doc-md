@@ -222,7 +222,7 @@ Design + rationale: `docs/MOBILE.md`. Tauri 2 iOS reusing the Svelte frontend; C
 45. Select several notes at once to delete, archive, pin or label them (#174): phone home grid and the file tree. Depends on 36 (home grid, press and hold). Related: #140 (pictures a deleted note leaves behind). Asked for by Sid while tidying up after the Keep import. **Part 1, the phone: done 2026-12-26**, merged as pull request #269. Part 2, the computer (file list, moving, Recently deleted from the palette): open
 46. Sync: a folder renamed only in its capitals never arrives on a Mac (#184). Older bug, found by the review of #174; depends on 37 (sync)
 47. Phone: in a search, notes that match equally well change places after a label or pin change (#268). Small; depends on 45
-48. Phone: the Labels sheet shows matching labels while you type (#273). Small; depends on 45 (merged). Built, Sid's test passed 2026-12-26; its pull request merges on her word
+48. Phone: the Labels sheet shows matching labels while you type (#273). Small; depends on 45 (merged). **Done 2026-12-26**, Sid's test passed, merged as pull request #274
 
 ```
 35 M1 foundation ──┬──► 39 M5 photos
