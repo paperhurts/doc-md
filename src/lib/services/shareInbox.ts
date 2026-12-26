@@ -227,18 +227,41 @@ const withoutPlaceholders = (text: string) => text.replace(/\uFFFC/g, "").trim()
  * came by different ways. The sheet's text box, for one, drops placeholders
  * that the attachment still has (#271). Only for comparing: a note gets the
  * text itself. Anything that shows (a word, an indent, an empty line) counts.
+ *
+ * The text is whatever another app sent, so every step takes time in
+ * proportion to its length. Two that do not, on a very long run of spaces or
+ * of accents: `/\s+$/gm` and `normalize("NFC")`.
  */
 function asSeen(text: string): string {
   return withoutPlaceholders(text)
-    .normalize("NFC")
     .replace(/\r\n?|[\u0085\u2028\u2029]/g, "\n")
-    .replace(/[\u200B\uFEFF]/g, "")
+    .replace(/[\u200B\u2060\uFEFF]/g, "")
     .replace(/\u00A0/g, " ")
-    // Line by line, not /\s+$/gm: that takes for ever on a very long run of spaces
     .split("\n")
     .map((line) => line.trimEnd())
     .join("\n")
     .trim();
+}
+
+/**
+ * What the box already held when the sheet opened, as `asSeen` gives it: its
+ * whole text, and each attached text that stands in it. Several stand in it one under the other
+ * (`showAttachedText` in the extension), so the box is read from its start,
+ * text by text; one that is not at the next place was not in it.
+ */
+function textsInBox(source: string, attached: string[]): string[] {
+  const box = asSeen(source);
+  const found = [box];
+  let at = 0;
+  for (const text of attached.map(asSeen)) {
+    const end = at + text.length;
+    // To the end of a line: "First" is not in a box that says "First text"
+    if (!text || !box.startsWith(text, at) || (end < box.length && box[end] !== "\n")) continue;
+    found.push(text);
+    at = end;
+    while (at < box.length && /\s/.test(box[at])) at++;
+  }
+  return found;
 }
 
 /** The paragraphs of an item's note, without its pictures. */
@@ -266,15 +289,17 @@ function shareParagraphs(item: ShareItem): string[] {
   const paragraphs: string[] = [];
   // The box, the title and an attachment often hold the same words: once is enough
   const seen = new Set(["", asSeen(title)]);
-  const add = (text: string) => {
+  const add = (raw: string) => {
+    const text = withoutPlaceholders(raw);
     const key = asSeen(text);
-    if (seen.has(key) || links.includes(webAddress(key) ?? "")) return;
+    // The address as it came, not the key: the links were made from that, too
+    if (seen.has(key) || links.includes(webAddress(text) ?? "")) return;
     seen.add(key);
-    paragraphs.push(withoutPlaceholders(text));
+    paragraphs.push(text);
   };
   add(own);
-  // An attached text that is what the box started with was there to be edited
-  seen.add(asSeen(source));
+  // An attached text that the box started with was there to be edited
+  for (const text of textsInBox(source, item.texts)) seen.add(text);
   for (const text of item.texts) add(text);
   // An attached address that is not a web address is shown, never linked
   for (const address of notLinks) {

@@ -1,3 +1,14 @@
+# #271: text shared from Gemini arrived twice. Fixed (2026-12-26); your test needs the next phone build
+
+You found it on 2026-12-25. The phone hands a shared text to doc-md in two copies. They looked the same, but one had invisible characters where Gemini shows pictures or buttons, so doc-md took them for two texts. Now it compares what one can see, and keeps those characters out of the note.
+
+**The test (a minute), once the phone has a build with #271:**
+1. In Gemini, open an answer with several paragraphs → Share → doc-md → Save.
+2. Open doc-md. **Expected:** a new note with the text once, and no small boxes at the start of lines.
+3. Share another answer, but type a line of your own in the box, above the text. **Expected:** your line and the text, once.
+
+**Notes you already have are not changed.** On 2026-12-26 both of the notes you tagged `doc-md-bug` still held the text twice, on GitHub and on the PC: delete one copy in each. If the phone already shows only one, tell Claude: then your change has not reached GitHub, and that would be another fault.
+
 # #185 to #270: the fixes for the computer app, sync and the phone since #182 (2026-12-24). Merged as pull requests #260 and #267. The installer for your PC is ready; running it is yours
 
 After #182 you said: file everything you find and fix it. Seventy-two faults were found and filed; all are fixed but one (#196, Cmd+Q on a Mac). Merged on your word (pull request #260). Your installed doc-md is unchanged until you run the installer.

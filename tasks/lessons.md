@@ -275,3 +275,9 @@ The steps I had written for Sid could not all be done: a new board has no card t
 
 ## 2026-12-24 — "The field is missing" says only that no version so far has written it
 For #262 I took a record without `leftOut` for that of the old version. The version in between, whose installer lay ready on the same PC, adds this field to a record that it otherwise takes over as it is: after it, the fix would never have run where it was needed. My test had the record of the old version only. **Rule:** when a fix goes by what an older version left behind, write down every version that may have run in between, in the order in which they are installed, and test the record after each. A field that only the fixing version writes is the safe sign.
+
+## 2026-12-26: Build the rule the evidence asks for, and know what it costs
+- The two copies in #271 differed in one character. The first fix also brought accents into one spelling, "to be safe". That guess took seconds on a made-up text (`normalize` is slow on long runs of accents) and made an address miss its own link. A review found it, not the tests.
+- **Rule:** each normalising step needs a reason from real data or from the issue. On text that comes from outside, check how its time grows (double the length, measure again).
+- **Rule:** a test on very long texts compares with `===` inside `toBe(true)`. If `toBe` on the texts fails, Vitest works out the difference for minutes, and the run hangs instead of failing.
+- **Rule:** when rules are undone to see tests fail, first run it with nothing undone. Mine reported "caught" for the wrong reason until the unchanged code passed in the same set-up.
