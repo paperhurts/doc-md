@@ -6,6 +6,7 @@
 //! comparing: what they lead to is not part of the item.
 
 use crate::commands::files::is_skipped_name;
+use crate::sync::files::only_in_icloud;
 use std::fs;
 use std::io::{Error, ErrorKind, Read, Result};
 use std::path::Path;
@@ -46,6 +47,34 @@ pub fn shown_files(dir: &Path) -> Vec<String> {
     let mut out = Vec::new();
     walk(dir, "", &mut out);
     out
+}
+
+/// True if there is a file in the folder `dir` that `shown_files` leaves out,
+/// so that nobody takes the folder for an empty one. Not for what the system
+/// itself puts into folders.
+pub fn has_hidden_files(dir: &Path) -> bool {
+    fn walk(dir: &Path, hidden: bool) -> bool {
+        fs::read_dir(dir).into_iter().flatten().flatten().any(|entry| {
+            let path = entry.path();
+            let name = entry.file_name();
+            // One that cannot be written as text is not shown either
+            let hidden = hidden || name.to_str().is_none_or(is_skipped_name);
+            match fs::symlink_metadata(&path) {
+                Ok(meta) if meta.is_dir() => walk(&path, hidden),
+                _ => hidden && name != ".DS_Store" && !is_companion(&path),
+            }
+        })
+    }
+    walk(dir, false)
+}
+
+/// True if part of the folder `dir` is only in iCloud (`files::only_in_icloud`):
+/// what is here is a stand-in, and moved out of iCloud Drive it leads nowhere.
+pub fn is_partly_in_icloud(dir: &Path) -> bool {
+    fs::read_dir(dir).into_iter().flatten().flatten().any(|entry| {
+        let is_dir = fs::symlink_metadata(entry.path()).is_ok_and(|meta| meta.is_dir());
+        entry.file_name().to_str().and_then(only_in_icloud).is_some() || (is_dir && is_partly_in_icloud(&entry.path()))
+    })
 }
 
 /// True for `._Plan.md` beside `Plan.md`: on a volume that has no room for
@@ -158,9 +187,13 @@ fn copy_link(from: &Path, to: &Path) -> Result<()> {
     }
 }
 
-/// `fs::remove_dir_all`, also where macOS keeps companions (`is_companion`).
-/// It removes them together with their files, and `remove_dir_all` gives up
-/// halfway when something from its list is gone. So they go first.
+/// `fs::remove_dir_all`, for a folder that is to go whatever is in it. If that
+/// does not work at first, what protects things from their own owner is taken
+/// off, and it is tried once more (`make_removable`).
+///
+/// Also where macOS keeps companions (`is_companion`): it removes them together
+/// with their files, and `remove_dir_all` gives up halfway when something from
+/// its list is gone. So they go first.
 pub fn remove_folder(dir: &Path) -> Result<()> {
     fn remove_companions(dir: &Path) {
         for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -172,10 +205,57 @@ pub fn remove_folder(dir: &Path) -> Result<()> {
             }
         }
     }
-    if cfg!(target_os = "macos") && fs::symlink_metadata(dir)?.is_dir() {
-        remove_companions(dir);
+    let is_dir = fs::symlink_metadata(dir)?.is_dir();
+    let remove = || {
+        if cfg!(target_os = "macos") && is_dir {
+            remove_companions(dir);
+        }
+        fs::remove_dir_all(dir)
+    };
+    remove().or_else(|_| {
+        make_removable(dir);
+        remove()
+    })
+}
+
+/// Take off what keeps an owner from removing this, and all that is in it: a
+/// folder that is read-only, on Windows also a file, and "Locked" on a Mac.
+/// What does not work shows when it is removed. Links stay as they are: this
+/// would change what they lead to.
+fn make_removable(path: &Path) {
+    let Ok(meta) = fs::symlink_metadata(path) else { return };
+    if meta.file_type().is_symlink() {
+        return;
     }
-    fs::remove_dir_all(dir)
+    #[cfg(target_os = "macos")]
+    unlock(path, &meta);
+    #[cfg(windows)]
+    if meta.permissions().readonly() {
+        let mut open = meta.permissions();
+        open.set_readonly(false);
+        let _ = fs::set_permissions(path, open);
+    }
+    if meta.is_dir() {
+        // Gives its owner every right to a folder
+        share_as(path, &meta);
+        for entry in fs::read_dir(path).into_iter().flatten().flatten() {
+            make_removable(&entry.path());
+        }
+    }
+}
+
+/// Take off "Locked" (`is_locked`), where its owner may.
+#[cfg(target_os = "macos")]
+fn unlock(path: &Path, meta: &fs::Metadata) {
+    use std::os::unix::ffi::OsStrExt;
+    let flags = std::os::macos::fs::MetadataExt::st_flags(meta);
+    let open = flags & !(libc::UF_IMMUTABLE | libc::UF_APPEND);
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else { return };
+    if open != flags {
+        // SAFETY: `path` ends with a NUL and lives until after the call, which
+        // only reads it
+        unsafe { libc::chflags(path.as_ptr(), open) };
+    }
 }
 
 /// True if everything at `original` is at `copy` as well, byte for byte. The

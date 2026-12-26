@@ -61,7 +61,7 @@ fileTreeStore.start();
 beforeEach(async () => {
   localStorage.clear();
   resetMock();
-  deletedStore.resetForTests();
+  deletedStore.reset();
   fileTreeStore.reset();
   while (dialogStore.current) dialogStore.cancel();
   vaultStore.vault = null;

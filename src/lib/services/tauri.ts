@@ -73,7 +73,11 @@ export async function writeBinaryFile(filePath: string, contentsBase64: string):
   return await invoke("write_binary_file", { filePath, contentsBase64 });
 }
 
-export async function deleteFile(filePath: string): Promise<void> {
+/**
+ * Delete a file or a folder for good. False if part of a folder is still on
+ * the disk, out of sight: it goes when the vault is opened again.
+ */
+export async function deleteFile(filePath: string): Promise<boolean> {
   if (!isTauri()) return mockBackend.deleteFile(filePath);
   return await invoke("delete_file", { filePath });
 }
@@ -101,7 +105,7 @@ export async function deletedRestore(ids: string[]): Promise<DeletedOutcome[]> {
   return await invoke("deleted_restore", { ids });
 }
 
-/** Delete entries of Recently deleted for good. Resolves to how many went. */
+/** Delete entries of Recently deleted for good. Resolves to how many are not, or not all, off the disk. */
 export async function deletedRemove(ids: string[]): Promise<number> {
   if (!isTauri()) return mockBackend.deletedRemove(ids);
   return await invoke("deleted_remove", { ids });

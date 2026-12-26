@@ -120,9 +120,12 @@ export function stillThere(tree: VaultEntry[], selected: Paths): Paths {
   return now.size === selected.size ? selected : now;
 }
 
-/** How many files go with `entries`: those in the folders, and the files themselves. */
+/** True for a folder that goes with everything in it. What a link leads to stays. */
+export const isRealFolder = (entry: VaultEntry) => entry.is_dir && !entry.is_link;
+
+/** How many files go with `entries`: those in the folders, the files themselves, and links as one each. */
 export function countFiles(entries: VaultEntry[]): number {
-  return collectFiles(entries).length;
+  return entries.reduce((sum, entry) => sum + (isRealFolder(entry) ? countFiles(entry.children ?? []) : 1), 0);
 }
 
 /** True if a picture is among `entries`, or in one of the folders. */

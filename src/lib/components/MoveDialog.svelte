@@ -6,7 +6,7 @@
   import type { VaultEntry } from "../types";
   import { vaultStore } from "../stores/vault.svelte";
   import { dialogStore } from "../stores/dialogs.svelte";
-  import { nameEntries, notMovedText } from "../services/deleted";
+  import { nameEntries, notDoneText } from "../services/deleted";
   import { rememberFocus } from "../services/focusReturn";
   import { hasPictures, matchingTargets, moveTargets, type MoveTarget } from "../services/treeSelection";
 
@@ -41,7 +41,7 @@
     const paths = entries.map((entry) => entry.path);
     onclose();
     const { failed } = await vaultStore.moveEntries(paths, target.path);
-    if (failed.length > 0) await dialogStore.alert(notMovedText(failed));
+    if (failed.length > 0) await dialogStore.alert(notDoneText("moved", failed));
   }
 
   function step(by: number) {

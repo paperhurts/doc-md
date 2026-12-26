@@ -1,5 +1,5 @@
 use super::vault::{entry_within, resolve_within, VaultState};
-use crate::copy_tree::remove_folder;
+use crate::deleted::remove_whole;
 use crate::sync::files::{read_text, save_over, write_atomic, write_new, NewFileError, Saved};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -16,6 +16,10 @@ pub struct VaultEntry {
     /// the platform could not report it. The phone's home grid sorts by it,
     /// and the frontend uses it to re-read only the notes that changed.
     pub modified: Option<u64>,
+    /// A link: `children` are those of the folder it leads to, and stay where
+    /// they are when it is deleted. Only named in the answer if it is one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_link: bool,
     pub children: Option<Vec<VaultEntry>>,
 }
 
@@ -81,6 +85,7 @@ fn build_tree(dir: &Path, shown: &Path, depth: usize) -> Result<Option<Vec<Vault
             path: shown.to_string_lossy().to_string(),
             is_dir,
             modified,
+            is_link: entry.file_type().is_ok_and(|kind| kind.is_symlink()),
             children,
         });
     }
@@ -231,19 +236,21 @@ pub async fn write_binary_file(
     write_atomic(&validated, &decode_base64(&contents_base64)?, None)
 }
 
+/// Delete a file or folder for good. False if part of a folder is still on the
+/// disk, out of sight, and goes when the vault is opened again.
 #[tauri::command]
 pub async fn delete_file(
     app: tauri::AppHandle,
     file_path: String,
     vault_state: tauri::State<'_, VaultState>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let own_data = app.path().app_data_dir().map_err(|e| format!("No app data folder: {}", e))?;
     delete_unless_ours(&vault_state.vault_root().await?, &file_path, &own_data)
 }
 
 /// `delete_within`, but never a folder that doc-md's own data is in, Recently
 /// deleted among it. The vault can be somebody's whole home folder.
-fn delete_unless_ours(vault_root: &Path, path: &str, own_data: &Path) -> Result<(), String> {
+fn delete_unless_ours(vault_root: &Path, path: &str, own_data: &Path) -> Result<bool, String> {
     let entry = entry_within(vault_root, path)?;
     let is_link = fs::symlink_metadata(&entry).is_ok_and(|meta| meta.file_type().is_symlink());
     if !is_link && fs::canonicalize(own_data).is_ok_and(|data| data.starts_with(&entry)) {
@@ -253,8 +260,8 @@ fn delete_unless_ours(vault_root: &Path, path: &str, own_data: &Path) -> Result<
 }
 
 /// Delete a file, a folder with everything in it, or a link. What a link
-/// leads to stays: it may be the only copy (#218).
-fn delete_within(vault_root: &Path, path: &str) -> Result<(), String> {
+/// leads to stays: it may be the only copy (#218). True: all of it is gone.
+fn delete_within(vault_root: &Path, path: &str) -> Result<bool, String> {
     let entry = entry_within(vault_root, path)?;
     let kind = fs::symlink_metadata(&entry).map_err(|e| format!("Delete error: {}", e))?.file_type();
     // Windows removes a link to a folder the way it removes an empty folder
@@ -264,11 +271,11 @@ fn delete_within(vault_root: &Path, path: &str) -> Result<(), String> {
     let folder_link = false;
 
     if folder_link {
-        fs::remove_dir(&entry).map_err(|e| format!("Delete link error: {}", e))
+        fs::remove_dir(&entry).map(|()| true).map_err(|e| format!("Delete link error: {}", e))
     } else if kind.is_dir() {
-        remove_folder(&entry).map_err(|e| format!("Delete dir error: {}", e))
+        remove_whole(&entry).map_err(|e| format!("Delete dir error: {}", e))
     } else {
-        fs::remove_file(&entry).map_err(|e| format!("Delete file error: {}", e))
+        fs::remove_file(&entry).map(|()| true).map_err(|e| format!("Delete file error: {}", e))
     }
 }
 
@@ -374,6 +381,48 @@ pub(crate) mod tests {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(dir, fs::Permissions::from_mode(if forbidden { mode } else { 0o755 })).unwrap();
         }
+    }
+
+    #[test]
+    fn a_folder_is_deleted_whole_or_not_at_all() {
+        let root = fs::canonicalize(unique_temp_dir("whole")).unwrap();
+        let work = root.join("home/Work");
+        fs::create_dir_all(work.join("notes")).unwrap();
+        fs::write(work.join("Plan.md"), "plan").unwrap();
+        fs::write(work.join("notes/Old.md"), "old").unwrap();
+        // Something in it cannot go: here the folder itself, on Windows also a
+        // file that is open in another program
+        #[cfg(windows)]
+        let used = std::os::windows::fs::OpenOptionsExt::share_mode(fs::OpenOptions::new().read(true), 1)
+            .open(work.join("notes/Old.md"))
+            .unwrap();
+        forbid_new(&root.join("home"), true);
+        let result = delete_within(&root, &work.to_string_lossy());
+        forbid_new(&root.join("home"), false);
+        let whole = work.join("Plan.md").exists() && work.join("notes/Old.md").exists();
+        // Root (some containers) is stopped by nothing
+        assert!(if result.is_ok() { !work.exists() } else { whole }, "half of it is gone: {result:?}");
+        #[cfg(windows)]
+        drop(used);
+        delete_within(&root, &work.to_string_lossy()).unwrap();
+        assert_eq!(fs::read_dir(root.join("home")).unwrap().count(), 0, "nothing of ours stays beside it");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_said_to_be_one() {
+        let root = unique_temp_dir("link-listed");
+        fs::create_dir_all(root.join("Real")).unwrap();
+        fs::write(root.join("Real/A.md"), "a").unwrap();
+        std::os::unix::fs::symlink(root.join("Real"), root.join("door")).unwrap();
+        let listed = build_tree(&root, &root, 0).unwrap().unwrap();
+        let seen: Vec<_> = listed.iter().map(|e| (e.name.as_str(), e.is_dir, e.is_link, e.children.as_ref().unwrap().len())).collect();
+        assert_eq!(seen, [("door", true, true, 1), ("Real", true, false, 1)]);
+        // Thousands of files are listed at a time: only a link says what it is
+        let json = serde_json::to_string(&listed).unwrap();
+        assert_eq!(json.matches("is_link").count(), 1, "{json}");
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

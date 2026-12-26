@@ -21,7 +21,7 @@ beforeEach(async () => {
   localStorage.clear();
   resetMock();
   settingsStore.reset();
-  deletedStore.resetForTests();
+  deletedStore.reset();
   while (dialogStore.current) dialogStore.cancel();
   window.history.replaceState(null, "", "/?mobile=1");
   vaultStore.vault = null;
@@ -88,7 +88,7 @@ describe("Undo", () => {
   it("says so when a note could not be put back", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     await deletedStore.deleteNotes([IDEAS]);
-    vi.spyOn(mockBackend, "deletedRestore").mockResolvedValue([{ done: null, error: "no", gone: false, files: [] }]);
+    vi.spyOn(mockBackend, "deletedRestore").mockResolvedValue([{ done: null, error: "no", gone: false, forGood: false, files: [] }]);
     void deletedStore.undo();
     await vi.waitFor(() => expect(dialogStore.current?.title).toContain("could not be put back"));
   });
@@ -129,9 +129,19 @@ describe("the list", () => {
     await deletedStore.load();
     await deletedStore.removeForGood(["1798100000000-000999"]);
     expect(dialogStore.current).toBeNull();
-    vi.spyOn(mockBackend, "deletedRemove").mockResolvedValue(0);
+    vi.spyOn(mockBackend, "deletedRemove").mockResolvedValue(1);
     void deletedStore.removeForGood([deletedStore.notes![0].id]);
     await vi.waitFor(() => expect(dialogStore.current?.title).toContain("1 note could not be deleted for good"));
+  });
+
+  it("says so when a part of it is still on the disk, although it is not in the list", async () => {
+    await deletedStore.deleteNotes([IDEAS]);
+    await deletedStore.load();
+    const real = mockBackend.deletedRemove.bind(mockBackend);
+    vi.spyOn(mockBackend, "deletedRemove").mockImplementation(async (ids) => (await real(ids)) + 1);
+    void deletedStore.removeForGood([deletedStore.notes![0].id]);
+    await vi.waitFor(() => expect(dialogStore.current?.title).toContain("still on the disk"));
+    expect(deletedStore.notes).toEqual([]);
   });
 
   it("a list that cannot be read is not an empty list", async () => {
@@ -174,6 +184,25 @@ describe("deleting from the computer's file list", () => {
     expect(put).not.toHaveBeenCalled();
   });
 
+  it("what is only in use stays, and is not offered to be deleted for good", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(mockBackend, "deletedPut").mockImplementation(async (paths) =>
+      paths.map(() => ({ done: null, error: "Access is denied", gone: false, forGood: false, files: [] })),
+    );
+    const outright = vi.spyOn(mockBackend, "deleteFile");
+    const deleting = deletedStore.deleteEntries(entries(INBOX));
+    await asked();
+    dialogStore.submit();
+    await vi.waitFor(() => expect(dialogStore.current?.title).toContain("Not deleted"));
+    expect(dialogStore.current).toMatchObject({ kind: "alert" });
+    expect(dialogStore.current?.title).toContain("inbox: Access is denied. If another program uses it, close it there");
+    dialogStore.submit();
+    await deleting;
+    expect(dialogStore.current).toBeNull();
+    expect(outright).not.toHaveBeenCalled();
+    expect(await exists(BOOKS)).toBe(true);
+  });
+
   it.each([
     ["no", false],
     ["yes", true],
@@ -182,7 +211,7 @@ describe("deleting from the computer's file list", () => {
     const real = mockBackend.deletedPut.bind(mockBackend);
     vi.spyOn(mockBackend, "deletedPut").mockImplementation(async (paths) =>
       (await real(paths.filter((path) => path !== INBOX))).concat(
-        paths.filter((path) => path === INBOX).map(() => ({ done: null, error: "it is too big", gone: false, files: [] })),
+        paths.filter((path) => path === INBOX).map(() => ({ done: null, error: "it is too big", gone: false, forGood: true, files: [] })),
       ),
     );
     const outright = vi.spyOn(mockBackend, "deleteFile");
@@ -199,6 +228,27 @@ describe("deleting from the computer's file list", () => {
     expect(await exists(BOOKS)).toBe(!agree);
     expect(outright.mock.calls).toEqual(agree ? [[INBOX]] : []);
     expect(deletedStore.undoCount, "the other one can still be undone").toBe(1);
+  });
+});
+
+describe("another vault", () => {
+  it("Undo is not offered there: what was deleted is in the list of the one before", async () => {
+    await deletedStore.deleteNotes([IDEAS]);
+    await deletedStore.load();
+    expect(deletedStore.undoCount).toBe(1);
+    await vaultStore.openVault("C:\\other-vault");
+    expect([deletedStore.undoCount, deletedStore.notes]).toEqual([0, null]);
+  });
+
+  it("nor when the delete ends after it was opened", async () => {
+    const real = vaultStore.deleteNotes.bind(vaultStore);
+    vi.spyOn(vaultStore, "deleteNotes").mockImplementation(async (paths) => {
+      const answer = await real(paths);
+      await vaultStore.openVault("C:\\other-vault");
+      return answer;
+    });
+    await deletedStore.deleteNotes([IDEAS]);
+    expect(deletedStore.undoCount).toBe(0);
   });
 });
 

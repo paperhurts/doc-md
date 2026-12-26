@@ -11,7 +11,8 @@ import {
   describeItem,
   failedText,
   forGoodInsteadQuestion,
-  notMovedText,
+  kindOf,
+  notDoneText,
   nounFor,
   removeQuestion,
 } from "./deleted";
@@ -22,6 +23,7 @@ const note = (over: Partial<DeletedNote> = {}): DeletedNote => ({
   id: "1798100000000-000001",
   kind: "note",
   files: 1,
+  hidden: false,
   path: "inbox/Old list.md",
   deletedAt: at(2026, 12, 24),
   modified: at(2026, 1, 2),
@@ -79,6 +81,9 @@ describe("a row in the computer's list", () => {
     });
     expect(describeItem(note({ path: "Work", kind: "folder", text: "", files: 14 })).line).toBe("14 files");
     expect(describeItem(note({ path: "Work", kind: "folder", text: "", files: 0 })).line).toBe("Empty folder");
+    // Somebody may delete it for good because it says so
+    expect(describeItem(note({ path: "Work", kind: "folder", files: 0, hidden: true })).line).toBe("Only hidden files");
+    expect(describeItem(note({ path: "Work", kind: "folder", files: 3, hidden: true })).line).toBe("3 files, and hidden ones");
   });
 });
 
@@ -104,17 +109,30 @@ describe("the sentences on the computer", () => {
 
   it("what cannot be kept is named, with the reason, and that there is no way back", () => {
     expect(forGoodInsteadQuestion([work], ["it is too big"])).toBe(
-      'The folder "Work" could not be moved to Recently deleted: it is too big. Delete it for good instead? This cannot be undone.',
+      'The folder "Work" could not be moved to Recently deleted: it is too big. Delete it, with everything in it, for good instead? This cannot be undone.',
     );
     expect(forGoodInsteadQuestion([file("a.md"), file("b.md")], ["one", "two"])).toBe(
       "2 notes could not be moved to Recently deleted: one; two. Delete them for good instead? This cannot be undone.",
     );
   });
 
+  it("of a link it says that what it leads to stays, and does not count that", () => {
+    const door: VaultEntry = { ...folder("door", file("a.md"), file("b.md")), is_link: true };
+    expect(deleteEntriesQuestion([door])).toBe(
+      'Delete the link "door"? What it leads to is not touched. The link stays in Recently deleted for 30 days.',
+    );
+    expect(deleteEntriesQuestion([door, folder("Work", file("c.md"), door)]).split("?")[0]).toBe("Delete 2 items, 3 files in all");
+    expect(kindOf({ ...file("a.md"), is_link: true })).toBe("file");
+  });
+
   it("what was not moved is named, but no endless list", () => {
     const failed = (n: number) => Array.from({ length: n }, (_, i) => ({ path: `/v/${i}.md`, why: "taken" }));
-    expect(notMovedText(failed(1))).toBe("Not moved, and still where it was: 0.md: taken.");
-    expect(notMovedText(failed(7))).toContain("4.md: taken; and 2 more.");
+    expect(notDoneText("moved", failed(1))).toBe("Not moved, and still where it was: 0.md: taken.");
+    expect(notDoneText("moved", failed(7))).toContain("4.md: taken; and 2 more.");
+    // Closing a program is enough: nothing has to be deleted for good
+    expect(notDoneText("deleted", failed(1))).toBe(
+      "Not deleted, and still where it was: 0.md: taken. If another program uses it, close it there and try again.",
+    );
   });
 
   it("several are called what they all are", () => {

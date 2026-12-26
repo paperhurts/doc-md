@@ -330,11 +330,12 @@ export const mockBackend = {
     mtimes.set(filePath, Date.now());
   },
 
-  async deleteFile(filePath: string): Promise<void> {
+  async deleteFile(filePath: string): Promise<boolean> {
     // A folder goes with everything in it
     eachBelow(filePath, (path) => {
       for (const all of [mtimes, textFiles, binaryFiles, dirs]) all.delete(path);
     });
+    return true;
   },
 
   // ---- Recently deleted, as `src-tauri/src/deleted.rs` does it: an item is
@@ -351,10 +352,10 @@ export const mockBackend = {
           for (const all of [mtimes, textFiles, binaryFiles, dirs]) all.delete(known);
         });
       }
-      if (inside.size === 0) return { done: null, error: "it is not there any more", gone: true, files: [] };
+      if (inside.size === 0) return { done: null, error: "it is not there any more", gone: true, forGood: false, files: [] };
       const id = newDeletedId(deletedAt);
       deleted.set(id, { path: path.slice(openVaultPath.length + 1).replace(/\\/g, "/"), deletedAt, inside });
-      return { done: id, error: null, gone: false, files: [] };
+      return { done: id, error: null, gone: false, forGood: false, files: [] };
     });
   },
 
@@ -371,6 +372,7 @@ export const mockBackend = {
           modified: file?.content == null ? null : file.modified,
           text: text ?? "",
           files: [...inside.values()].filter(({ content }) => content !== null).length,
+          hidden: false,
         };
       })
       .sort((a, b) => (a.id < b.id ? 1 : -1));
@@ -379,7 +381,7 @@ export const mockBackend = {
   async deletedRestore(ids: string[]): Promise<DeletedOutcome[]> {
     return ids.map((id) => {
       const item = deleted.get(id);
-      if (!item) return { done: null, error: "This note is no longer in Recently deleted.", gone: false, files: [] };
+      if (!item) return { done: null, error: "This note is no longer in Recently deleted.", gone: false, forGood: false, files: [] };
       const abs = (rel: string) => `${openVaultPath}\\${rel.replace(/\//g, "\\")}`;
       const isFolder = item.inside.get("")?.content == null;
       const ext = isFolder ? "" : (/\.[^./]+$/.exec(item.path)?.[0] ?? "");
@@ -401,12 +403,13 @@ export const mockBackend = {
         }
       }
       deleted.delete(id);
-      return { done: rel, error: null, gone: false, files };
+      return { done: rel, error: null, gone: false, forGood: false, files };
     });
   },
 
   async deletedRemove(ids: string[]): Promise<number> {
-    return ids.filter((id) => deleted.delete(id)).length;
+    for (const id of ids) deleted.delete(id);
+    return 0;
   },
 
   async deletedExpire(): Promise<number> {

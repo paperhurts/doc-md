@@ -35,7 +35,7 @@ async function show() {
 beforeEach(async () => {
   localStorage.clear();
   resetMock();
-  deletedStore.resetForTests();
+  deletedStore.reset();
   onclose.mockClear();
   while (dialogStore.current) dialogStore.cancel();
   vaultStore.vault = null;

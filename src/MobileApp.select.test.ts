@@ -143,7 +143,7 @@ beforeEach(async () => {
   localStorage.clear();
   resetMock();
   settingsStore.reset();
-  deletedStore.resetForTests();
+  deletedStore.reset();
   while (dialogStore.current) dialogStore.cancel();
   vaultStore.vault = null;
   vaultStore.tree = [];
@@ -577,7 +577,7 @@ describe("deleting", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(mockBackend, "deletedPut").mockImplementation(async (paths) => {
       const rest = await real(paths.filter((p) => p !== IDEAS));
-      return paths.map((p) => (p === IDEAS ? { done: null, error: "no", gone: false, files: [] } : rest.shift()!));
+      return paths.map((p) => (p === IDEAS ? { done: null, error: "no", gone: false, forGood: false, files: [] } : rest.shift()!));
     });
     await hold("Ideas");
     await tap("Book list");

@@ -2592,7 +2592,7 @@ describe("notes that another device deleted (#174)", () => {
     await connected();
     remote().commitFiles({ "Ideas.md": null }, "deleted on the Mac");
     const put = vi.spyOn(mockBackend, "deletedPut").mockImplementation(async (paths) =>
-      paths.map(() => ({ done: null, error: "No space left on device", gone: false, files: [] })),
+      paths.map(() => ({ done: null, error: "No space left on device", gone: false, forGood: false, files: [] })),
     );
     await pass();
     expect(await exists(IDEAS)).toBe(true);

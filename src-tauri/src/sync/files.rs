@@ -129,7 +129,7 @@ pub fn scan(root: &Path) -> Result<Scan, String> {
 /// The name of the file or folder that a hidden stand-in is there for. On macOS
 /// 13 and older, iCloud Drive leaves `.Plan.md.icloud` where it moved
 /// `Plan.md` off the disk to save space (#209).
-fn only_in_icloud(name: &str) -> Option<&str> {
+pub fn only_in_icloud(name: &str) -> Option<&str> {
     let real = name.strip_prefix('.')?.strip_suffix(".icloud")?;
     (!real.is_empty() && !is_skipped_name(real)).then_some(real)
 }

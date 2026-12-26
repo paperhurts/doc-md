@@ -25,12 +25,13 @@
 //! ```text
 //! 1. copy to coming/, then call that item/: now it is in the list
 //! 2. move the original aside, to <its folder>/.docmd-away-<entry id>/<name>
-//! 3. compare; remove the original, or give it its name back and drop the entry
+//! 3. compare; call that folder .docmd-gone-<entry id>/ and remove it, or give
+//!    the original its name back and drop the entry
 //! ```
 //!
 //! Putting back goes through `<its folder>/.docmd-back-<entry id>/` in the same
 //! way. The app may end at any point in between; `tidy` finishes it when the
-//! vault is opened again. Both folders are hidden, and `files::scan` passes them
+//! vault is opened again. These folders are hidden, and `files::scan` passes them
 //! by without a word: to sync, a new hidden folder beside a missing one looks
 //! like a folder that was renamed (#217), and it would bring the notes back.
 //!
@@ -56,7 +57,10 @@
 
 use crate::commands::files::is_skipped_name;
 use crate::commands::vault::{entry_within, resolve_within, VaultState};
-use crate::copy_tree::{bytes_up_to, copy, is_companion, is_covered, new_private_folder, remove_folder, shown_files};
+use crate::copy_tree::{
+    bytes_up_to, copy, has_hidden_files, is_companion, is_covered, is_partly_in_icloud, new_private_folder,
+    remove_folder, shown_files,
+};
 use crate::sync::{blocking, current_vault, files};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -73,11 +77,15 @@ const COMING_DIR: &str = "coming";
 const TOO_OLD_FILE: &str = "too-old";
 /// An entry that is being removed is first renamed to this prefix plus its id.
 const GONE_PREFIX: &str = ".gone-";
-/// Folders of ours in the vault, for a moment, when it is on another drive: an
-/// original that has been copied here, and a copy that is being put back. Each
-/// is named by this plus an entry id, and stands beside the item's own place.
+/// Folders of ours in the vault, for a moment, each named by this plus an entry
+/// id, beside the item's own place. When the vault is on another drive: an
+/// original that has been copied here, and a copy that is being put back.
 const AWAY_MARK: &str = ".docmd-away-";
 const BACK_MARK: &str = ".docmd-back-";
+/// What may be removed, whatever else is or is not there any more: an original
+/// that was compared with its copy, or a folder that is deleted for good
+/// (`remove_whole`). A removal that stops halfway goes on with the next `tidy`.
+const GONE_MARK: &str = ".docmd-gone-";
 /// More than this is not copied to another drive: saving waits meanwhile.
 const MOST_COPIED: u64 = 200 * 1024 * 1024;
 /// How long a deleted note is kept. The page says "30 days"; keep in step
@@ -122,6 +130,8 @@ pub struct DeletedNote {
     text: String,
     /// How many files a folder has that doc-md shows; 1 for a file.
     files: usize,
+    /// A folder has files that doc-md does not show.
+    hidden: bool,
 }
 
 /// What became of one item of a call: its entry id or its path in the vault,
@@ -134,6 +144,11 @@ pub struct Outcome {
     error: Option<String>,
     /// For a delete, with `error`: there was nothing there any more.
     gone: bool,
+    /// For a delete, with `error`: it cannot be kept, but it could be deleted
+    /// for good. Not when something is in the way that would be in the way of
+    /// that, too, or will be out of it in a moment.
+    #[serde(rename = "forGood")]
+    for_good: bool,
     /// For what was put back: each file that is in the vault again,
     /// vault-relative. Sync has to know them one by one (`putBack.ts`).
     files: Vec<String>,
@@ -146,6 +161,25 @@ impl From<Result<String, String>> for Outcome {
             Err(error) => Outcome { error: Some(error), ..Default::default() },
         }
     }
+}
+
+/// Why an item was left where it is.
+#[derive(Debug)]
+struct Refused {
+    why: String,
+    /// See `Outcome::for_good`.
+    for_good: bool,
+}
+
+impl<T: Into<String>> From<T> for Refused {
+    fn from(why: T) -> Self {
+        Refused { why: why.into(), for_good: false }
+    }
+}
+
+/// There is no way to keep it.
+fn cannot_be_kept(why: impl ToString) -> Refused {
+    Refused { why: why.to_string(), for_good: true }
 }
 
 /// How something is moved between the vault and here. The real one is `DISK`;
@@ -267,16 +301,16 @@ fn new_entry(bin: &Path, now: u64, next: &mut u32) -> Result<(String, PathBuf), 
 /// Move what is at `path` (absolute, inside the vault `root`) into `bin`: a
 /// file, a folder with everything in it, or a link. Returns its entry id. On
 /// any error it is still where it was. `next`: see `new_entry`.
-fn put(root: &Path, bin: &Path, path: &str, now: u64, next: &mut u32, disk: Disk) -> Result<String, String> {
+fn put(root: &Path, bin: &Path, path: &str, now: u64, next: &mut u32, disk: Disk) -> Result<String, Refused> {
     // A link is looked at before it is resolved: moving what it points to
     // would take away another note than the one that was named
     let link = match fs::symlink_metadata(path) {
         Ok(meta) => meta.file_type().is_symlink(),
-        Err(e) if e.kind() == ErrorKind::NotFound => return Err("it is not there any more".to_string()),
-        Err(e) => return Err(format!("it cannot be read: {}", e)),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Err("it is not there any more".into()),
+        Err(e) => return Err(format!("it cannot be read: {}", e).into()),
     };
     let item = if link { entry_within(root, path) } else { resolve_within(root, path) }
-        .map_err(|_| "it is outside the notes folder".to_string())?;
+        .map_err(|_| "it is outside the notes folder")?;
     let rel = item
         .strip_prefix(root)
         .ok()
@@ -284,19 +318,31 @@ fn put(root: &Path, bin: &Path, path: &str, now: u64, next: &mut u32, disk: Disk
         .map(|parts| parts.join("/"))
         .ok_or("its name cannot be read")?;
     if rel.is_empty() {
-        return Err("it is the notes folder itself".to_string());
+        return Err("it is the notes folder itself".into());
     }
     let name = item.file_name().ok_or("its name cannot be read")?;
+    // Possible on a Mac and on Linux. No path of ours can have it (`files::resolve`)
+    if name.to_string_lossy().contains('\\') {
+        return Err(cannot_be_kept("there is a \\ in its name, so doc-md could not put it back"));
+    }
+    if is_real_dir(&item) && is_partly_in_icloud(&item) {
+        return Err("part of it is only in iCloud, and has to be downloaded first".into());
+    }
 
-    let (id, entry) = new_entry(bin, now, next)?;
+    let (id, entry) = new_entry(bin, now, next).map_err(cannot_be_kept)?;
     let moved = serde_json::to_string(&Info { path: rel, deleted_at: now })
-        .map_err(|e| e.to_string())
-        .and_then(|info| fs::write(entry.join(INFO_FILE), info).map_err(|e| e.to_string()))
-        .and_then(|()| fs::create_dir(entry.join(ITEM_DIR)).map_err(|e| e.to_string()))
+        .map_err(cannot_be_kept)
+        .and_then(|info| fs::write(entry.join(INFO_FILE), info).map_err(cannot_be_kept))
+        .and_then(|()| fs::create_dir(entry.join(ITEM_DIR)).map_err(cannot_be_kept))
         // Last, and one step: before it the item is in the vault, after it here
-        .and_then(|()| match (disk.rename)(&item, &entry.join(ITEM_DIR).join(name)) {
-            Err(e) if e.kind() == ErrorKind::CrossesDevices => put_from_another_drive(&item, bin, &id, disk),
-            moved => moved.map_err(|e| e.to_string()),
+        .and_then(|()| {
+            (disk.rename)(&item, &entry.join(ITEM_DIR).join(name)).or_else(|e| match e.kind() {
+                ErrorKind::CrossesDevices => put_from_another_drive(&item, bin, &id, disk),
+                // It is this place that has no room for it
+                ErrorKind::InvalidFilename | ErrorKind::StorageFull => Err(cannot_be_kept(e)),
+                // Another program uses it, or it may not be touched
+                _ => Err(e.to_string().into()),
+            })
         });
     match moved {
         Ok(()) => Ok(id),
@@ -310,15 +356,16 @@ fn put(root: &Path, bin: &Path, path: &str, now: u64, next: &mut u32, disk: Disk
 /// `put` where a rename does not reach: see the top of this file. The entry is
 /// there, with an empty `item` folder. On any error the item is where it was,
 /// and what was copied is gone again.
-fn put_from_another_drive(item: &Path, bin: &Path, id: &str, disk: Disk) -> Result<(), String> {
+fn put_from_another_drive(item: &Path, bin: &Path, id: &str, disk: Disk) -> Result<(), Refused> {
     let name = item.file_name().ok_or("its name cannot be read")?;
     let entry = bin.join(id);
     let coming = entry.join(COMING_DIR);
-    let copied = bytes_up_to(item, MOST_COPIED).map_err(|e| e.to_string()).and_then(|bytes| {
+    let copied = bytes_up_to(item, MOST_COPIED).map_err(cannot_be_kept).and_then(|bytes| {
         if bytes > MOST_COPIED {
-            return Err(format!("it is on another drive, and has more than {} MB", MOST_COPIED / 1024 / 1024));
+            let most = MOST_COPIED / 1024 / 1024;
+            return Err(cannot_be_kept(format!("it is on another drive, and has more than {most} MB")));
         }
-        new_private_folder(&coming).and_then(|()| (disk.copy)(item, &coming.join(name))).map_err(|e| e.to_string())
+        new_private_folder(&coming).and_then(|()| (disk.copy)(item, &coming.join(name))).map_err(cannot_be_kept)
     });
     if let Err(e) = copied {
         // The original has not been touched: this is only a part of a copy
@@ -331,13 +378,13 @@ fn put_from_another_drive(item: &Path, bin: &Path, id: &str, disk: Disk) -> Resu
         .and_then(|()| fs::rename(&coming, entry.join(ITEM_DIR)))
         .map_err(|e| {
             let _ = remove_folder(&coming);
-            e.to_string()
+            cannot_be_kept(e)
         })?;
     let away = item.with_file_name(format!("{AWAY_MARK}{id}"));
     if let Err(e) = fs::create_dir(&away).and_then(|()| fs::rename(item, away.join(name))) {
         let _ = fs::remove_dir(&away);
         take_away(bin, id);
-        return Err(e.to_string());
+        return Err(e.to_string().into());
     }
     if finish_away(&away, bin, id) {
         return Ok(());
@@ -347,23 +394,25 @@ fn put_from_another_drive(item: &Path, bin: &Path, id: &str, disk: Disk) -> Resu
     if !is_real_dir(&away) {
         take_away(bin, id);
     }
-    Err("it was changed while it was being copied".to_string())
+    Err("it was changed, or used by another program, while it was being copied".into())
 }
 
 /// Finish with an original that was moved aside (`AWAY_MARK`): remove it if
 /// all of it is in the entry `id`, or else put it back in its place. False if
-/// it was not removed.
+/// it was put back.
 ///
 /// Also if there is no such entry: then this is the folder of another computer
 /// that uses the same drive, or something is not as it should be. What comes
 /// back once too often can be deleted again. For the same reason the entry is
-/// left alone here: a removal may have been cut short, and then only the
-/// entry has everything.
+/// left alone here.
 fn finish_away(away: &Path, bin: &Path, id: &str) -> bool {
     let copy = entry_dir(bin, id).map(|entry| entry.join(ITEM_DIR));
-    if copy.is_ok_and(|copy| is_covered(away, &copy)) {
-        // If this is cut short, what is left is still covered
-        let _ = remove_folder(away);
+    let gone = away.with_file_name(format!("{GONE_MARK}{id}"));
+    // With this name it goes, also when the entry is gone by then. Without it,
+    // what a removal leaves (something in it is protected, or in use) would
+    // come back as soon as the entry has been deleted for good
+    if copy.is_ok_and(|copy| is_covered(away, &copy)) && fs::rename(away, &gone).is_ok() {
+        let _ = remove_folder(&gone);
         return true;
     }
     let Some(home) = away.parent() else { return false };
@@ -392,10 +441,15 @@ fn put_all(root: &Path, bin: &Path, paths: &[String], now: u64) -> Vec<Outcome> 
     paths
         .iter()
         .map(|path| {
-            let outcome = Outcome::from(files::alone(|| put(root, bin, path, now, &mut next, DISK)));
-            // With the notes folder itself out of reach, nobody knows
-            let gone = outcome.error.is_some() && nothing_at(path) && is_real_dir(root);
-            Outcome { gone, ..outcome }
+            match files::alone(|| put(root, bin, path, now, &mut next, DISK)) {
+                Ok(id) => Outcome::from(Ok(id)),
+                Err(Refused { why, for_good }) => Outcome {
+                    // With the notes folder itself out of reach, nobody knows
+                    gone: nothing_at(path) && is_real_dir(root),
+                    for_good,
+                    ..Outcome::from(Err(why))
+                },
+            }
         })
         .collect()
 }
@@ -403,7 +457,7 @@ fn put_all(root: &Path, bin: &Path, paths: &[String], now: u64) -> Vec<Outcome> 
 /// `put` for the one note a sync pass is deleting, because another device did.
 /// The caller is alone already (`files::take_expected`).
 pub(crate) fn put_one(root: &Path, bin: &Path, path: &str) -> Result<(), String> {
-    put(root, bin, path, millis(SystemTime::now()), &mut 1, DISK).map(|_| ())
+    put(root, bin, path, millis(SystemTime::now()), &mut 1, DISK).map(|_| ()).map_err(|refused| refused.why)
 }
 
 /// The first bytes of a file as text. A character cut in half at the end is left out.
@@ -438,6 +492,7 @@ fn list(bin: &Path) -> Vec<DeletedNote> {
                 modified: modified.filter(|_| kind != Kind::Folder),
                 text: if kind == Kind::Note { start_of(&item) } else { String::new() },
                 files: if kind == Kind::Folder { shown_files(&item).len() } else { 1 },
+                hidden: kind == Kind::Folder && has_hidden_files(&item),
                 id,
             })
         })
@@ -647,9 +702,26 @@ fn goes_now(entry: &Path, too_old: bool, now: u64) -> bool {
     }
 }
 
-/// Delete entries for good. Returns how many went.
+/// Delete entries for good. Returns how many of them are still on the disk, or
+/// a part of them: in the list, or on its way out (`expire` tries again).
 fn remove(bin: &Path, ids: &[String]) -> usize {
-    ids.iter().filter(|id| entry_dir(bin, id).is_ok() && take_away(bin, id)).count()
+    for id in ids {
+        if entry_dir(bin, id).is_ok() {
+            take_away(bin, id);
+        }
+    }
+    let is_there = |name: String| fs::symlink_metadata(bin.join(name)).is_ok();
+    ids.iter().filter(|id| is_id(id) && (is_there(id.to_string()) || is_there(format!("{GONE_PREFIX}{id}")))).count()
+}
+
+/// Delete a folder in the vault for good: all of it, or none if something in
+/// it is in use. Removing it file by file would stop at that one, with half
+/// of the others gone. So it is renamed first, which Windows refuses then.
+/// Returns whether everything is off the disk; what is not, `tidy` removes.
+pub(crate) fn remove_whole(folder: &Path) -> std::io::Result<bool> {
+    let gone = folder.with_file_name(format!("{GONE_MARK}{:013}-000001", millis(SystemTime::now())));
+    fs::rename(folder, &gone)?;
+    Ok(remove_folder(&gone).is_ok())
 }
 
 /// Delete what has been kept for 30 days, in every vault's folder: a vault
@@ -704,12 +776,12 @@ fn id_in<'a>(name: &'a str, mark: &str) -> Option<&'a str> {
 /// scan for sync must not name it, or sync takes what is missing beside it for
 /// renamed, and brings it back.
 pub(crate) fn is_ours_for_a_moment(name: &str) -> bool {
-    id_in(name, AWAY_MARK).or_else(|| id_in(name, BACK_MARK)).is_some()
+    [AWAY_MARK, BACK_MARK, GONE_MARK].iter().any(|mark| id_in(name, mark).is_some())
 }
 
 /// Finish, in the vault `root`, what was cut short when the app ended: an
-/// original that was moved aside, a copy on its way back, and the temporary
-/// files of saves (`files::remove_if_stale_temp`; without sync nothing else
+/// original that was moved aside, a copy on its way back, what a removal left,
+/// and the temporary files of saves (`files::remove_if_stale_temp`; without sync nothing else
 /// clears those, #93). Looks where doc-md looks: not into hidden folders, and
 /// not through links.
 fn tidy(root: &Path, bin: &Path) {
@@ -723,6 +795,8 @@ fn tidy(root: &Path, bin: &Path) {
             } else if let Some(id) = id_in(&name, AWAY_MARK) {
                 // Alone, and looked at again: a delete may be at this very step
                 files::alone(|| is_real_dir(&path) && finish_away(&path, bin, id));
+            } else if id_in(&name, GONE_MARK).is_some() {
+                let _ = remove_folder(&path);
             } else if id_in(&name, BACK_MARK).is_some() {
                 // Only ever a copy of what is still in the list
                 if files::is_stale(&meta) {
@@ -794,7 +868,8 @@ pub async fn deleted_restore(
     blocking(move || Ok(restore_all(&vault.root, &bin, &ids))).await
 }
 
-/// Delete notes in Recently deleted for good. Returns how many were deleted.
+/// Delete notes in Recently deleted for good. Returns how many of them are not,
+/// or not all, off the disk.
 #[tauri::command]
 pub async fn deleted_remove(
     window: tauri::Window,
@@ -885,7 +960,7 @@ mod tests {
             path.to_string_lossy().into_owned()
         }
         fn put(&self, path: &str) -> Result<String, String> {
-            put(&self.root, &self.bin, path, NOW, &mut 1, DISK)
+            put(&self.root, &self.bin, path, NOW, &mut 1, DISK).map_err(|refused| refused.why)
         }
         fn restore(&self, id: &str) -> Result<String, String> {
             restore(&self.root, &self.bin, id, DISK).map(|(path, _)| path)
@@ -951,6 +1026,7 @@ mod tests {
                 modified: Some(EDITED),
                 text: text.into(),
                 files: 1,
+                hidden: false,
             }]
         );
 
@@ -1095,7 +1171,7 @@ mod tests {
             bin.push("d".repeat(left.clamp(1, 200)));
         }
         let error = put(&p.root, &bin, &path, NOW, &mut 1, DISK).unwrap_err();
-        assert!(error.contains("os error"), "{error}");
+        assert!(error.why.contains("os error") && error.for_good, "{error:?}");
         assert_eq!(p.read(&name), "x");
         assert_eq!(fs::read_dir(&bin).unwrap().count(), 0);
     }
@@ -1197,7 +1273,7 @@ mod tests {
         let big = fs::File::create(p.root.join("Work/Film.mov")).unwrap();
         big.set_len(MOST_COPIED).unwrap();
         let error = put(&p.root, &p.bin, &p.at("Work"), NOW, &mut 1, APART).unwrap_err();
-        assert!(error.contains("200 MB"), "{error}");
+        assert!(error.why.contains("200 MB") && error.for_good, "{error:?}");
         assert!(p.root.join("Work/Film.mov").exists() && p.root.join("Work/Plan.md").exists());
         assert_eq!(fs::read_dir(&p.bin).unwrap().count(), 0);
         // On the same drive nothing is copied, and any size goes
@@ -1290,7 +1366,7 @@ mod tests {
         };
         let p = place("changed");
         let error = put(&p.root, &p.bin, &p.work(), NOW, &mut 1, changed).unwrap_err();
-        assert!(error.contains("changed"), "{error}");
+        assert!(error.why.contains("changed") && !error.for_good, "{error:?}");
         assert_eq!((p.read("Work/Plan.md").as_str(), p.vault().len()), ("plan, and a word more", 6));
         assert!(p.ids().is_empty(), "it is not in the list as well");
         assert_eq!(fs::read_dir(&p.bin).unwrap().count(), 0);
@@ -1361,6 +1437,7 @@ mod tests {
         let p = place("scan");
         p.note(".docmd-away-1798100000000-000001/Work/A.md", "a");
         p.note(".docmd-back-1798100000000-000002/B.md", "b");
+        p.note(".docmd-gone-1798100000000-000003/D.md", "d");
         assert!(files::scan(&p.root).unwrap().left_out.is_empty());
         p.note(".docmd-away-somebody/C.md", "c");
         assert_eq!(files::scan(&p.root).unwrap().left_out.len(), 1);
@@ -1388,7 +1465,7 @@ mod tests {
                 assert_eq!(restore(&p.root, &p.bin, &id, disk).unwrap(), (link.into(), vec![link.into()]));
                 assert_eq!(fs::read_link(p.root.join(link)).unwrap(), to);
                 let id = put(&p.root, &p.bin, &p.at(link), NOW, &mut 1, disk).unwrap();
-                assert_eq!(remove(&p.bin, &[id]), 1);
+                assert_eq!((remove(&p.bin, &[id]), p.ids().len()), (0, 0));
             }
         }
         assert_eq!(p.read("Real.md"), "real");
@@ -1408,7 +1485,7 @@ mod tests {
         // An entry that is a link is no entry
         symlink(&outside, p.bin.join("1798100000000-000009")).unwrap();
         assert!(p.ids().is_empty());
-        assert_eq!(remove(&p.bin, &["1798100000000-000009".into()]), 0);
+        remove(&p.bin, &["1798100000000-000009".into()]);
         assert!(outside.join("secret.md").exists());
     }
 
@@ -1465,10 +1542,180 @@ mod tests {
         let p = place("remove");
         let a = p.put(&p.note("A.md", "a")).unwrap();
         let b = p.put(&p.note("B.md", "b")).unwrap();
-        assert_eq!(remove(&p.bin, &[a.clone(), a.clone()]), 1, "naming a note twice deletes it once");
+        assert_eq!(remove(&p.bin, &[a.clone(), a.clone()]), 0, "naming a note twice deletes it once");
         assert_eq!(p.ids(), vec![b.clone()]);
         assert!(p.restore(&a).is_err());
         assert_eq!(p.restore(&b).unwrap(), "B.md");
+    }
+
+    /// Protect what is in the folder `Work` the way a computer lets its owner:
+    /// a folder that is read-only, and on a Mac a file that is locked.
+    #[cfg(unix)]
+    fn protect(p: &Place) {
+        use std::os::unix::fs::PermissionsExt;
+        #[cfg(target_os = "macos")]
+        lock(&p.root.join("Work/Plan.md"), true);
+        fs::set_permissions(p.root.join("Work/notes"), fs::Permissions::from_mode(0o555)).unwrap();
+    }
+
+    /// "Locked" in the Finder's info window.
+    #[cfg(target_os = "macos")]
+    fn lock(path: &Path, locked: bool) {
+        let flag = if locked { "uchg" } else { "nouchg" };
+        assert!(std::process::Command::new("/usr/bin/chflags").arg(flag).arg(path).status().unwrap().success());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn deleted_for_good_is_off_the_disk_whatever_protected_it() {
+        let p = place("protected");
+        let path = p.work();
+        if std::env::var_os("DOCMD_TEST_OTHER_DRIVE").is_none() {
+            protect(&p);
+        }
+        let id = p.put(&path).unwrap();
+        assert_eq!(remove(&p.bin, &[id]), 0);
+        assert_eq!(names_in(&p.bin), Vec::<String>::new(), "nobody could see or get at what is left here");
+    }
+
+    /// A folder that nothing may be deleted from, by its access list: moving it
+    /// works, removing it does not. False where the drive has no such lists.
+    #[cfg(target_os = "macos")]
+    fn forbid_removing(folder: &Path, forbidden: bool) -> bool {
+        let change = if forbidden { "+a" } else { "-a" };
+        let args = [change, "everyone deny delete_child"];
+        std::process::Command::new("/bin/chmod").args(args).arg(folder).output().unwrap().status.success()
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn what_cannot_be_removed_is_told_and_never_comes_back() {
+        // Here: the list says that a part of it is still on the disk
+        let p = place("stuck-here");
+        p.work();
+        if !forbid_removing(&p.root.join("Work/notes"), true) {
+            return;
+        }
+        let id = p.put(&p.at("Work")).unwrap();
+        let gone = p.bin.join(format!("{GONE_PREFIX}{id}"));
+        // Across real drives the copy has no such list, and goes
+        if std::env::var_os("DOCMD_TEST_OTHER_DRIVE").is_none() {
+            assert_eq!((remove(&p.bin, &[id]), p.ids().len()), (1, 0));
+            assert!(forbid_removing(&gone.join("item/Work/notes"), false));
+            expire(&p.all, NOW);
+        }
+        assert!(!gone.exists());
+        tidy(&p.root, &p.bin);
+
+        // In a vault on another drive: the entry is deleted for good, and what
+        // is left of the original is not taken for one that lost its entry
+        let p = place("stuck-apart");
+        p.work();
+        assert!(forbid_removing(&p.root.join("Work/notes"), true));
+        let id = put(&p.root, &p.bin, &p.at("Work"), NOW, &mut 1, APART).unwrap();
+        assert_eq!(remove(&p.bin, &[id.clone()]), 0);
+        tidy(&p.root, &p.bin);
+        let left = format!("{GONE_MARK}{id}");
+        assert_eq!(names_in(&p.root), [left.as_str()], "Work is back");
+        assert!(files::scan(&p.root).unwrap().left_out.is_empty());
+        assert!(forbid_removing(&p.root.join(left).join("Work/notes"), false));
+        tidy(&p.root, &p.bin);
+        assert!(p.vault().is_empty(), "{:?}", p.vault());
+    }
+
+    /// What could not be removed is out of the way, and goes the next time. A
+    /// file that is open in another program does this on Windows; here it is
+    /// left by hand, with nothing else that knows of it.
+    #[test]
+    fn what_a_removal_left_in_the_vault_goes_the_next_time() {
+        let p = place("left-gone");
+        p.note("lists/.docmd-gone-1798100000000-000001/Work/Plan.md", "left");
+        p.note("lists/A.md", "a");
+        p.note(".docmd-gone-not-ours/C.md", "c");
+        tidy(&p.root, &p.bin);
+        assert_eq!(p.vault(), [".docmd-gone-not-ours/", ".docmd-gone-not-ours/C.md = c", "lists/", "lists/A.md = a"]);
+    }
+
+    /// Only what cannot be kept in any way is offered to be deleted for good.
+    #[test]
+    fn what_is_only_in_the_way_for_now_is_not_offered_to_be_deleted_for_good() {
+        let p = place("for-good");
+        let refused = |path: &str, disk| put(&p.root, &p.bin, path, NOW, &mut 1, disk).unwrap_err().for_good;
+        let path = p.note("A.md", "a");
+        let in_use = Disk { rename: |_, _| Err(ErrorKind::PermissionDenied.into()), ..DISK };
+        assert!(!refused(&path, in_use), "it is in use");
+        assert!(!refused(&p.at("../outside.md"), DISK), "it is not in the vault");
+        let full = Disk { copy: |_, _| Err(ErrorKind::StorageFull.into()), ..APART };
+        assert!(refused(&path, full), "there is no room for a copy");
+        // Recently deleted itself cannot be written
+        fs::remove_dir_all(&p.all).unwrap();
+        fs::write(&p.all, "a file where the folder should be").unwrap();
+        assert!(refused(&path, DISK));
+        assert_eq!(p.read("A.md"), "a");
+        let answers = put_all(&p.root, &p.bin, &[path, p.at("gone.md")], NOW);
+        assert_eq!(answers.iter().map(|a| (a.for_good, a.gone)).collect::<Vec<_>>(), [(true, false), (false, true)]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_name_that_could_not_be_put_back_is_not_taken() {
+        let p = place("backslash");
+        for path in [p.note("AC\\DC.md", "a"), { p.note("AC\\DC/B.md", "b"); p.at("AC\\DC") }] {
+            let error = put(&p.root, &p.bin, &path, NOW, &mut 1, DISK).unwrap_err();
+            assert!(error.why.contains('\\') && error.for_good, "{error:?}");
+            assert!(Path::new(&path).exists() && p.ids().is_empty());
+        }
+        // One in such a folder has a place to go: the top
+        let id = p.put(&p.at("AC\\DC/B.md")).unwrap();
+        assert_eq!(p.restore(&id).unwrap(), "B.md");
+    }
+
+    #[test]
+    fn a_folder_that_is_partly_in_icloud_stays() {
+        let p = place("icloud");
+        p.work();
+        let stand_in = p.note("Work/notes/.Far.md.icloud", "a stand-in");
+        let error = put(&p.root, &p.bin, &p.at("Work"), NOW, &mut 1, DISK).unwrap_err();
+        assert!(error.why.contains("iCloud") && !error.for_good, "{error:?}");
+        assert!(Path::new(&stand_in).exists() && p.ids().is_empty());
+        fs::remove_file(stand_in).unwrap();
+        assert!(p.put(&p.at("Work")).is_ok());
+    }
+
+    #[test]
+    fn a_folder_with_nothing_but_hidden_files_is_not_called_empty() {
+        let p = place("hidden-only");
+        let look = |rel: &str, file: &str| {
+            fs::create_dir_all(p.root.join(rel)).unwrap();
+            if !file.is_empty() {
+                p.note(&format!("{rel}/{file}"), "x");
+            }
+            let id = p.put(&p.at(rel)).unwrap();
+            let listed = list(&p.bin).into_iter().find(|item| item.id == id).unwrap();
+            (listed.files, listed.hidden)
+        };
+        assert_eq!(look("a", "target/Taxes.md"), (0, true));
+        assert_eq!(look("b", ".git/HEAD"), (0, true));
+        assert_eq!(look("c", ".secret"), (0, true));
+        assert_eq!(look("d", "Plan.md"), (1, false));
+        // Finder puts this one everywhere, and nobody wrote it
+        assert_eq!(look("e", ".DS_Store"), (0, false));
+        assert_eq!(look("f/target", ""), (0, false));
+    }
+
+    /// The vault on another drive, and in it a folder that is read-only.
+    #[cfg(unix)]
+    #[test]
+    fn what_was_deleted_for_good_does_not_come_back_from_another_drive() {
+        use std::os::unix::fs::PermissionsExt;
+        let p = place("read-only-apart");
+        let path = p.work();
+        fs::set_permissions(p.root.join("Work/notes"), fs::Permissions::from_mode(0o555)).unwrap();
+        let id = put(&p.root, &p.bin, &path, NOW, &mut 1, APART).unwrap();
+        assert!(p.vault().is_empty(), "{:?}", p.vault());
+        remove(&p.bin, &[id]);
+        tidy(&p.root, &p.bin);
+        assert!(p.vault().is_empty(), "{:?}", p.vault());
     }
 
     #[test]
