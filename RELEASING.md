@@ -35,7 +35,7 @@ installers for Windows, macOS (universal), and Linux, and attach them to a
    [iOS](#ios-testflight) below).
 7. **Review the draft** on GitHub (artifacts present, notes correct) and
    click **Publish**.
-8. Nothing else — the [downloads page](https://paperhurts.github.io/doc-md/)
+8. Nothing else — the [downloads page](https://paperhurts.dev/doc-md/)
    fetches the latest release client-side, so it updates itself the moment
    the release is published.
 
