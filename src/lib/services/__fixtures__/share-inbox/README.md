@@ -13,6 +13,7 @@ They are read by both sides of the format, so the writer and the reader cannot d
 | `link-bare` | an address with nothing else; spaces, brackets and `<>` in it |
 | `link-with-own-words` | the text box was changed before Save: both the words and the title are kept |
 | `text` | selected text, which arrives both in the box and as an attachment (one copy is kept) |
+| `text-with-placeholders` | the same from an app with formatted text: iOS leaves `U+FFFC` in the attachment where pictures or buttons stood, and drops it from the box (one copy is kept, without them; #271) |
 | `picture`, `pictures-with-caption` | one picture; three of different kinds with a typed line |
 | `everything` | words, an attached text, a link and two pictures |
 | `title-with-markup` | a page title made of markdown and HTML: it must stay a title |
