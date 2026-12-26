@@ -14,9 +14,11 @@ Plan approved by Sid 2026-12-26. Her choices that day: the computer also keeps n
 - [x] Checked: `npm test` 1902 in 90 files, `cargo test` 265, 48 of them also on two real drives (APFS and ExFAT, both ways); `npm run check` without errors, the iPhone build passes its check; sync with the fake GitHub; 84 deliberate breakages; the browser with real clicks
 - [x] Found while trying it: Esc did nothing after "Put back", and "Delete" was red on red in the Hot Dog Stand theme. Fixed
 - [x] The test on the Mac, by me on Sid's word ("Can you screen test?", 2026-12-26), in a packaged copy: all steps passed; three small faults found, fixed (failing tests first) and tried again there (#276 and two in this branch)
-- [ ] Sid's look, if she wants one, and her word to push
-- [ ] The Windows pass (steps on #174)
-- [ ] Pull request, merged on her word
+- [x] `main` merged in (pull request #278, the downloads page): conflicts only in the docs, both sides kept; `npm test` 1908 in 91 files after it
+- [x] Pushed and opened as a pull request on Sid's word ("yes, push it and open the PR", 2026-12-26)
+- [ ] Sid's look, if she wants one
+- [ ] The Windows pass (steps on #174, the text to paste in `tasks/user.md`)
+- [ ] Merged on her word; then #174 and #276 are closed
 
 ## 2026-12-26: #273, the Labels sheet shows matching labels while you type
 

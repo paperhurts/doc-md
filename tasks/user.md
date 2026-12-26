@@ -30,7 +30,13 @@ In the window **doc-md (files test)**: **Open Vault**, press **⌘⇧G**, type `
 
 **If something looks wrong:** stop there and tell me which step and what you saw.
 
-**Also open:** a pass on the Windows PC (files in use, drive letters). The steps are on issue #174; I give you the text to paste for a session there.
+**Still open: a pass on the Windows PC** (files in use, drive letters). Start a new Claude Code session there in the `doc-md` folder and paste this:
+
+```text
+Please do the Windows pass for issue #174 of paperhurts/doc-md. Check out the branch issue-174-select-files-on-the-computer and follow the steps under "For the pass on Windows" in the comment on issue #174. Use only the made-up test folder and a test copy of the app with its own identifier, never my own notes or the data of my installed app. If there is no second drive, say so and skip those steps. When you are done, put the result of each step in a comment on the pull request of that branch, without personal details. If something fails, describe it there and tell me; do not push to the branch and do not merge.
+```
+
+**Expected:** a comment on the pull request with every step passed. Then tell me here, and I merge it when you say so.
 
 ---
 
