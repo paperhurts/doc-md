@@ -1,5 +1,20 @@
 # Session scratchpad
 
+## 2026-12-26: #174, part 2: select several files on the computer, with Recently deleted
+
+Plan approved by Sid 2026-12-26. Her choices that day: the computer also keeps notes that were deleted on another device, as the phone does; Recently deleted opens from Commands and from a line at the bottom of the file list. Branch `issue-174-select-files-on-the-computer` from `main` at `e31087c`; baseline `npm test` 1812 in 86 files.
+
+- [ ] 1. Backend (`deleted.rs`): folders and other files, another drive (copy, compare, then remove), the clean-up when the notes have been opened (also #93's leftover temporary files)
+- [ ] 2. Page side: `tauri.ts`, `mock.ts`, `mockSync.ts`, `types`
+- [ ] 3. Store: `deleteNotes` for folders, `deleteForGood`, `moveEntries`, sync's deletes kept on a computer too
+- [ ] 4. Selecting: `treeSelection.ts` (rules), `fileTree.svelte.ts` (what is open, what is selected)
+- [ ] 5. Screens: `RecentlyDeleted.svelte`, `MoveDialog.svelte`, the menu, the notice, the line in the file list, the command
+- [ ] 6. Independent review
+- [ ] 7. Docs, `tasks/user.md`, comments on #174 and #93
+- [ ] Checked: tests, two drives (a disk image), sync with the fake GitHub, deliberate breakages, the browser with real clicks
+- [ ] Sid's test on the Mac; the Windows pass (steps on #174)
+- [ ] Pull request, merged on her word
+
 ## 2026-12-26: #273, the Labels sheet shows matching labels while you type
 
 Asked for by Sid during her test of #174. Branch `issue-273-labels-match-while-typing`, made from `issue-174-select-several` (the sheet for several notes is only there), so that the build under test stays as it is.

@@ -1,9 +1,11 @@
 use super::vault::{entry_within, resolve_within, VaultState};
+use crate::copy_tree::remove_folder;
 use crate::sync::files::{read_text, save_over, write_atomic, write_new, NewFileError, Saved};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
+use tauri::Manager;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct VaultEntry {
@@ -231,10 +233,23 @@ pub async fn write_binary_file(
 
 #[tauri::command]
 pub async fn delete_file(
+    app: tauri::AppHandle,
     file_path: String,
     vault_state: tauri::State<'_, VaultState>,
 ) -> Result<(), String> {
-    delete_within(&vault_state.vault_root().await?, &file_path)
+    let own_data = app.path().app_data_dir().map_err(|e| format!("No app data folder: {}", e))?;
+    delete_unless_ours(&vault_state.vault_root().await?, &file_path, &own_data)
+}
+
+/// `delete_within`, but never a folder that doc-md's own data is in, Recently
+/// deleted among it. The vault can be somebody's whole home folder.
+fn delete_unless_ours(vault_root: &Path, path: &str, own_data: &Path) -> Result<(), String> {
+    let entry = entry_within(vault_root, path)?;
+    let is_link = fs::symlink_metadata(&entry).is_ok_and(|meta| meta.file_type().is_symlink());
+    if !is_link && fs::canonicalize(own_data).is_ok_and(|data| data.starts_with(&entry)) {
+        return Err("doc-md keeps its own data in this folder".to_string());
+    }
+    delete_within(vault_root, path)
 }
 
 /// Delete a file, a folder with everything in it, or a link. What a link
@@ -251,7 +266,7 @@ fn delete_within(vault_root: &Path, path: &str) -> Result<(), String> {
     if folder_link {
         fs::remove_dir(&entry).map_err(|e| format!("Delete link error: {}", e))
     } else if kind.is_dir() {
-        fs::remove_dir_all(&entry).map_err(|e| format!("Delete dir error: {}", e))
+        remove_folder(&entry).map_err(|e| format!("Delete dir error: {}", e))
     } else {
         fs::remove_file(&entry).map_err(|e| format!("Delete file error: {}", e))
     }
@@ -324,7 +339,7 @@ pub async fn create_directory(
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::{build_tree, decode_base64, delete_within, read_many, rename_no_clobber, rename_within, FileRead};
+    use super::{build_tree, decode_base64, delete_unless_ours, delete_within, read_many, rename_no_clobber, rename_within, FileRead};
     use std::fs;
 
     fn unique_temp_dir(tag: &str) -> std::path::PathBuf {
@@ -380,6 +395,26 @@ pub(crate) mod tests {
         }
         // The vault itself is another matter
         assert!(build_tree(&root.join("gone"), &root, 0).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_folder_with_the_apps_own_data_in_it_is_not_deleted() {
+        let root = fs::canonicalize(unique_temp_dir("own-data")).unwrap();
+        let data = root.join("Library").join("com.docmd.app");
+        fs::create_dir_all(data.join("deleted")).unwrap();
+        fs::create_dir_all(root.join("Library 2")).unwrap();
+        let path = |rel: &str| root.join(rel).to_string_lossy().into_owned();
+        for ours in ["Library", "Library/com.docmd.app"] {
+            assert!(delete_unless_ours(&root, &path(ours), &data).is_err(), "{ours}");
+        }
+        assert!(data.join("deleted").is_dir());
+        // A name that only starts the same, and what is beside or in it
+        delete_unless_ours(&root, &path("Library 2"), &data).unwrap();
+        delete_unless_ours(&root, &path("Library/com.docmd.app/deleted"), &data).unwrap();
+        assert!(!root.join("Library 2").exists() && data.is_dir());
+        // No such folder yet: nothing to keep
+        delete_unless_ours(&root, &path("Library"), &root.join("nowhere")).unwrap();
         let _ = fs::remove_dir_all(&root);
     }
 
