@@ -1,3 +1,13 @@
+# #277: the downloads page names its new address. Ready, not pushed; one look after it is merged (2026-12-26)
+
+The page is at https://paperhurts.dev/doc-md/. The old github.io address sends people there, so nothing was broken, but the page still called the old address the official one. Nothing you see on the page changes.
+
+1. After the merge, wait two minutes and open https://paperhurts.dev/doc-md/. **Expected:** the page looks as before, and its buttons offer v0.3.0.
+
+**Not for updating your own PC:** the page has v0.3.0 from August, which is older than what you run. Use the installer further down in this file.
+
+---
+
 # #174: select several notes on the phone, with Undo and Recently deleted. Done: your tests passed, merged as pull request #269 (2026-12-26). Nothing left to test
 
 You said "174 passed" on 2026-12-24, after the eight steps below on your iPhone (TestFlight build 0.3.0.11), and "all tests passed" on 2026-12-26, after the short repeat (build 0.3.0.14). Your phone has it all. The computer's file list comes next (part 2 of #174).
