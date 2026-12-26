@@ -1,10 +1,10 @@
-# #174: select several notes on the phone, with Undo and Recently deleted. Your test passed (2026-12-24); a short repeat with the next build is worth it
+# #174: select several notes on the phone, with Undo and Recently deleted. Done: your tests passed, merged as pull request #269 (2026-12-26). Nothing left to test
 
-You said "174 passed" on 2026-12-24, after the eight steps below on your iPhone (TestFlight build 0.3.0.11). Your phone already has it.
+You said "174 passed" on 2026-12-24, after the eight steps below on your iPhone (TestFlight build 0.3.0.11), and "all tests passed" on 2026-12-26, after the short repeat (build 0.3.0.14). Your phone has it all. The computer's file list comes next (part 2 of #174).
 
-**What has changed since.** The fixes for the computer app and sync (pull request #260, further down) were merged the same afternoon. They had rewritten the same saving and deleting code, so I had to bring the two together, and that combination is not what you tried. Tests cover it; your phone does not have it yet. It also brings what you missed in step 2: a new note with only a title is kept (#213).
+**Why there was a repeat.** The fixes for the computer app and sync (pull request #260, further down) were merged the same afternoon. They had rewritten the same saving and deleting code, so I had to bring the two together, and that combination was not what you had tried the first time. It also brings what you missed in step 2: a new note with only a title is kept (#213).
 
-**The short repeat** (about three minutes), with TestFlight build **0.3.0.14** or 0.3.0.13 (both on your yes, 2026-12-26). 0.3.0.14 is 0.3.0.13 plus the label search (#273, further down); what you have done with 0.3.0.13 need not be done again. Each of them holds this, the fixes of #260 and #267, and the one for texts from Gemini (#271, next entry), so both tests go in one sitting. If you have done these steps with 0.3.0.12 already, only the Gemini test is left.
+**The short repeat you did** (build 0.3.0.14, which holds this, the fixes of #260 and #267, the one for texts from Gemini (#271, next entry) and the label search (#273, further down)):
 1. In TestFlight, wait until it shows **0.3.0 (0.3.0.14)**, then update and open doc-md. **Expected:** your notes are there as before.
 2. Tap **+**, type `zebra one` as the title and nothing else, and go back. **Expected:** a card "zebra one".
 3. Tap **+**, type `zebra two` as the title, and right away tap **⋮ → Delete**, then OK. **Expected:** "Note deleted" with **Undo**. Tap **Undo**. **Expected:** a card "zebra two".
@@ -12,7 +12,7 @@ You said "174 passed" on 2026-12-24, after the eight steps below on your iPhone 
 5. Select both again, **Delete**, OK, and let Undo disappear. Then ☰ → **Recently deleted**. **Expected:** both are there. Leave them; they go by themselves after 30 days.
 6. Open one of your own notes, type a word at the end, go back, and open it again. **Expected:** the word is there.
 
-**For the clean-up:** search or tap a label, Select all, look at the number, Delete. For the first real one, choose a small group. Until your phone has the new build, a new note needs a word below its title (#213).
+**For the clean-up:** search or tap a label, Select all, look at the number, Delete. For the first real one, choose a small group.
 
 Branch `issue-174-select-several`. You chose: press and hold selects; Recently deleted and Undo; the phone first, the computer later.
 
@@ -37,11 +37,11 @@ Branch `issue-174-select-several`. You chose: press and hold selects; Recently d
 
 ---
 
-# #271: text shared from Gemini arrived twice. Fixed, and merged on your word as pull request #272 (2026-12-26); your test needs the next phone build
+# #271: text shared from Gemini arrived twice. Done: fixed, merged as pull request #272, and your test passed (2026-12-26)
 
 You found it on 2026-12-25. The phone hands a shared text to doc-md in two copies. They looked the same, but one had invisible characters where Gemini shows pictures or buttons, so doc-md took them for two texts. Now it compares what one can see, and keeps those characters out of the note.
 
-**The test (a minute), with TestFlight build 0.3.0.13 or 0.3.0.14** (0.3.0.12 does not have the fix):
+**The test you did** (build 0.3.0.14):
 1. In Gemini, open an answer with several paragraphs → Share → doc-md → Save.
 2. Open doc-md. **Expected:** a new note with the text once, and no small boxes at the start of lines.
 3. Share another answer, but type a line of your own in the box, above the text. **Expected:** your line and the text, once.
@@ -50,11 +50,11 @@ You found it on 2026-12-25. The phone hands a shared text to doc-md in two copie
 
 ---
 
-# #273: the Labels list shows what matches while you type. Your test needs TestFlight build 0.3.0.14 (2026-12-26)
+# #273: the Labels list shows what matches while you type. Your test passed (2026-12-26); its pull request merges on your word
 
-You asked for it while testing #174. It is on its own branch, `issue-273-labels-match-while-typing`, so that #174 can be merged without it. Build 0.3.0.14 was started from that branch on your word (2026-12-26).
+You asked for it while testing #174. It is on its own branch, `issue-273-labels-match-while-typing`. Your phone has it already, with TestFlight build 0.3.0.14.
 
-**The test (a minute), with TestFlight build 0.3.0.14:**
+**The test you did** (build 0.3.0.14):
 1. Hold a card, tap **Labels**, tap the box. **Expected:** the sheet is tall and the keyboard comes up under it.
 2. Type the first letters of a label you have. **Expected:** only labels with these letters, those that start with them first. The box does not move.
 3. Tap the blue **✓** on the keyboard. **Expected:** the keyboard goes away and no new label is made. Tap the label you were looking for: it gets a tick.
