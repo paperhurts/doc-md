@@ -1,21 +1,28 @@
 <script lang="ts">
   import type { NoteCard } from "../services/noteCards";
   import { resolveImageSrc } from "../services/images";
+  import { noteLabel } from "../services/deleted";
+  import Icon from "./Icon.svelte";
   import { vaultStore } from "../stores/vault.svelte";
 
   let {
     card,
-    onopen,
-    onmenu,
+    selected,
+    ontap,
+    onhold,
   }: {
     card: NoteCard;
-    onopen: (card: NoteCard) => void;
-    /** Long-press (or right-click in a desktop browser). */
-    onmenu: (card: NoteCard) => void;
+    /** While selecting: this card is one of them. Undefined when nothing is being selected. */
+    selected?: boolean;
+    ontap: (card: NoteCard) => void;
+    /** Press and hold (or right-click in a desktop browser). */
+    onhold: (card: NoteCard) => void;
   } = $props();
 
   const MAX_CHIPS = 3;
   const LONG_PRESS_MS = 500;
+  /** How long a late timer waits for touches that are still on their way to the page. */
+  const LATE_MS = 50;
   /** A finger that travels further than this is scrolling, not pressing. */
   const MOVE_TOLERANCE = 10;
 
@@ -25,7 +32,8 @@
   const empty = $derived(!card.title && card.lines.length === 0 && !card.image);
 
   let pressTimer: ReturnType<typeof setTimeout> | undefined;
-  let pressStart = { x: 0, y: 0 };
+  /** Where and when the finger landed; `at` is the touch's own time, not when the page heard of it. */
+  let pressStart = { x: 0, y: 0, at: 0 };
   /** Set when a long-press fired, so the click that follows the lift is ignored. */
   let longPressed = false;
 
@@ -37,20 +45,44 @@
   function handlePointerDown(e: PointerEvent) {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     longPressed = false;
-    pressStart = { x: e.clientX, y: e.clientY };
+    pressStart = { x: e.clientX, y: e.clientY, at: e.timeStamp };
     cancelPress();
-    pressTimer = setTimeout(() => {
-      pressTimer = undefined;
-      longPressed = true;
-      onmenu(card);
-    }, LONG_PRESS_MS);
+    pressTimer = setTimeout(timeIsUp, LONG_PRESS_MS);
+  }
+
+  /**
+   * The half second is over. A page that was busy hears of that late, and
+   * perhaps before it hears that the finger was lifted or moved long ago. So
+   * then those get a moment to be heard first.
+   */
+  function timeIsUp() {
+    if (performance.now() - pressStart.at > LONG_PRESS_MS + LATE_MS) pressTimer = setTimeout(heardHold, LATE_MS);
+    else heardHold();
+  }
+
+  function heardHold() {
+    cancelPress();
+    longPressed = true;
+    onhold(card);
+  }
+
+  /**
+   * A page that is busy (a search through thousands of notes) hears of the
+   * finger late, and of the lift right after it, before the timer is up. The
+   * times of the two touches say how long it really was; without this look, a
+   * hold would open the note.
+   */
+  function handlePointerUp(e: PointerEvent) {
+    if (pressTimer && e.timeStamp - pressStart.at >= LONG_PRESS_MS && !travelled(e)) heardHold();
+    else cancelPress();
   }
 
   function handlePointerMove(e: PointerEvent) {
-    if (!pressTimer) return;
-    if (Math.hypot(e.clientX - pressStart.x, e.clientY - pressStart.y) > MOVE_TOLERANCE) {
-      cancelPress();
-    }
+    if (pressTimer && travelled(e)) cancelPress();
+  }
+
+  function travelled(e: PointerEvent): boolean {
+    return Math.hypot(e.clientX - pressStart.x, e.clientY - pressStart.y) > MOVE_TOLERANCE;
   }
 
   function handleClick() {
@@ -58,20 +90,20 @@
       longPressed = false;
       return;
     }
-    onopen(card);
+    ontap(card);
   }
 
   function handleContextMenu(e: MouseEvent) {
     e.preventDefault();
     cancelPress();
-    // A touch long-press already opened the menu; this is the mouse route
-    if (!longPressed) onmenu(card);
+    // A touch long-press was already heard; this is the mouse route
+    if (!longPressed) onhold(card);
   }
 
   function handleKeydown(e: KeyboardEvent) {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      onopen(card);
+      ontap(card);
     }
   }
 </script>
@@ -81,18 +113,24 @@
 <div
   class="card"
   class:card-pinned={card.pinned}
+  class:card-selected={selected}
   role="button"
   tabindex="0"
-  aria-label={card.title || card.lines[0]?.text || (card.image ? "Photo" : "Empty note")}
+  aria-label={noteLabel(card)}
+  aria-pressed={selected}
   onpointerdown={handlePointerDown}
   onpointermove={handlePointerMove}
-  onpointerup={cancelPress}
+  onpointerup={handlePointerUp}
   onpointercancel={cancelPress}
   onpointerleave={cancelPress}
   onclick={handleClick}
   oncontextmenu={handleContextMenu}
   onkeydown={handleKeydown}
 >
+  {#if selected}
+    <span class="card-check"><Icon name="check" size={16} /></span>
+  {/if}
+
   {#if image}
     <img class="card-image" src={image} alt="" loading="lazy" draggable="false" />
   {/if}
@@ -139,6 +177,7 @@
 
 <style>
   .card {
+    position: relative;
     display: block;
     overflow: hidden;
     border: 1px solid var(--border-strong);
@@ -158,6 +197,26 @@
   .card:focus-visible {
     border-color: var(--accent);
     box-shadow: 0 0 0 2px var(--accent-subtle);
+  }
+
+  /* Selected: a ring and a check mark that take no room, so nothing moves */
+  .card-selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+  .card-check {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--bg-primary);
   }
 
   .card-image {

@@ -1,56 +1,58 @@
 <script lang="ts">
   import { vaultStore } from "../stores/vault.svelte";
+  import { dialogStore } from "../stores/dialogs.svelte";
   import { linkIndex } from "../services/indexer";
-  import { parseNote } from "../services/parser";
-  import { getTags, setTags, cleanLabel } from "../services/frontmatter";
+  import { cleanLabel } from "../services/frontmatter";
+  import { failedText } from "../services/deleted";
+  import { addLabel, labelChoices, removeLabel, type LabelChoice } from "./selection";
   import BottomSheet from "./BottomSheet.svelte";
   import Icon from "./Icon.svelte";
 
   let {
-    path,
+    paths,
     open,
     onclose,
   }: {
-    /** The note whose labels are being edited. */
-    path: string | null;
+    /** The notes whose labels are being edited: one, or a selection (#174). */
+    paths: string[];
     open: boolean;
     onclose: () => void;
   } = $props();
 
   let draft = $state("");
 
-  const content = $derived.by(() => {
+  /** Every label in the vault and the notes' own, and how many of the notes have each. */
+  const labels = $derived.by((): LabelChoice[] => {
     void vaultStore.indexVersion; // linkIndex is not reactive on its own
-    if (!path) return "";
-    const openFile = vaultStore.openFiles.find((f) => f.path === path);
-    return openFile?.content ?? linkIndex.getContent(path) ?? "";
+    if (!open) return [];
+    const notes = paths.map((path) => ({
+      path,
+      content:
+        vaultStore.openFiles.find((f) => f.path === path)?.content ?? linkIndex.getContent(path) ?? "",
+    }));
+    return labelChoices(notes, Object.keys(linkIndex.getAllTags()));
   });
+  const choices = $derived(labels.filter((label) => !label.fixed));
+  /** `#tags` typed in the text of every one of the notes. They belong to the
+   * text, so they are shown but not editable here. */
+  const inText = $derived(labels.filter((label) => label.fixed));
 
-  /** Labels stored in the note's frontmatter: the ones this sheet can switch. */
-  const own = $derived(getTags(content));
-  /** `#tags` typed in the note's text. They belong to the text, so they are shown but not editable here. */
-  const inText = $derived(
-    path ? parseNote(content, path).tags.filter((t) => !own.includes(t)) : [],
-  );
-  /** Every label in the vault plus this note's own, minus the in-text ones. */
-  const choices = $derived.by(() => {
-    void vaultStore.indexVersion;
-    const all = new Set([...Object.keys(linkIndex.getAllTags()), ...own]);
-    return [...all].filter((t) => !inText.includes(t)).sort((a, b) => a.localeCompare(b));
-  });
+  const ARIA = { all: "true", some: "mixed", none: "false" } as const;
 
-  async function save(next: string[]) {
-    if (path) await vaultStore.editNote(path, (c) => setTags(c, next));
+  async function change(edit: (content: string) => string) {
+    const { failed } = await vaultStore.editNotes(paths, edit);
+    if (failed.length > 0) await dialogStore.alert(failedText("change", failed.length));
   }
 
-  function toggle(tag: string) {
-    void save(own.includes(tag) ? own.filter((t) => t !== tag) : [...own, tag]);
+  /** On for all of them, unless all of them have it already: then off. */
+  function toggle({ tag, state }: LabelChoice) {
+    void change((content) => (state === "all" ? removeLabel(content, tag) : addLabel(content, tag)));
   }
 
   function add() {
     const tag = cleanLabel(draft);
     draft = "";
-    if (tag && !own.includes(tag)) void save([...own, tag]);
+    if (tag) void change((content) => addLabel(content, tag));
   }
 </script>
 
@@ -76,17 +78,26 @@
     </button>
   </form>
 
-  {#each choices as tag (tag)}
-    {@const on = own.includes(tag)}
-    <button type="button" class="sheet-row" role="checkbox" aria-checked={on} onclick={() => toggle(tag)}>
-      <span class="label-box" class:on>
-        {#if on}<Icon name="check" size={16} />{/if}
+  {#each choices as label (label.tag)}
+    <button
+      type="button"
+      class="sheet-row"
+      role="checkbox"
+      aria-checked={ARIA[label.state]}
+      onclick={() => toggle(label)}
+    >
+      <span class="label-box" class:on={label.state !== "none"}>
+        {#if label.state === "all"}
+          <Icon name="check" size={16} />
+        {:else if label.state === "some"}
+          <Icon name="minus" size={16} />
+        {/if}
       </span>
-      <span class="sheet-row-text">{tag}</span>
+      <span class="sheet-row-text">{label.tag}</span>
     </button>
   {/each}
 
-  {#each inText as tag (tag)}
+  {#each inText as { tag } (tag)}
     <div class="sheet-row label-fixed">
       <span class="label-box on"><Icon name="check" size={16} /></span>
       <span class="sheet-row-text">{tag}</span>

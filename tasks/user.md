@@ -1,8 +1,47 @@
+# #174: select several notes on the phone, with Undo and Recently deleted. Your test passed (2026-12-24); a short repeat with the next build is worth it
+
+You said "174 passed" on 2026-12-24, after the eight steps below on your iPhone (TestFlight build 0.3.0.11). Your phone already has it.
+
+**What has changed since.** The fixes for the computer app and sync (pull request #260, further down) were merged the same afternoon. They had rewritten the same saving and deleting code, so I had to bring the two together, and that combination is not what you tried. Tests cover it; your phone does not have it yet. It also brings what you missed in step 2: a new note with only a title is kept (#213).
+
+**The short repeat** (about three minutes), with TestFlight build **0.3.0.13** (your yes, 2026-12-26). It holds this, the fixes of #260 and #267, and the one for texts from Gemini (#271, next entry), so both tests go in one sitting. If you have done these steps with 0.3.0.12 already, only the Gemini test is left.
+1. In TestFlight, wait until it shows **0.3.0 (0.3.0.13)**, then update and open doc-md. **Expected:** your notes are there as before.
+2. Tap **+**, type `zebra one` as the title and nothing else, and go back. **Expected:** a card "zebra one".
+3. Tap **+**, type `zebra two` as the title, and right away tap **⋮ → Delete**, then OK. **Expected:** "Note deleted" with **Undo**. Tap **Undo**. **Expected:** a card "zebra two".
+4. Search for `zebra`, hold one card, **Select all**, **Labels**, add `testing`. **Expected:** both have it.
+5. Select both again, **Delete**, OK, and let Undo disappear. Then ☰ → **Recently deleted**. **Expected:** both are there. Leave them; they go by themselves after 30 days.
+6. Open one of your own notes, type a word at the end, go back, and open it again. **Expected:** the word is there.
+
+**For the clean-up:** search or tap a label, Select all, look at the number, Delete. For the first real one, choose a small group. Until your phone has the new build, a new note needs a word below its title (#213).
+
+Branch `issue-174-select-several`. You chose: press and hold selects; Recently deleted and Undo; the phone first, the computer later.
+
+**What is different**
+- **Hold a card** and it is selected (the old menu is gone). Tap others to add them. The buttons are at the bottom: Pin, Labels, Archive, Delete.
+- **Select all** takes what the screen shows. Search for a word or tap a label first, and it takes only those.
+- **Delete** asks once and says how many, then offers **Undo** for about ten seconds.
+- **☰ → Recently deleted** keeps deleted notes for 30 days, also the ones you delete on a computer (once the phone has synced).
+
+**The test you did** (build 0.3.0.11). Steps 1 to 5 use three throwaway notes. Your computers follow a delete and keep no copy of their own yet; the phone is the one that does.
+
+1. In TestFlight, wait until it shows **0.3.0 (0.3.0.11)**, then update and open doc-md. Before Apple has processed it, TestFlight still offers 0.3.0.10, which has none of this. **Expected:** your notes are there as before.
+2. Make three notes: `zebra one`, `zebra two`, `zebra three`. **Type at least one word in the text below the title** (in that build the title alone was not enough: a new note with only a title was thrown away, an older bug you found on 2026-12-24, #213). Go back to the grid. **Expected:** three new cards.
+3. Tap the search bar and type `zebra`. Hold one of the three cards until it gets a check mark, then tap **Select all** at the top. **Expected:** "3 selected", only your three notes, and the grid did not jump.
+4. Tap **Delete**, and confirm. **Expected:** the question says 3 notes; afterwards "3 notes deleted" with **Undo**. Tap **Undo**. **Expected:** all three are back.
+5. Delete the three again, and this time let Undo disappear. Then ☰ → **Recently deleted**, select the three, **Put back**. **Expected:** the three are on the grid again, with their old times. Wait for a sync (or ☰ → Sync now) and look on the Mac: they are there.
+6. Hold one card, tap a second one, tap **Labels**, add the label `testing`. **Expected:** both have it. Take it off again the same way.
+7. Scroll the grid with a quick flick, and tap a card to open it. **Expected:** neither of them selects anything.
+8. On a computer that syncs, delete `zebra three` and let it sync. Then open doc-md on the phone and wait for its sync. **Expected:** the note is gone from the grid and is in ☰ → **Recently deleted**. You can leave it there; it goes by itself after 30 days.
+
+**If something looks wrong later:** stop there and tell me what you saw. Notes you deleted on the phone are in ☰ → Recently deleted.
+
+---
+
 # #271: text shared from Gemini arrived twice. Fixed, and merged on your word as pull request #272 (2026-12-26); your test needs the next phone build
 
 You found it on 2026-12-25. The phone hands a shared text to doc-md in two copies. They looked the same, but one had invisible characters where Gemini shows pictures or buttons, so doc-md took them for two texts. Now it compares what one can see, and keeps those characters out of the note.
 
-**The test (a minute), once the phone has a build with #271:**
+**The test (a minute), with TestFlight build 0.3.0.13** (0.3.0.12 does not have the fix):
 1. In Gemini, open an answer with several paragraphs → Share → doc-md → Save.
 2. Open doc-md. **Expected:** a new note with the text once, and no small boxes at the start of lines.
 3. Share another answer, but type a line of your own in the box, above the text. **Expected:** your line and the text, once.
@@ -22,7 +61,7 @@ After #182 you said: file everything you find and fix it. Seventy-two faults wer
 
 **To go back:** in the new version first Settings → Sync → **Disconnect**, then Quit, then run `doc-md_0.3.1-main.475f380_x64-setup.exe` from the same folder. It says that a newer version is installed: choose **Do not uninstall** there too. Connecting again takes your token and deletes nothing.
 
-**This installer is for the PC only.** The phone and the Mac get all of this with their next build. **Until then:**
+**This installer is for the PC only.** The phone gets all of this with TestFlight build 0.3.0.13 (top of this file), the Mac with its next build. **Until every device has it:**
 - Do not rename a note or folder in its capitals only, on any device, also not by way of another name. An older Mac would lose the note from its disk (it stays on GitHub), and an older phone may start a second folder.
 - On the Mac, do not rename a synced folder to `target`, `node_modules` or a name with a dot in front, and do not replace one with a link. The old version there would delete its notes everywhere.
 - On the phone, a note with `#`, `[`, `]` or `^` in its name is renamed when you open it and go back.
@@ -125,9 +164,9 @@ You said "Build it". Your installed doc-md is 0.3.0 from August: no sync, no Kee
 
 ---
 
-# #164: the share card now says when a share syncs. DONE: your look passed, and it merges on your word as pull request #177 (2026-12-23). Nothing left for you
+# #164: the share card now says when a share syncs. DONE: your look passed, and it merged on your word as pull request #177 (2026-12-23). Nothing left for you
 
-You chose this on 2026-12-23 ("A."), and it passed on your iPhone that evening from TestFlight build 0.3.0.10. Pull request #177, from branch `issue-164-share-card-says-when`, merges by itself once CI has passed, as you asked.
+You chose this on 2026-12-23 ("A."), and it passed on your iPhone that evening from TestFlight build 0.3.0.10. Pull request #177, from branch `issue-164-share-card-says-when`, merged once CI had passed, as you asked.
 
 **What you get:** under the title of the card that comes up when you share something to doc-md, there is a small grey line: **"Syncs when you open doc-md"**. When a share syncs has not changed.
 

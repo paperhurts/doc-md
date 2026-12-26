@@ -382,9 +382,12 @@ export const mockSync = {
     return true;
   },
 
-  async remove(path: string, expect: string): Promise<boolean> {
+  async remove(path: string, expect: string, keep: boolean): Promise<boolean> {
     if (shaAt(path) !== expect) return false;
-    await mockBackend.deleteFile(abs(path));
+    if (keep) {
+      const [outcome] = await mockBackend.deletedPut([abs(path)]);
+      if (outcome.error !== null) throw new Error(outcome.error);
+    } else await mockBackend.deleteFile(abs(path));
     return true;
   },
 

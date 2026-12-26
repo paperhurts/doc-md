@@ -451,11 +451,23 @@ fn write_atomic_if(
 /// Delete a vault file, but only if it still has the blob SHA `expect`.
 /// False when it does not, and then it stays.
 pub fn delete_expected(path: &Path, expect: &str) -> Result<bool, String> {
+    take_expected(path, expect, || {
+        fs::remove_file(path).map_err(|e| format!("Delete file error: {}", e))
+    })
+}
+
+/// `delete_expected` for whoever takes the file away in another way: Recently
+/// deleted moves it (#174).
+pub fn take_expected(
+    path: &Path,
+    expect: &str,
+    take: impl FnOnce() -> Result<(), String>,
+) -> Result<bool, String> {
     let _alone = last_look();
     if !matches_expected(path, Some(expect)) {
         return Ok(false);
     }
-    fs::remove_file(path).map(|()| true).map_err(|e| format!("Delete file error: {}", e))
+    take().map(|()| true)
 }
 
 /// What came of `save_over`.
@@ -1280,6 +1292,27 @@ mod tests {
         fs::write(&note, [0xff, 0xfe, 0x00]).unwrap();
         assert!(save_over(&note, "typed", "more").is_err());
         assert_eq!(fs::read(&note).unwrap(), [0xff, 0xfe, 0x00]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_file_is_taken_away_only_as_it_was_seen_and_with_nobody_writing_meanwhile() {
+        let root = temp_vault("take-expected");
+        let note = root.join("Note.md");
+        fs::write(&note, "seen").unwrap();
+        let mut asked = false;
+        let taken = take_expected(&note, &git_blob_sha(b"other"), || {
+            asked = true;
+            Ok(())
+        });
+        assert!(!taken.unwrap() && !asked);
+        // Our other writers wait until it is gone (#203)
+        let taken = take_expected(&note, &git_blob_sha(b"seen"), || {
+            assert!(LAST_LOOK.try_lock().is_err());
+            Err("full".to_string())
+        });
+        assert_eq!(taken.unwrap_err(), "full");
+        assert_eq!(fs::read_to_string(&note).unwrap(), "seen");
         let _ = fs::remove_dir_all(&root);
     }
 

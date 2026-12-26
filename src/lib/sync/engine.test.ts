@@ -504,6 +504,136 @@ describe("a pull never overwrites text the user has not synced", () => {
     expect(github.text("a.md")).toBe("alpha, just edited\n");
   });
 
+  /** What the phone's pass said about each note it deleted: only moved, or really deleted? */
+  async function movedOnThePhone(files: Record<string, string>, change: (mac: MemoryVault, phone: MemoryVault) => void) {
+    const { phone, mac } = await inStep(files);
+    change(mac, phone);
+    ok(await sync(mac, "Mac"));
+    ok(await sync(phone));
+    return Object.fromEntries(phone.applied.flatMap((c) => (c.kind === "delete" ? [[c.path, c.moved]] : [])));
+  }
+
+  it("a note that says the same as another one is still a note of its own (#174)", async () => {
+    // Notes that are only a title: the name is all there is
+    expect(
+      await movedOnThePhone({ "Call the dentist.md": "", "Buy stamps.md": "", "Renew passport.md": "" }, (mac) => {
+        mac.remove("Call the dentist.md");
+        mac.remove("Renew passport.md");
+      }),
+    ).toEqual({ "Call the dentist.md": false, "Renew passport.md": false });
+    // One of two that say the same; the other one was here all along
+    expect(
+      await movedOnThePhone({ "Packing list.md": "socks\n", "Rome.md": "socks\n" }, (mac) => mac.remove("Packing list.md")),
+    ).toEqual({ "Packing list.md": false });
+    // A copy made on this device is not where the other device moved it
+    expect(
+      await movedOnThePhone({ "a.md": "same\n" }, (mac, phone) => {
+        mac.remove("a.md");
+        phone.write("my copy.md", "same\n");
+      }),
+    ).toEqual({ "a.md": false });
+    // The other one is changed on the Mac, but its new text has to wait here
+    expect(
+      await movedOnThePhone({ "a.md": "same\n", "b.md": "same\n" }, (mac, phone) => {
+        mac.remove("a.md");
+        mac.write("b.md", "new\n");
+        phone.busy.add("b.md");
+      }),
+    ).toEqual({ "a.md": false });
+    // Renamed to a file that the app does not show
+    expect(
+      await movedOnThePhone({ "a.md": "alpha\n" }, (mac) => {
+        mac.remove("a.md");
+        mac.write("a.txt", "alpha\n");
+      }),
+    ).toEqual({ "a.md": false });
+  });
+
+  it("a folder of equal notes that was renamed is a move; one deleted on the way counts for all (#174)", async () => {
+    const before = { "x/a.md": "", "x/b.md": "", "x/c.md": "" };
+    const rename = (names: string) => (mac: MemoryVault) => {
+      for (const path of Object.keys(before)) mac.remove(path);
+      for (const name of names) mac.write(`y/${name}.md`, "");
+    };
+    expect(await movedOnThePhone(before, rename("abc"))).toEqual({ "x/a.md": true, "x/b.md": true, "x/c.md": true });
+    // Which one was deleted cannot be told: better one note too many in the list than one too few
+    expect(await movedOnThePhone(before, rename("ab"))).toEqual({ "x/a.md": false, "x/b.md": false, "x/c.md": false });
+    // a took the place of b, and b went on to c
+    expect(
+      await movedOnThePhone({ "a.md": "A\n", "b.md": "B\n" }, (mac) => {
+        mac.remove("a.md");
+        mac.write("b.md", "A\n");
+        mac.write("c.md", "B\n");
+      }),
+    ).toEqual({ "a.md": true });
+  });
+
+  it("a pulled delete says whether the text is still here under another name (#174)", async () => {
+    const { phone, mac } = await inStep({ "a.md": "alpha\n", "b.md": "beta\n", "c.md": "same\n", "d.md": "same\n", "e.md": "epsilon\n" });
+    for (const path of ["a.md", "b.md", "c.md", "d.md", "e.md"]) mac.remove(path);
+    mac.write("trips/a.md", "alpha\n"); // moved
+    mac.write("new.md", "epsilon\n"); // renamed, but this device cannot take the new file now
+    ok(await sync(mac, "Mac"));
+    phone.busy.add("new.md");
+    ok(await sync(phone));
+    const deletes = phone.applied.flatMap((c) => (c.kind === "delete" ? [[c.path, c.moved]] : []));
+    expect(Object.fromEntries(deletes)).toEqual({
+      "a.md": true,
+      "b.md": false,
+      "c.md": false, // the other note with this text goes as well
+      "d.md": false,
+      "e.md": false,
+    });
+  });
+
+  it("a note put back is settled only when both sides agree on it, not when it is left for later (#174)", async () => {
+    const { phone, mac } = await inStep({ "a.md": "alpha\n", "b.md": "beta\n" });
+    mac.write("a.md", "alpha from the mac\n");
+    ok(await sync(mac, "Mac"));
+    phone.beforeApply = (change) => {
+      if (change.path === "a.md") phone.write("a.md", "alpha, typed just now\n");
+    };
+
+    const result = ok(await syncPass(phone, config("iPhone", { putBack: new Set(["a.md", "b.md"]) })));
+    expect(result.deferred).toEqual(["a.md"]);
+    expect(result.putBackSettled).toEqual(["b.md"]);
+  });
+
+  it("a note put back stays when its folder gets other capitals in the same pass (#174)", async () => {
+    const { github, phone, mac } = await inStep({ "inbox/a.md": "alpha\n", "inbox/b.md": "beta\n" });
+    const note = phone.files.get("inbox/a.md")!;
+    phone.remove("inbox/a.md");
+    const before = structuredClone(phone.state);
+    ok(await sync(phone));
+    phone.state = before; // cut off after the push, before it was recorded
+    ok(await sync(mac, "Mac"));
+    for (const path of mac.paths().filter((path) => path.startsWith("inbox/"))) {
+      mac.write(path.replace("inbox/", "Inbox/"), mac.text(path)!);
+      mac.remove(path);
+    }
+    ok(await sync(mac, "Mac"));
+
+    phone.files.set("inbox/a.md", note);
+    const result = ok(await syncPass(phone, config("iPhone", { putBack: new Set(["inbox/a.md"]) })));
+    expect(phone.paths()).toEqual(["Inbox/a.md", "Inbox/b.md"]);
+    expect(github.text("Inbox/a.md")).toBe("alpha\n");
+    expect(result.putBackSettled).toEqual(["inbox/a.md"]);
+  });
+
+  it("a note that comes back from out of sight does not make another with the same text a moved one (#174)", async () => {
+    const { phone, mac } = await inStep({ "Work/plan.md": "", "list.md": "", "c.md": "gamma\n" });
+    phone.leftOut.set("Work", "unreadable");
+    ok(await sync(phone));
+    phone.leftOut.clear();
+    phone.remove("Work/plan.md");
+    mac.remove("list.md");
+    ok(await sync(mac, "Mac"));
+    phone.applied = [];
+    ok(await sync(phone));
+    expect(phone.paths()).toEqual(["Work/plan.md", "c.md"]);
+    expect(phone.applied.filter((c) => c.kind === "delete")).toMatchObject([{ path: "list.md", moved: false }]);
+  });
+
   it("a note saved again while its conflict is being handled goes up as it is now", async () => {
     const { github, phone, mac } = await inStep({ "a.md": "one\ntwo\n" });
     mac.write("a.md", "one\nTWO mac\n");

@@ -1,5 +1,45 @@
 # Session scratchpad
 
+## 2026-12-24: #174, select several notes, part 1 (the phone). Sid's test passed; the merge waits for her word
+
+Plan approved by Sid 2026-12-24. Her choices: press and hold selects; Recently deleted + Undo; the phone first, the computer as a second pull request. Branch from `main` at `d7ad684`; baseline `npm test` 1151 in 68 files, `cargo test` 149.
+
+- [x] 0. Branch; her choices as a comment on #174; a comment on #140 (pictures it deletes must go to Recently deleted too)
+- [x] 1. Backend `src-tauri/src/deleted.rs`; `cargo check` for the iPhone passes. Code and tests were written together, not tests first
+- [x] 2. Page side: wrappers, the mock, the words. Tests first
+- [x] 3. Store: `deleteNotes`, `restoreNotes`, `editNotes`. Tests first
+- [x] 4. Selecting: `selection.ts`, the bars, the labels sheet for many notes. Tests first
+- [x] 5. Undo, the Recently deleted screen, the 30 days. Tests first, the small store behind them written with its tests
+- [x] Sync tests: three deletes are one commit; Undo before a pass sends nothing; Undo after it brings the notes back; an edit on another device wins over the delete
+- [x] 30 deliberate breakages: 27 caught, 3 not; the three tests made stronger, then all 30 caught
+- [x] Browser at phone size, dark and light: nothing moves when selecting starts, each action, the list, 3,000 made-up notes. Found: small red "Delete" letters are hard to read in the light themes; fixed
+- [x] Found on the way: the live preview tests failed now and then on a busy machine (a 20 ms parse limit); the test helper is fixed
+- [x] 6. Independent review: moving out and back is sound; one real loss (a note put back after a sync that was cut short was deleted for good by the next one), and smaller findings. Fixed, failing tests first
+- [x] 15 more deliberate breakages, of the fixes: 13 caught, 2 not; a test added for each, then all caught
+- [x] 6b. The same reviewer's second look, at the fixes: the losses are closed, two gaps left in how put-back notes are settled with sync; odd label lists; saves on the phone in one step (#93, the phone's part). Fixed, failing tests first; 9 more breakages (7 caught, 2 not, tests added, then all caught)
+- [x] Older bug found on the way, own issue: #184 (a folder renamed only in its capitals never arrives on a Mac)
+- [x] Sid's decision: notes deleted on another device go to the phone's Recently deleted too ("yes for recently deleted", 2026-12-24). Built, tests first; 5 breakages of it on the page side and 2 in the backend, all caught
+- [x] iOS simulator with 3,000 made-up notes: quick scroll, hold, Select all in a search (300 of them), Delete, Undo, delete again, app closed and reopened, Put back: every note back with the same text and date. Killed in the middle of pinning 300: no note damaged. Found: a hold opened the note when the page was busy; fixed, failing test first, 3 breakages caught
+- [x] Not tried in the simulator, which is not connected to sync: a delete that arrives from another device. Step 8 of Sid's test, passed
+- [x] The reviewer's third look, at these two changes: a deleted note was not kept when another note said the same (every note that is only a title); on a busy page a tap or a scroll could count as a hold. Fixed, failing tests first; 7 more breakages: 5 caught, 2 not; a test added for each, then all caught
+- [x] 7. Docs; the hand-over in `tasks/user.md`
+- [x] `main` merged in (#181); `npm test` 1284 in 73 files
+- [x] Pushed, and TestFlight build 0.3.0.11 started, on her word ("yes, push it and start testflight", 2026-12-24)
+- [x] Sid's test on her iPhone (`tasks/user.md`): "174 passed" (2026-12-24, TestFlight 0.3.0.11)
+- [x] Found by Sid in step 2 of that test: a new note with only a title is thrown away (#213, older than #174). Fixed by pull request #260, which is merged in here
+- [x] `main` merged in again (#183, Disconnect stops a running sync): both sides kept in `runOnePass`; `npm test` 1299 in 73 files
+- [x] `main` merged in once more, with pull request #260 (the Windows stack), which had rewritten the same saving and deleting code. `editNotes` saves only over the text last seen, `deleteNotes` keeps a new note with only a title (#213) and lets a new note leave the screen at once (#255), a kept synced delete holds the same lock as one that is not kept. Tests first for each; one of #260's own tests failed on the way (#255) and showed the gap
+- [x] Independent review of that merge: seven findings, one of which could lose a new note without a word. All fixed, failing tests first (`docs/MOBILE.md`, "A review of the merge with #260"); `npm test` 1745 in 86 files, `cargo test` 233
+- [x] 44 deliberate breakages of the merged and the fixed places: 36 on the page side (7 not caught at first, one of them only because the run had left out its test file), 8 in the backend (1 is only caught where capitals tell names apart: an iPhone, the Linux of the GitHub checks, a disk image made for it here). Tests added, then all caught
+- [x] The iOS simulator, by the steps of the short repeat, on 2026-12-24 with the 3,000 made-up notes (`docs/MOBILE.md`, "In the simulator after that merge"). Seen there: cards that match a search equally well change places after a label change (#268, only looks)
+- [x] Pull request #269 (2026-12-24)
+- [x] `main` merged in again with pull request #267 (conflicts in documents only). Its rules meet this branch's at one place, the sync pass that has nothing to do: read, and four deliberate breakages there, all caught; `npm test` 1753 in 86 files. Build 0.3.0.12 does not have #267; on the phone it changes a line in Settings and a rare leftover of the older version (#262), so the short repeat holds without a new build
+- [x] `main` merged in again with pull request #272 (2026-12-26; conflicts in documents only, the share code and this branch do not touch): `npm test` 1799 in 86 files. Build 0.3.0.12 does not have #271 either: its test needs one more build
+- [ ] Merge on her word. Her test covers build 0.3.0.11, not the merge with #260: the short repeat in `tasks/user.md` first, with build 0.3.0.13 (or 0.3.0.12, if she has done it already)
+- [x] TestFlight build 0.3.0.12 started from `bcef5f0`, with the merge in it, now that the review, the deliberate breakages and the simulator are through; her word: "i want it when ready" (2026-12-24)
+- [x] TestFlight build 0.3.0.13 started, with #267 and #272 in it too, so that the short repeat and the test of #271 go together; her word: "Yes" (2026-12-26)
+- [ ] Part 2: the computer (file list, folders, moving, Recently deleted from the palette)
+
 ## 2026-12-23: #164, the share card says when a share syncs. DONE: passed on Sid's iPhone (TestFlight 0.3.0.10), merges on her word ("automerge after ci") as pull request #177
 
 Sid chose option A of the options on #164 ("A.", 2026-12-23, 5:59 pm): the card says "Syncs when you open doc-md", nothing else changes. Branch from `main` at `01563f6`.

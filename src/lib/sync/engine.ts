@@ -550,6 +550,7 @@ function blankResult(): PassResult {
     excluded: [],
     written: [],
     removed: [],
+    putBackSettled: [],
   };
 }
 
@@ -678,8 +679,10 @@ async function runAttempt(
 
   // Nothing moved anywhere since a pass that left nothing open: done, for one free request
   const baseHere = without(new Map(Object.entries(state.base)), local.excluded);
+  // (a note put back is settled only by a pass that has seen the repository)
   if (
     state.settled &&
+    !config.putBack?.size &&
     head === state.lastCommitSha &&
     (state.waiting ?? []).every((path) => cannotSync(local, path)) &&
     sameManifest(without(local.manifest, local.excluded), baseHere)
@@ -731,7 +734,7 @@ async function runAttempt(
   };
 
   const base = without(new Map(Object.entries(state.base)), excluded);
-  const actions = plan(base, at.localNow, at.remoteNow);
+  const actions = plan(base, at.localNow, at.remoteNow, config.putBack);
 
   try {
     await applyRemoteChanges(at, actions);
@@ -751,6 +754,15 @@ async function runAttempt(
   if (outcome === "moved") return "moved";
 
   await saveProgress(at, base);
+  // One by one, and only what was compared: a note that could not be read, or
+  // that is left for the next pass, still has its old base
+  if (config.putBack?.size) {
+    const differs = [...at.localNow.keys(), ...at.remoteNow.keys()].filter(
+      (path) => at.localNow.get(path) !== at.remoteNow.get(path),
+    );
+    const open = new Set([...at.excluded.keys(), ...differs].map(looseKey));
+    result.putBackSettled = [...config.putBack].filter((key) => !open.has(key));
+  }
   return "done";
 }
 
@@ -893,6 +905,13 @@ function timeFor(at: Attempt, path: RelPath): number {
   return at.history.edits.get(path)?.time ?? (at.history.headDate || at.host.now());
 }
 
+/** How often each SHA occurs. */
+function tally(shas: Sha[]): Map<Sha, number> {
+  const counts = new Map<Sha, number>();
+  for (const sha of shas) counts.set(sha, (counts.get(sha) ?? 0) + 1);
+  return counts;
+}
+
 /** Pull, merge and keep-both: everything that writes into the vault. */
 async function applyRemoteChanges(at: Attempt, actions: Action[]): Promise<void> {
   const merges = actions.filter((a): a is Extract<Action, { kind: "merge" }> => a.kind === "merge");
@@ -915,8 +934,29 @@ async function applyRemoteChanges(at: Attempt, actions: Action[]): Promise<void>
     else at.result.deferred.push(action.path);
   });
 
+  // A note renamed or moved on another device arrives as a new file and a
+  // delete. So: did a note with this text arrive since the last sync, and is
+  // it on both sides now? A note that was here all along is another note,
+  // also when it says the same (many are only a title), and one that was out
+  // of sight for a while was here all along. Each arrival accounts for one
+  // delete; when there are too few, none of them counts as moved
+  const back = new Set(at.local.lostSight);
+  const arrived = tally(
+    [...at.localNow]
+      .filter(
+        ([path, sha]) =>
+          isNotePath(path) && !back.has(path) && at.state.base[path] !== sha && at.remoteNow.get(path) === sha,
+      )
+      .map(([, sha]) => sha),
+  );
+  const going = tally(deletes.map((action) => action.localSha));
   for (const action of deletes) {
-    const outcome = await at.host.applyLocal({ kind: "delete", path: action.path, expect: action.localSha });
+    const outcome = await at.host.applyLocal({
+      kind: "delete",
+      path: action.path,
+      expect: action.localSha,
+      moved: (arrived.get(action.localSha) ?? 0) >= (going.get(action.localSha) ?? 0),
+    });
     if (outcome === "applied") {
       at.localNow.delete(action.path);
       at.result.removed.push(action.path);

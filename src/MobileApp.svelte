@@ -10,13 +10,16 @@
   import MobileHome from "./lib/mobile/MobileHome.svelte";
   import MobileNote from "./lib/mobile/MobileNote.svelte";
   import MobileSettings from "./lib/mobile/MobileSettings.svelte";
+  import MobileDeleted from "./lib/mobile/MobileDeleted.svelte";
   import DialogHost from "./lib/components/DialogHost.svelte";
   import SyncNotice from "./lib/components/SyncNotice.svelte";
   import ShareNotice from "./lib/components/ShareNotice.svelte";
+  import DeletedNotice from "./lib/components/DeletedNotice.svelte";
   import ShareIncoming from "./lib/components/ShareIncoming.svelte";
   import { vaultStore } from "./lib/stores/vault.svelte";
   import { syncStore } from "./lib/stores/sync.svelte";
   import { shareInboxStore } from "./lib/stores/shareInbox.svelte";
+  import { deletedStore } from "./lib/stores/deleted.svelte";
   import { themeStore } from "./lib/stores/theme.svelte";
   import { settingsStore, type AppSettings } from "./lib/stores/settings.svelte";
   import { dialogStore } from "./lib/stores/dialogs.svelte";
@@ -38,6 +41,8 @@
       // notes (#76). It looks at the share inbox at once, so the home screen
       // can say that something is on its way while the notes are read (#170)
       shareInboxStore.start();
+      // Notes deleted more than 30 days ago go for good once the vault is open (#174)
+      deletedStore.start();
       // With no vault to open, no run follows that look: the store takes back what it said
       void vaultStore.init().then(() => shareInboxStore.startUpEnded());
     });
@@ -94,6 +99,10 @@
   let settingsOpen = $state(false);
   /** Open Settings straight on its Sync screen (from the conflict notice). */
   let settingsOnSync = $state(false);
+  /** The Recently deleted screen (#174). */
+  let deletedOpen = $state(false);
+  /** Something covers the home screen. */
+  const covered = $derived(!!note || settingsOpen || deletedOpen);
 
   function openSettings(onSync = false) {
     settingsOnSync = onSync;
@@ -190,8 +199,14 @@
 <div class="m-shell" bind:this={shellEl}>
   <!-- Home stays mounted under an open note, so its scroll position and
        filters are as you left them when you come back -->
-  <div class="m-layer" class:m-layer-covered={!!note || settingsOpen} inert={!!note || settingsOpen}>
-    <MobileHome onnew={newNote} onphoto={newPhotoNote} {photoBusy} onsettings={() => openSettings()} />
+  <div class="m-layer" class:m-layer-covered={covered} inert={covered}>
+    <MobileHome
+      onnew={newNote}
+      onphoto={newPhotoNote}
+      {photoBusy}
+      ondeleted={() => (deletedOpen = true)}
+      onsettings={() => openSettings()}
+    />
   </div>
 
   {#if note}
@@ -206,8 +221,13 @@
     <MobileSettings startOnSync={settingsOnSync} onclose={() => (settingsOpen = false)} />
   {/if}
 
-  {#if !note && !settingsOpen}
+  {#if deletedOpen}
+    <MobileDeleted onclose={() => (deletedOpen = false)} />
+  {/if}
+
+  {#if !covered}
     <div class="m-notice">
+      <DeletedNotice />
       <ShareIncoming />
       <ShareNotice onshow={() => openSettings()} />
       <SyncNotice onshow={() => openSettings(true)} />

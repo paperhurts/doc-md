@@ -159,35 +159,12 @@ describe("home grid", () => {
     expect(card("Groceries")).toBeNull();
   });
 
-  it("long-press menu pins, archives and deletes without opening the note", async () => {
+  it("a right-click selects the note, as press and hold does on a phone", async () => {
+    // What can be done with the selection: MobileApp.select.test.ts
     card("Ideas")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     await settle(2);
-    const row = (label: string) =>
-      [...target.querySelectorAll(".sheet-row")].find((r) => r.textContent?.trim() === label);
-    expect(row("Pin")).toBeTruthy();
-
-    click(row("Pin"));
-    await settle();
-    expect(isPinned(await mockBackend.readFile(`${MOCK_VAULT_PATH}\\Ideas.md`))).toBe(true);
+    expect(card("Ideas")!.getAttribute("aria-pressed")).toBe("true");
     expect(q(".m-note")).toBeNull();
-
-    card("Ideas")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-    await settle(2);
-    click(row("Archive"));
-    await settle();
-    expect(isArchived(await mockBackend.readFile(`${MOCK_VAULT_PATH}\\Ideas.md`))).toBe(true);
-    expect(card("Ideas")).toBeNull();
-
-    card("Book list")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-    await settle(2);
-    click(row("Delete"));
-    await settle(2);
-    // In-app confirm dialog, never a native one
-    expect(dialogStore.current?.kind).toBe("confirm");
-    dialogStore.submit();
-    await settle();
-    expect(card("Book list")).toBeNull();
-    await expect(mockBackend.readFile(`${MOCK_VAULT_PATH}\\inbox\\Book list.md`)).rejects.toThrow();
   });
 });
 
@@ -396,6 +373,20 @@ describe("a new note that only has a title (#213)", () => {
     await settle();
     expect(card("Dentist Thursday 3pm")).not.toBeNull();
     expect(await mockBackend.readFile(`${MOCK_VAULT_PATH}\\inbox\\Dentist Thursday 3pm.md`)).toBe("");
+  });
+
+  it("is kept in Recently deleted, also if it is deleted with the cursor still in the title (#174)", async () => {
+    click(q('[aria-label="New note"]'));
+    await settle();
+    await typeTitle("Dentist Thursday");
+    click(q('[aria-label="More"]'));
+    await settle();
+    click([...target.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Delete"));
+    await settle();
+    dialogStore.submit("yes");
+    await settle();
+    expect(q(".m-note")).toBeNull();
+    expect((await mockBackend.deletedList()).map((note) => note.path)).toEqual(["inbox/Dentist Thursday.md"]);
   });
 
   it("is one, too, if the app is put away with the cursor still in the title: iOS may end it there", async () => {

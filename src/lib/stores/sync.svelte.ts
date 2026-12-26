@@ -12,6 +12,7 @@
  * call `start()`.
  */
 import { GitHubError, NetworkError } from "../sync/github";
+import { putBackPaths, settlePutBack } from "../services/putBack";
 import { previewSync, syncPass } from "../sync/engine";
 import { describeSync, passLogLine, type SyncSummary } from "../sync/describe";
 import { conflictSource } from "../sync/plan";
@@ -904,7 +905,12 @@ class SyncStore {
     await vaultStore.flushAll();
     // Disconnected while that was being written: this pass is no longer wanted
     if (!wanted()) return;
-    const result = await syncPass(whileWanted(this.host, wanted), config);
+    const vaultPath = vaultStore.vault?.path ?? "";
+    const putBack = putBackPaths(vaultPath);
+    const result = await syncPass(whileWanted(this.host, wanted), { ...config, putBack });
+    // Also after a Disconnect on the way: these are notes the pass has seen on
+    // both sides and has recorded; a pass that was stopped before that names none
+    settlePutBack(vaultPath, new Set(result.putBackSettled));
     try {
       await vaultStore.refreshAfterSync(result.written, result.removed);
     } catch (e) {

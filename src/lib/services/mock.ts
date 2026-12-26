@@ -3,7 +3,7 @@
  * Vitest). Implements the same command surface as the Rust backend so the UI
  * and tests can exercise real flows without IPC.
  */
-import type { FileRead, VaultEntry } from "../types";
+import type { DeletedNote, DeletedOutcome, FileRead, VaultEntry } from "../types";
 import type { SaveAnswer } from "./tauri";
 
 export const MOCK_VAULT_PATH = "C:\\demo-vault";
@@ -17,6 +17,9 @@ const binaryFiles = new Map<string, Uint8Array>();
 const dirs = new Set<string>();
 /** path -> last-modified time (ms), like the real backend reports */
 const mtimes = new Map<string, number>();
+/** Recently deleted: entry id -> the note as it was (`src-tauri/src/deleted.rs`) */
+const deleted = new Map<string, { path: string; text: string; modified: number; deletedAt: number }>();
+let deletedCount = 0;
 
 /** Seeded notes get fixed times, so "last edited" order is the same on every run. */
 const SEED_TIME = new Date(2026, 11, 9, 15, 42).getTime();
@@ -33,6 +36,7 @@ function seed() {
   binaryFiles.clear();
   dirs.clear();
   mtimes.clear();
+  deleted.clear();
   const v = MOCK_VAULT_PATH;
   textFiles.set(
     `${v}\\Welcome.md`,
@@ -319,6 +323,60 @@ export const mockBackend = {
     });
   },
 
+  // ---- Recently deleted, as `src-tauri/src/deleted.rs` does it: a note is
+  // moved or left alone, and putting back replaces nothing
+
+  async deletedPut(paths: string[]): Promise<DeletedOutcome[]> {
+    const deletedAt = Date.now();
+    return paths.map((path) => {
+      const text = textFiles.get(path);
+      if (text === undefined || !path.startsWith(`${MOCK_VAULT_PATH}\\`)) {
+        return { done: null, error: "The note is not there any more.", gone: true };
+      }
+      const id = `${String(deletedAt).padStart(13, "0")}-${String(++deletedCount).padStart(6, "0")}`;
+      const rel = path.slice(MOCK_VAULT_PATH.length + 1).replace(/\\/g, "/");
+      deleted.set(id, { path: rel, text, modified: mtimes.get(path) ?? 0, deletedAt });
+      textFiles.delete(path);
+      mtimes.delete(path);
+      return { done: id, error: null };
+    });
+  },
+
+  async deletedList(): Promise<DeletedNote[]> {
+    return [...deleted].map(([id, note]) => ({ id, ...note })).sort((a, b) => (a.id < b.id ? 1 : -1));
+  },
+
+  async deletedRestore(ids: string[]): Promise<DeletedOutcome[]> {
+    return ids.map((id) => {
+      const note = deleted.get(id);
+      if (!note) return { done: null, error: "This note is no longer in Recently deleted." };
+      const abs = (rel: string) => `${MOCK_VAULT_PATH}\\${rel.replace(/\//g, "\\")}`;
+      let rel = note.path;
+      for (let n = 2; textFiles.has(abs(rel)); n++) rel = note.path.replace(/(\.[^./]+)$/, ` ${n}$1`);
+      textFiles.set(abs(rel), note.text);
+      mtimes.set(abs(rel), note.modified);
+      deleted.delete(id);
+      return { done: rel, error: null };
+    });
+  },
+
+  async deletedRemove(ids: string[]): Promise<number> {
+    return ids.filter((id) => deleted.delete(id)).length;
+  },
+
+  async deletedExpire(): Promise<number> {
+    const old = [...deleted].filter(([, note]) => Date.now() - note.deletedAt > 30 * 24 * HOUR);
+    for (const [id] of old) deleted.delete(id);
+    return old.length;
+  },
+
+  /** Test helper: a note that was deleted at `deletedAt`. */
+  setDeleted(path: string, text: string, deletedAt: number): string {
+    const id = `${String(deletedAt).padStart(13, "0")}-${String(++deletedCount).padStart(6, "0")}`;
+    deleted.set(id, { path, text, modified: deletedAt, deletedAt });
+    return id;
+  },
+
   async renameFile(oldPath: string, newPath: string): Promise<void> {
     // Like the real backend: a rename never replaces another file
     if (oldPath !== newPath && (textFiles.has(newPath) || binaryFiles.has(newPath))) {
@@ -329,6 +387,7 @@ export const mockBackend = {
     eachBelow(oldPath, (path) => {
       found = true;
       const target = newPath + path.slice(oldPath.length);
+      if (target === path) return;
       for (const all of [mtimes, textFiles, binaryFiles] as Map<string, unknown>[]) {
         if (!all.has(path)) continue;
         all.set(target, all.get(path));

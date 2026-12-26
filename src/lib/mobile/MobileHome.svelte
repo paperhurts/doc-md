@@ -3,6 +3,7 @@
   import { vaultStore } from "../stores/vault.svelte";
   import { settingsStore } from "../stores/settings.svelte";
   import { dialogStore } from "../stores/dialogs.svelte";
+  import { deletedStore } from "../stores/deleted.svelte";
   import { linkIndex } from "../services/indexer";
   import { searchIndex } from "../services/search";
   import {
@@ -13,8 +14,9 @@
     type NoteCard as Card,
   } from "../services/noteCards";
   import { collectFolders } from "../services/vaultTree";
-  import { setFlag, isPinned, isArchived } from "../services/frontmatter";
-  import { basename, joinPath } from "../services/paths";
+  import { setFlag } from "../services/frontmatter";
+  import { deleteQuestion, failedText, noteLabel } from "../services/deleted";
+  import { basename, joinPath, noteStem } from "../services/paths";
   import {
     ALL_NOTES,
     filterCards,
@@ -22,8 +24,16 @@
     filterTitle,
     type HomeFilter,
   } from "./homeFilter";
+  import {
+    chosenCards,
+    containsAllWords,
+    selectAllStep,
+    shouldArchive,
+    shouldPin,
+    toggled,
+  } from "./selection";
   import NoteCard from "./NoteCard.svelte";
-  import BottomSheet from "./BottomSheet.svelte";
+  import SelectionBar from "./SelectionBar.svelte";
   import LabelsSheet from "./LabelsSheet.svelte";
   import Drawer from "./Drawer.svelte";
   import Icon from "./Icon.svelte";
@@ -33,6 +43,7 @@
     onnew,
     onphoto,
     photoBusy = false,
+    ondeleted,
     onsettings,
   }: {
     /** Start a new note (a checklist when true). Called inside the tap. */
@@ -41,6 +52,8 @@
     onphoto: (file: File) => void;
     /** That note is being made: the button waits. */
     photoBusy?: boolean;
+    /** Open Recently deleted (#174). */
+    ondeleted: () => void;
     onsettings: () => void;
   } = $props();
 
@@ -53,9 +66,12 @@
   let filter = $state<HomeFilter>(ALL_NOTES);
   let drawerOpen = $state(false);
   let limit = $state(PAGE);
-  /** The card whose long-press menu is open. */
-  let menuCard = $state<Card | null>(null);
-  let labelsPath = $state<string | null>(null);
+  /** The notes being selected, by path; null when none are (#174). */
+  let selected = $state<ReadonlySet<string> | null>(null);
+  /** The notes whose labels are being edited; null when that sheet is closed. */
+  let labelsFor = $state<ReadonlySet<string> | null>(null);
+  /** An action on the selection is under way: taps wait. */
+  let busy = $state(false);
 
   // ------------------------------------------------------------------ data
   const cache = new CardCache();
@@ -143,27 +159,82 @@
     filter = filter.kind === "label" && filter.tag === tag ? ALL_NOTES : { kind: "label", tag };
   }
 
-  function togglePin(card: Card) {
-    menuCard = null;
-    void vaultStore.editNote(card.path, (c) => setFlag(c, "pinned", !isPinned(c)));
+  // ------------------------------------------------------------- selecting
+  // Press and hold selects a card, further taps add to it or take away
+  // (#174). The view stands still meanwhile: search, labels and the menu are
+  // switched off, so every selected note is one the view shows.
+
+  /** The selected notes that are (still) in the view, in its order. */
+  const chosen = $derived(selected ? chosenCards(visible, selected) : []);
+  const chosenPaths = $derived(chosen.map((card) => card.path));
+  /** Kept apart from the selection: with one label on the screen, taking it
+   * off a note takes the note out of the view, and the sheet must stay open
+   * for a second thought. */
+  const labelPaths = $derived(
+    labelsFor ? chosenCards(cards, labelsFor).map((card) => card.path) : [],
+  );
+  const everything = $derived(
+    selected ? selectAllStep(visible, selected, searchHits === null ? null : hasTheWords) : null,
+  );
+
+  /** The search also lists near matches; this note really has what was typed. */
+  function hasTheWords(card: Card): boolean {
+    return containsAllWords(`${noteStem(card.path)}\n${linkIndex.getContent(card.path) ?? ""}`, query);
   }
 
-  function toggleArchive(card: Card) {
-    menuCard = null;
-    void vaultStore.editNote(card.path, (c) => setFlag(c, "archived", !isArchived(c)));
+  function stopSelecting() {
+    selected = null;
   }
 
-  function editLabels(card: Card) {
-    menuCard = null;
-    labelsPath = card.path;
+  // A note that left the view (archived, or deleted on another device) leaves
+  // the selection for good: coming back must not make it selected again. With
+  // nothing left, selecting ends
+  $effect(() => {
+    if (!selected || (chosen.length > 0 && chosen.length === selected.size)) return;
+    const left = chosenPaths;
+    untrack(() => (selected = left.length > 0 ? new Set(left) : null));
+  });
+
+  function tap(card: Card) {
+    if (!selected) open(card);
+    else if (!busy) selected = toggled(selected, card.path);
   }
 
-  async function remove(card: Card) {
-    menuCard = null;
-    const name = card.title || card.lines[0]?.text || "this note";
-    if (await dialogStore.confirm(`Delete "${name}"?`)) {
-      await vaultStore.deleteNote(card.path);
+  function hold(card: Card) {
+    if (!busy) selected = new Set([...(selected ?? []), card.path]);
+  }
+
+  /** Run an action on the selection. What it could not do stays selected, and is said. */
+  async function act(kind: "delete" | "change", action: () => Promise<string[]>) {
+    if (busy) return;
+    busy = true;
+    let failed: string[];
+    try {
+      failed = await action();
+    } finally {
+      busy = false;
     }
+    if (failed.length === 0) return stopSelecting();
+    selected = new Set(failed);
+    await dialogStore.alert(failedText(kind, failed.length));
+  }
+
+  function setOnChosen(key: "pinned" | "archived", on: boolean) {
+    const paths = chosenPaths;
+    void act("change", async () => (await vaultStore.editNotes(paths, (c) => setFlag(c, key, on))).failed);
+  }
+
+  async function removeChosen() {
+    // The notes the question is about, less any that go by themselves while it is up
+    const asked = new Set(chosenPaths);
+    if (!(await dialogStore.confirm(deleteQuestion(chosen.map(noteLabel))))) return;
+    const paths = cards.map((card) => card.path).filter((path) => asked.has(path));
+    await act("delete", () => deletedStore.deleteNotes(paths));
+  }
+
+  function handleKeydown(e: KeyboardEvent) {
+    // A sheet or a question on top has the first word
+    if (e.key === "Escape" && !labelsFor && !dialogStore.current) stopSelecting();
   }
 </script>
 
@@ -172,44 +243,66 @@
     {#each columns as column}
       <div class="grid-column">
         {#each column as card (card.path)}
-          <NoteCard {card} onopen={open} onmenu={(c) => (menuCard = c)} />
+          <NoteCard {card} selected={selected?.has(card.path)} ontap={tap} onhold={hold} />
         {/each}
       </div>
     {/each}
   </div>
 {/snippet}
 
+<svelte:window onkeydown={selected ? handleKeydown : undefined} />
+
 <div class="m-screen">
-  <header class="m-bar">
-    <button type="button" class="m-icon-btn" aria-label="Menu" onclick={() => (drawerOpen = true)}>
-      <Icon name="menu" />
-    </button>
-    <div class="search">
-      <Icon name="search" size={18} />
-      <input
-        type="search"
-        bind:value={query}
-        placeholder={title ? `Search in ${title}` : "Search your notes"}
-        aria-label="Search notes"
-        autocapitalize="off"
-        autocomplete="off"
-        autocorrect="off"
-        spellcheck="false"
-        enterkeyhint="search"
-        onkeydown={(e) => {
-          if (e.key === "Enter") e.currentTarget.blur();
-        }}
-      />
-      {#if query}
-        <button type="button" class="search-clear" aria-label="Clear search" onclick={() => (query = "")}>
-          <Icon name="close" size={18} />
+  {#if selected}
+    <!-- As tall as the search bar it replaces: the grid does not move -->
+    <header class="m-bar">
+      <button type="button" class="m-icon-btn" aria-label="Stop selecting" disabled={busy} onclick={stopSelecting}>
+        <Icon name="close" />
+      </button>
+      <span class="selected-count" role="status" data-testid="selected-count">{chosen.length} selected</span>
+      {#if everything?.label}
+        <button
+          type="button"
+          class="select-all"
+          disabled={busy}
+          onclick={() => (selected = everything.next)}
+        >
+          {everything.label}
         </button>
       {/if}
-    </div>
-  </header>
+    </header>
+  {:else}
+    <header class="m-bar">
+      <button type="button" class="m-icon-btn" aria-label="Menu" onclick={() => (drawerOpen = true)}>
+        <Icon name="menu" />
+      </button>
+      <div class="search">
+        <Icon name="search" size={18} />
+        <input
+          type="search"
+          bind:value={query}
+          placeholder={title ? `Search in ${title}` : "Search your notes"}
+          aria-label="Search notes"
+          autocapitalize="off"
+          autocomplete="off"
+          autocorrect="off"
+          spellcheck="false"
+          enterkeyhint="search"
+          onkeydown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+          }}
+        />
+        {#if query}
+          <button type="button" class="search-clear" aria-label="Clear search" onclick={() => (query = "")}>
+            <Icon name="close" size={18} />
+          </button>
+        {/if}
+      </div>
+    </header>
+  {/if}
 
   {#if title}
-    <div class="view-title">
+    <div class="view-title" inert={!!selected}>
       <span class="view-name">{title}</span>
       <button type="button" class="view-clear" onclick={() => (filter = ALL_NOTES)}>
         All notes
@@ -218,7 +311,7 @@
   {/if}
 
   {#if labels.length > 0 && (filter.kind === "notes" || filter.kind === "label")}
-    <div class="chips" role="group" aria-label="Labels">
+    <div class="chips" role="group" aria-label="Labels" inert={!!selected}>
       {#each labels as label (label.tag)}
         {@const on = filter.kind === "label" && filter.tag === label.tag}
         <button
@@ -266,29 +359,41 @@
     {/if}
   </div>
 
-  <div class="bottom">
-    <button type="button" class="take-note" disabled={photoBusy} onclick={() => onnew(false)}>
-      <span role="status">{photoBusy ? "Adding photo…" : "Take a note…"}</span>
+  {#if selected}
+    <SelectionBar
+      pin={shouldPin(chosen)}
+      archive={shouldArchive(chosen)}
+      {busy}
+      onpin={() => setOnChosen("pinned", shouldPin(chosen))}
+      onarchive={() => setOnChosen("archived", shouldArchive(chosen))}
+      onlabels={() => (labelsFor = new Set(chosenPaths))}
+      ondelete={removeChosen}
+    />
+  {:else}
+    <div class="bottom">
+      <button type="button" class="take-note" disabled={photoBusy} onclick={() => onnew(false)}>
+        <span role="status">{photoBusy ? "Adding photo…" : "Take a note…"}</span>
+      </button>
+      <button type="button" class="m-icon-btn" aria-label="New checklist" onclick={() => onnew(true)}>
+        <Icon name="checklist" />
+      </button>
+      <!-- The picker opens first; the note is made only when a picture comes
+           back, so cancelling leaves nothing behind -->
+      <button
+        type="button"
+        class="m-icon-btn"
+        aria-label="New note from a photo"
+        disabled={photoBusy}
+        onclick={() => photoPicker.open()}
+      >
+        <Icon name="camera" />
+      </button>
+      <PhotoPicker bind:this={photoPicker} onpick={onphoto} />
+    </div>
+    <button type="button" class="fab" aria-label="New note" onclick={() => onnew(false)}>
+      <Icon name="plus" size={26} />
     </button>
-    <button type="button" class="m-icon-btn" aria-label="New checklist" onclick={() => onnew(true)}>
-      <Icon name="checklist" />
-    </button>
-    <!-- The picker opens first; the note is made only when a picture comes
-         back, so cancelling leaves nothing behind -->
-    <button
-      type="button"
-      class="m-icon-btn"
-      aria-label="New note from a photo"
-      disabled={photoBusy}
-      onclick={() => photoPicker.open()}
-    >
-      <Icon name="camera" />
-    </button>
-    <PhotoPicker bind:this={photoPicker} onpick={onphoto} />
-  </div>
-  <button type="button" class="fab" aria-label="New note" onclick={() => onnew(false)}>
-    <Icon name="plus" size={26} />
-  </button>
+  {/if}
 
   <Drawer
     open={drawerOpen}
@@ -296,6 +401,10 @@
     {labels}
     {folders}
     onfilter={setFilter}
+    ondeleted={() => {
+      drawerOpen = false;
+      ondeleted();
+    }}
     onsettings={() => {
       drawerOpen = false;
       onsettings();
@@ -303,31 +412,7 @@
     onclose={() => (drawerOpen = false)}
   />
 
-  <BottomSheet
-    open={menuCard !== null}
-    onclose={() => (menuCard = null)}
-    title={menuCard ? menuCard.title || menuCard.lines[0]?.text || "Empty note" : undefined}
-  >
-    {#if menuCard}
-      {@const card = menuCard}
-      <button type="button" class="sheet-row" onclick={() => togglePin(card)}>
-        <Icon name="pin" filled={card.pinned} />
-        <span class="sheet-row-text">{card.pinned ? "Unpin" : "Pin"}</span>
-      </button>
-      <button type="button" class="sheet-row" onclick={() => toggleArchive(card)}>
-        <Icon name="archive" />
-        <span class="sheet-row-text">{card.archived ? "Unarchive" : "Archive"}</span>
-      </button>
-      <button type="button" class="sheet-row" onclick={() => editLabels(card)}>
-        <Icon name="label" /><span class="sheet-row-text">Labels</span>
-      </button>
-      <button type="button" class="sheet-row sheet-row-danger" onclick={() => remove(card)}>
-        <Icon name="trash" /><span class="sheet-row-text">Delete</span>
-      </button>
-    {/if}
-  </BottomSheet>
-
-  <LabelsSheet path={labelsPath} open={labelsPath !== null} onclose={() => (labelsPath = null)} />
+  <LabelsSheet paths={labelPaths} open={labelsFor !== null} onclose={() => (labelsFor = null)} />
 </div>
 
 <style>
@@ -373,6 +458,32 @@
     border-radius: 50%;
     background: transparent;
     color: var(--text-secondary);
+  }
+
+  .selected-count {
+    flex: 1;
+    min-width: 0;
+    padding: 0 6px;
+    font-family: var(--font-heading);
+    font-size: 18px;
+    font-weight: 600;
+  }
+  .select-all {
+    flex-shrink: 0;
+    height: 44px;
+    padding: 0 12px;
+    border: none;
+    background: transparent;
+    color: var(--accent);
+    font-size: 15px;
+  }
+  .select-all:disabled {
+    opacity: 0.4;
+  }
+  /* Switched off while selecting: the view must not change under the selection */
+  .view-title[inert],
+  .chips[inert] {
+    opacity: 0.45;
   }
 
   .view-title {

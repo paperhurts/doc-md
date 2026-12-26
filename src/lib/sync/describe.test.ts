@@ -27,6 +27,7 @@ const result = (extra: Partial<PassResult> = {}): PassResult => ({
   excluded: [],
   written: [],
   removed: [],
+  putBackSettled: [],
   ...extra,
 });
 

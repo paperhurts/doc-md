@@ -75,7 +75,13 @@ export type LocalChange =
       expect: Sha | null;
       modified?: number;
     }
-  | { kind: "delete"; path: RelPath; expect: Sha }
+  | {
+      kind: "delete";
+      path: RelPath;
+      expect: Sha;
+      /** A note with the same text arrived under another name: it was moved there, not deleted. */
+      moved: boolean;
+    }
   | {
       /**
        * Rename a file or folder to the same name in other capitals: `to` is
@@ -193,6 +199,12 @@ export interface SyncConfig {
   windowsPaths: boolean;
   /** True where `Note.md` and `note.md` are the same file (Windows, default macOS). */
   caseInsensitive: boolean;
+  /**
+   * Notes put back from Recently deleted since the last pass that ended well.
+   * "Not in the repository" is no reason to delete one of these here. Each is
+   * the path's `looseKey`: a pass may rename its folder, in capitals, on the way.
+   */
+  putBack?: ReadonlySet<string>;
 }
 
 /** A note both devices edited in a way that could not be merged. */
@@ -235,6 +247,8 @@ export interface PassResult {
   /** Local paths the pass wrote, and ones it deleted: the store refreshes these. */
   written: RelPath[];
   removed: RelPath[];
+  /** Of `SyncConfig.putBack`: the paths on which both sides agree now, and the state says so. */
+  putBackSettled: string[];
   /** For "rate-limited": when to try again, ms since the epoch. */
   retryAt?: number;
   /** For "error", "auth", "offline": a line for the status row and the log. Never contains note text. */

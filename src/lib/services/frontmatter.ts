@@ -137,31 +137,35 @@ export function getField(content: string, key: string): string | undefined {
  * Returns `content` itself when nothing changes.
  */
 export function setField(content: string, key: string, value: string | undefined): string {
+  return setEntry(content, key, value === undefined ? undefined : [`${key}: ${value}`]);
+}
+
+/** `setField` with the entry's lines as they are to be written: the key line and what is nested under it. */
+function setEntry(content: string, key: string, entryLines: string[] | undefined): string {
   const parsed = parseBlock(content);
 
   if (!parsed) {
-    if (value === undefined) return content;
+    if (entryLines === undefined) return content;
     const bom = content.startsWith(BOM) ? BOM : "";
     const rest = content.slice(bom.length);
     const eol = rest.includes("\r\n") ? "\r\n" : "\n";
-    return `${bom}---${eol}${key}: ${value}${eol}---${eol}${eol}${rest}`;
+    return `${bom}---${eol}${entryLines.join(eol)}${eol}---${eol}${eol}${rest}`;
   }
 
   const lines = [...parsed.lines];
   const entry = findEntry(lines, key);
   const body = content.slice(parsed.length);
 
-  if (value === undefined) {
+  if (entryLines === undefined) {
     if (!entry) return content;
     lines.splice(entry.start, entry.end - entry.start);
     if (lines.every((l) => BLANK.test(l))) return parsed.bom + body;
   } else {
-    const line = `${key}: ${value}`;
     if (entry) {
-      if (entry.end - entry.start === 1 && lines[entry.start] === line) return content;
-      lines.splice(entry.start, entry.end - entry.start, line);
+      const before = lines.splice(entry.start, entry.end - entry.start, ...entryLines);
+      if (before.join("\n") === entryLines.join("\n")) return content;
     } else {
-      lines.push(line);
+      lines.push(...entryLines);
     }
   }
 
@@ -197,24 +201,100 @@ export function cleanLabel(raw: string): string {
     .trim();
 }
 
+/** A `- item` line of a block list. Group 1 = up to the item, group 2 = the item. */
+const LIST_ITEM = /^([ \t]*-[ \t]+)(.*)$/;
+
+interface TagEntry {
+  /** The key line and what is nested under it. */
+  lines: string[];
+  /** The entries as they stand there, quotes and all. */
+  raw: string[];
+  /** `tags: a, b` or `tags: [a, b]`, not a `- item` list. */
+  inline: boolean;
+  /** Its parts are certain, so one can be added or taken out without harm to the rest. */
+  editable: boolean;
+}
+
+/** How the `tags:` key is written; null when there is none. */
+function tagEntry(content: string): TagEntry | null {
+  const parsed = parseBlock(content);
+  const entry = parsed && findEntry(parsed.lines, "tags");
+  if (!entry) return null;
+  const lines = parsed.lines.slice(entry.start, entry.end);
+  // More of the list after a blank line or a comment, where `entry` ends
+  const next = parsed.lines.slice(entry.end).find((line) => !BLANK.test(line) && !COMMENT.test(line));
+  const whole = next === undefined || !CONTINUATION.test(next);
+
+  if (!entry.value) {
+    const raw = lines.flatMap((line) => LIST_ITEM.exec(line)?.[2] ?? []);
+    const known = lines.slice(1).every((line) => LIST_ITEM.test(line) || COMMENT.test(line));
+    return { lines, raw, inline: false, editable: whole && known && !raw.some(isOdd) };
+  }
+  // `[a,` may go on over the next lines
+  const bracket = entry.value.startsWith("[");
+  const value = bracket ? [entry.value, ...lines.slice(1)].join(" ").trim() : entry.value;
+  const closed = bracket && value.endsWith("]");
+  const raw = (closed ? value.slice(1, -1) : value).split(",").map((item) => item.trim());
+  const odd = raw.some((item) => isOdd(item) || (!SIMPLE_QUOTED.test(item) && /[[\]{}]/.test(item)));
+  return { lines, raw, inline: true, editable: whole && (bracket ? closed : lines.length === 1) && !odd };
+}
+
+const SIMPLE_QUOTED = /^(?:"[^"\\]*"|'[^']*')$/;
+
+/** An entry with more to it than a name: a comment, a list or map of its own, a quote inside quotes. */
+function isOdd(raw: string): boolean {
+  return !SIMPLE_QUOTED.test(raw) && /^["'[{]|^[-#](?:\s|$)|\s#/.test(raw);
+}
+
+/** For a change: the entry, or an error when the app cannot tell its parts for certain. */
+function editableTags(content: string): TagEntry | null {
+  const entry = tagEntry(content);
+  if (entry && !entry.editable) throw new Error("The labels of this note are written in a way that cannot be changed safely");
+  return entry;
+}
+
+const tagName = (raw: string) => raw.trim().replace(/^["']|["']$/g, "").replace(/^#/, "").trim();
+
 /** Tags listed in frontmatter (inline list, comma string, or block list). Body `#tags` are not included. */
 export function getTags(content: string): string[] {
-  const parsed = parseBlock(content);
-  if (!parsed) return [];
-  const entry = findEntry(parsed.lines, "tags");
-  if (!entry) return [];
+  return [...new Set((tagEntry(content)?.raw ?? []).map(tagName).filter(Boolean))];
+}
 
-  let raw: string[];
-  if (entry.value) {
-    const v = entry.value;
-    raw = (v.startsWith("[") && v.endsWith("]") ? v.slice(1, -1) : v).split(",");
-  } else {
-    raw = parsed.lines
-      .slice(entry.start + 1, entry.end)
-      .map((l) => /^[ \t]*-[ \t]+(.*)$/.exec(l)?.[1] ?? "");
+/** A label as one entry of a list: quoted if it needs it, made safe if quotes would not do. */
+function asEntry(tag: string): string {
+  const plain = !/[[\]{},"]|:(?:\s|$)|(?:^|\s)#|^(?:['&*!|>%@`?]|-(?:\s|$))/.test(tag);
+  if (plain) return tag;
+  return /["\\,\r\n]/.test(tag) ? cleanLabel(tag) : `"${tag}"`;
+}
+
+/** An inline list of these entries. `#home` loses its mark: in a list, YAML takes it for a comment. */
+const inlineList = (raw: string[]) =>
+  `[${raw.map((item) => item.replace(/^#/, "")).filter(Boolean).join(", ")}]`;
+
+/**
+ * Add one tag. The others stay as they are written, and so does the kind of
+ * list. Throws when the list is written in a way the app cannot be sure of.
+ */
+export function addTag(content: string, tag: string): string {
+  const added = asEntry(tag.trim());
+  if (!added || getTags(content).includes(tagName(added))) return content;
+  const entry = editableTags(content);
+  if (entry && !entry.inline && entry.lines.length > 1) {
+    const dash = entry.lines.map((line) => LIST_ITEM.exec(line)?.[1]).filter(Boolean).pop() ?? "  - ";
+    return setEntry(content, "tags", [...entry.lines, `${dash}${added}`]);
   }
-  const tags = raw.map((t) => t.trim().replace(/^["']|["']$/g, "").replace(/^#/, "").trim());
-  return [...new Set(tags.filter(Boolean))];
+  return setField(content, "tags", inlineList([...(entry?.raw ?? []), added]));
+}
+
+/** Take one tag off the list. The last one takes the key with it. Throws like `addTag`. */
+export function removeTag(content: string, tag: string): string {
+  const entry = editableTags(content);
+  if (!entry || !getTags(content).includes(tag)) return content;
+  const left = entry.raw.filter((raw) => tagName(raw) && tagName(raw) !== tag);
+  if (left.length === 0) return setField(content, "tags", undefined);
+  if (entry.inline) return setField(content, "tags", inlineList(left));
+  const isTag = (line: string) => tagName(LIST_ITEM.exec(line)?.[2] ?? "") === tag;
+  return setEntry(content, "tags", entry.lines.filter((line) => !isTag(line)));
 }
 
 /** Write frontmatter tags as an inline list; an empty list removes the key. */

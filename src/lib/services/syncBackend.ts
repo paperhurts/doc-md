@@ -196,10 +196,14 @@ export async function syncWriteText(
   return await invoke("sync_write_text", { vault, path, text, modified: wholeMs(modified), expect });
 }
 
-/** Delete a vault file if it is still the version with blob SHA `expect`. False when it was not. */
-export async function syncDelete(path: string, expect: string): Promise<boolean> {
-  if (!isTauri()) return mockFor(vault).remove(path, expect);
-  return await invoke("sync_delete", { vault, path, expect });
+/**
+ * Delete a vault file if it is still the version with blob SHA `expect`.
+ * False when it was not. `keep`: move it to Recently deleted instead; if that
+ * fails, it stays in the vault and this throws.
+ */
+export async function syncDelete(path: string, expect: string, keep: boolean): Promise<boolean> {
+  if (!isTauri()) return mockFor(vault).remove(path, expect, keep);
+  return await invoke("sync_delete", { vault, path, expect, keep });
 }
 
 /**

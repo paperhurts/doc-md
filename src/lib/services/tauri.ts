@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { FileRead, VaultEntry } from "../types";
+import type { DeletedNote, DeletedOutcome, FileRead, VaultEntry } from "../types";
 import { isTauri } from "./env";
 import { mockBackend } from "./mock";
 
@@ -76,6 +76,41 @@ export async function writeBinaryFile(filePath: string, contentsBase64: string):
 export async function deleteFile(filePath: string): Promise<void> {
   if (!isTauri()) return mockBackend.deleteFile(filePath);
   return await invoke("delete_file", { filePath });
+}
+
+// Recently deleted (#174): `src-tauri/src/deleted.rs`
+
+/**
+ * Move notes out of the vault into Recently deleted. Answers in the order
+ * asked: an entry id, or why the note was left where it is.
+ */
+export async function deletedPut(paths: string[]): Promise<DeletedOutcome[]> {
+  if (!isTauri()) return mockBackend.deletedPut(paths);
+  return await invoke("deleted_put", { paths });
+}
+
+/** What is in Recently deleted for the open vault, the last deleted first. */
+export async function deletedList(): Promise<DeletedNote[]> {
+  if (!isTauri()) return mockBackend.deletedList();
+  return await invoke("deleted_list");
+}
+
+/** Put notes back. Answers in the order asked: where the note is now (vault-relative), or why not. */
+export async function deletedRestore(ids: string[]): Promise<DeletedOutcome[]> {
+  if (!isTauri()) return mockBackend.deletedRestore(ids);
+  return await invoke("deleted_restore", { ids });
+}
+
+/** Delete notes in Recently deleted for good. Resolves to how many went. */
+export async function deletedRemove(ids: string[]): Promise<number> {
+  if (!isTauri()) return mockBackend.deletedRemove(ids);
+  return await invoke("deleted_remove", { ids });
+}
+
+/** Delete what has been kept for 30 days. Resolves to how many went. */
+export async function deletedExpire(): Promise<number> {
+  if (!isTauri()) return mockBackend.deletedExpire();
+  return await invoke("deleted_expire");
 }
 
 export async function renameFile(oldPath: string, newPath: string): Promise<void> {

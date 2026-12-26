@@ -10,9 +10,11 @@ function makeState(doc: string, cursor = doc.length): EditorState {
     selection: EditorSelection.cursor(Math.min(cursor, doc.length)),
     extensions: [markdown({ base: markdownLanguage })],
   });
-  // Force a full parse so decorations see the whole tree
+  // Force a full parse so decorations see the whole tree. The first parse
+  // stops after 20 ms, which a busy machine can use up; the finished tree is
+  // only in the state that comes after an update
   ensureSyntaxTree(state, doc.length, 5000);
-  return state;
+  return state.update({}).state;
 }
 
 /** Hidden (replaced, no widget) ranges as substrings of the doc. */

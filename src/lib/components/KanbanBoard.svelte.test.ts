@@ -192,7 +192,7 @@ describe("another device changes the note while a card is typed (#239)", () => {
   });
 
   it("sync does not delete the note before the box is done, and then the note stays", async () => {
-    const wants = { kind: "delete", path: "Plan.md", expect: gitBlobSha(TEXT) } as const;
+    const wants = { kind: "delete", path: "Plan.md", expect: gitBlobSha(TEXT), moved: false } as const;
     await edit("Design");
     await type(box()!, "Design the icon");
     expect(await vaultStore.applySynced(wants)).toBe("skipped");
@@ -203,7 +203,8 @@ describe("another device changes the note while a card is typed (#239)", () => {
 
   it("a box that is only open does not keep the note", async () => {
     await edit("Design");
-    expect(await vaultStore.applySynced({ kind: "delete", path: "Plan.md", expect: gitBlobSha(TEXT) })).toBe("applied");
+    const wants = { kind: "delete", path: "Plan.md", expect: gitBlobSha(TEXT), moved: false } as const;
+    expect(await vaultStore.applySynced(wants)).toBe("applied");
   });
 
   it("another program deletes the note: it stays open, and is written again with the card", async () => {

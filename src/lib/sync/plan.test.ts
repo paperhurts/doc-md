@@ -28,6 +28,17 @@ describe("plan: every row of the base / local / remote table", () => {
   const C = "c".repeat(40);
   const none = m({});
 
+  it("gone from the repo, but put back here: sent, not deleted (#174)", () => {
+    const here = m({ "a.md": A });
+    expect(plan(here, here, none).map((action) => action.kind)).toEqual(["pullDelete"]);
+    expect(plan(here, here, none, new Set(["a.md"]))).toEqual([{ kind: "push", path: "a.md", sha: A }]);
+    // Its folder may have got other capitals since
+    const respelled = m({ "Inbox/A.md": A });
+    expect(plan(respelled, respelled, none, new Set(["inbox/a.md"])).map((action) => action.kind)).toEqual(["push"]);
+    // An edit from another device still arrives
+    expect(plan(here, here, m({ "a.md": B }), new Set(["a.md"])).map((action) => action.kind)).toEqual(["pull"]);
+  });
+
   it("same / same: nothing", () => {
     expect(plan(m({ "n.md": A }), m({ "n.md": A }), m({ "n.md": A }))).toEqual([]);
   });

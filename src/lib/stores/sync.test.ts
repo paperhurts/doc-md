@@ -351,6 +351,262 @@ describe("after a pull", () => {
   });
 });
 
+describe("deleting several notes at once, and Undo (#174)", () => {
+  const WELCOME = `${V}\\Welcome.md`;
+  const BOOKS = `${V}\\inbox\\Book list.md`;
+  const THREE = ["Ideas.md", "Welcome.md", "inbox/Book list.md"];
+  const inRepo = () => THREE.filter((path) => remote().files().has(path));
+
+  it("three deletes are one commit, and nothing else in the repo goes", async () => {
+    await connected();
+    const commits = remote().log().length;
+    const files = remote().files().size;
+    expect(inRepo()).toEqual(THREE);
+
+    await vaultStore.deleteNotes([IDEAS, WELCOME, BOOKS]);
+    await syncStore.request();
+    await syncStore.idle();
+
+    expect(remote().log()).toHaveLength(commits + 1);
+    expect(inRepo()).toEqual([]);
+    expect(remote().files().size).toBe(files - 3);
+  });
+
+  it("Undo before the next pass: the repo never hears of it", async () => {
+    await connected();
+    const head = remote().head();
+    const { ids } = await vaultStore.deleteNotes([IDEAS, WELCOME, BOOKS]);
+    await vaultStore.restoreNotes(ids);
+    await syncStore.request();
+    await syncStore.idle();
+    expect(syncStore.lastResult?.status).toBe("ok");
+    expect(remote().head()).toBe(head);
+  });
+
+  it("Undo after a pass brings them back in the repo too, with the same text", async () => {
+    await connected();
+    const { ids } = await vaultStore.deleteNotes([IDEAS, WELCOME, BOOKS]);
+    await syncStore.request();
+    await syncStore.idle();
+    expect(inRepo()).toEqual([]);
+
+    await vaultStore.restoreNotes(ids);
+    await syncStore.request();
+    await syncStore.idle();
+    expect(inRepo()).toEqual(THREE);
+    expect(remote().text("Ideas.md")).toBe(IDEAS_TEXT);
+    expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
+    expect(syncStore.conflictCopies.map((c) => c.sourceName)).toEqual(["Groceries.md"]);
+  });
+
+  /** The next commit reaches GitHub, and this device never hears that it did. */
+  function loseTheAnswer() {
+    remote().intercept = (method, path, body) => {
+      if (method !== "PATCH") return;
+      remote().intercept = null;
+      remote().handle(method, path, body);
+      throw new Error("Could not reach GitHub: connection lost");
+    };
+  }
+
+  // In the following tests the repo has lost the note, but this device does not know
+  // yet that the delete was its own. The note must not be taken for one that
+  // another device deleted (found by the review of #174)
+  it("Undo after a pass whose answer got lost: the notes stay, and go back to the repo", async () => {
+    await connected();
+    const { ids } = await vaultStore.deleteNotes([IDEAS, WELCOME, BOOKS]);
+    loseTheAnswer();
+    await syncStore.request();
+    await syncStore.idle();
+    expect(inRepo()).toEqual([]);
+
+    await vaultStore.restoreNotes(ids);
+    await syncStore.request();
+    await syncStore.idle();
+    expect(syncStore.lastResult?.removed).toEqual([]);
+    expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
+    expect((await exists(WELCOME)) && (await exists(BOOKS))).toBe(true);
+    expect(inRepo()).toEqual(THREE);
+  });
+
+  it("the same when the pass could not save what it did", async () => {
+    await connected();
+    const { ids } = await vaultStore.deleteNotes([IDEAS]);
+    const save = mockSync.saveState.bind(mockSync);
+    const spy = vi.spyOn(mockSync, "saveState").mockImplementation(async (state) => {
+      if (!remote().files().has("Ideas.md")) throw new Error("No space left on device");
+      return save(state);
+    });
+    await syncStore.request();
+    await syncStore.idle();
+    expect(syncStore.lastResult?.status).toBe("error");
+    spy.mockRestore();
+
+    await vaultStore.restoreNotes(ids);
+    await syncStore.request();
+    await syncStore.idle();
+    expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
+    expect(remote().text("Ideas.md")).toBe(IDEAS_TEXT);
+  });
+
+  it("the same when another device deleted the note too; and a later delete there counts again", async () => {
+    await connected();
+    const { ids } = await vaultStore.deleteNotes([IDEAS]);
+    remote().commitFiles({ "Ideas.md": null }, "deleted on the Mac as well");
+    await vaultStore.restoreNotes(ids);
+    await syncStore.request();
+    await syncStore.idle();
+    expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
+    expect(remote().text("Ideas.md")).toBe(IDEAS_TEXT);
+
+    remote().commitFiles({ "Ideas.md": null }, "deleted on the Mac, this time after that");
+    await syncStore.request();
+    await syncStore.idle();
+    expect(await exists(IDEAS)).toBe(false);
+  });
+
+  it("the same when the note is put back while a pass is about to delete it here", async () => {
+    await connected();
+    remote().commitFiles({ "Ideas.md": null }, "deleted on the Mac");
+    // The pass has looked at the vault, with the note in it, and at the repo
+    let done = false;
+    remote().intercept = (method, path) => {
+      if (done || method !== "GET" || !path.startsWith("git/trees/")) return;
+      done = true;
+      void vaultStore.deleteNotes([IDEAS]).then(({ ids }) => vaultStore.restoreNotes(ids));
+    };
+    await syncStore.request();
+    await syncStore.idle();
+    remote().intercept = null;
+    expect(done).toBe(true);
+    await syncStore.request();
+    await syncStore.idle();
+    expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
+    expect(remote().text("Ideas.md")).toBe(IDEAS_TEXT);
+  });
+
+  it("a pass that fails in between changes nothing about that", async () => {
+    await connected();
+    const { ids } = await vaultStore.deleteNotes([IDEAS]);
+    remote().commitFiles({ "Ideas.md": null }, "deleted on the Mac as well");
+    await vaultStore.restoreNotes(ids);
+    remote().intercept = () => {
+      throw new Error("Could not reach GitHub: connection lost");
+    };
+    await syncStore.request();
+    await syncStore.idle();
+    expect(syncStore.lastResult?.status).not.toBe("ok");
+    remote().intercept = null;
+
+    await syncStore.request();
+    await syncStore.idle();
+    expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
+    expect(remote().text("Ideas.md")).toBe(IDEAS_TEXT);
+  });
+
+  it("nor does a pass in which the note could not be read for a moment", async () => {
+    await connected();
+    const { ids } = await vaultStore.deleteNotes([IDEAS]);
+    loseTheAnswer();
+    await syncStore.request();
+    await syncStore.idle();
+    await vaultStore.restoreNotes(ids);
+    const hash = mockSync.hash.bind(mockSync);
+    const spy = vi.spyOn(mockSync, "hash").mockImplementation(async (paths) => {
+      const found = await hash(paths);
+      // What the real backend answers for a file it cannot open
+      return ("Ideas.md" in found ? { ...found, "Ideas.md": null } : found) as Record<string, string>;
+    });
+    await syncStore.request();
+    await syncStore.idle();
+    expect(syncStore.lastResult?.status).toBe("ok");
+    expect(syncStore.lastResult?.excluded.map((e) => e.path)).toEqual(["Ideas.md"]);
+    spy.mockRestore();
+
+    // One pass with nothing to do, then one after an edit somewhere else
+    await syncStore.request();
+    await syncStore.idle();
+    await vaultStore.editNote(WELCOME, (content) => `${content}more\n`);
+    await syncStore.request();
+    await syncStore.idle();
+    expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
+    expect(remote().text("Ideas.md")).toBe(IDEAS_TEXT);
+  });
+
+  it("Undo before any pass: a delete on another device counts after the next one", async () => {
+    await connected();
+    const { ids } = await vaultStore.deleteNotes([IDEAS]);
+    await vaultStore.restoreNotes(ids);
+    await syncStore.request(); // nothing has changed on either side
+    await syncStore.idle();
+    remote().commitFiles({ "Ideas.md": null }, "deleted on the Mac, on purpose");
+    await syncStore.request();
+    await syncStore.idle();
+    expect(await exists(IDEAS)).toBe(false);
+    expect(inRepo()).not.toContain("Ideas.md");
+  });
+
+  it("a file that can never be written here does not make a note come back again and again", async () => {
+    await connected();
+    const write = mockSync.writeText.bind(mockSync);
+    vi.spyOn(mockSync, "writeText").mockImplementation(async (...args) => {
+      if (args[0] === "Bad.md") throw new Error("Write error: File name too long");
+      return write(...args);
+    });
+    remote().commitFiles({ "Bad.md": "x\n" }, "from the Mac");
+    const { ids } = await vaultStore.deleteNotes([IDEAS]);
+    await vaultStore.restoreNotes(ids);
+    await syncStore.request();
+    await syncStore.idle();
+    expect(syncStore.lastResult?.deferred).toEqual(["Bad.md"]);
+
+    remote().commitFiles({ "Ideas.md": null }, "deleted on the Mac, on purpose");
+    await syncStore.request();
+    await syncStore.idle();
+    expect(await exists(IDEAS)).toBe(false);
+    expect(inRepo()).not.toContain("Ideas.md");
+  });
+
+  it("a delete that a pass had already decided on does not touch a note that was put back since", async () => {
+    await connected();
+    const { "Ideas.md": sha } = await mockSync.hash(["Ideas.md"]);
+    const { ids } = await vaultStore.deleteNotes([IDEAS]);
+    await vaultStore.restoreNotes(ids);
+    expect(await vaultStore.applySynced({ kind: "delete", path: "Ideas.md", expect: sha, moved: false })).toBe("skipped");
+    expect(await onDisk(IDEAS)).toBe(IDEAS_TEXT);
+  });
+
+  it("nor when its folder got other capitals on the way", async () => {
+    await connected();
+    const { "inbox/Book list.md": sha } = await mockSync.hash(["inbox/Book list.md"]);
+    const { ids } = await vaultStore.deleteNotes([BOOKS]);
+    await vaultStore.restoreNotes(ids);
+    expect(await vaultStore.applySynced({ kind: "respell", path: "inbox", to: "Inbox" })).toBe("applied");
+    const change = { kind: "delete", path: "Inbox/Book list.md", expect: sha, moved: false } as const;
+    expect(await vaultStore.applySynced(change)).toBe("skipped");
+  });
+
+  it("a note edited on another device meanwhile is not lost: that edit comes back", async () => {
+    await connected();
+    await vaultStore.deleteNotes([IDEAS]);
+    remote().commitFiles({ "Ideas.md": "edited on the Mac\n" }, "from the Mac");
+    await syncStore.request();
+    await syncStore.idle();
+    expect(await onDisk(IDEAS)).toBe("edited on the Mac\n");
+    expect((await mockBackend.deletedList()).map((n) => n.path)).toEqual(["Ideas.md"]);
+  });
+
+  it("pinning three notes is one commit", async () => {
+    await connected();
+    const commits = remote().log().length;
+    await vaultStore.editNotes([IDEAS, WELCOME, BOOKS], (c) => `${c}more\n`);
+    await syncStore.request();
+    await syncStore.idle();
+    expect(remote().log()).toHaveLength(commits + 1);
+    expect(remote().text("Ideas.md")).toBe(`${IDEAS_TEXT}more\n`);
+  });
+});
+
 /** Everything that can ask for a pass while the app is open. */
 const starters: [string, () => unknown][] = [
   ["Sync now", () => syncStore.syncNow()],
@@ -2292,5 +2548,74 @@ describe("commit messages", () => {
     settingsStore.update({ syncDeviceName: "Sid's test phone" });
     await connected();
     expect(remote().log()[0].split("\n")[0]).toBe("Sync from Sid's test phone");
+  });
+});
+
+describe("notes that another device deleted (#174)", () => {
+  const IDEAS = `${MOCK_VAULT_PATH}\\Ideas.md`;
+  const exists = (path: string) => mockBackend.readFile(path).then(() => true, () => false);
+  const kept = async () => (await mockBackend.deletedList()).map((note) => note.path);
+  const pass = async () => {
+    await syncStore.request();
+    await syncStore.idle();
+  };
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  it("the phone keeps them in Recently deleted, and can put them back everywhere", async () => {
+    window.history.replaceState(null, "", "/?mobile=1");
+    await connected();
+    const before = await mockBackend.readFile(IDEAS);
+    remote().commitFiles({ "Ideas.md": null }, "deleted on the Mac");
+    await pass();
+    expect(await exists(IDEAS)).toBe(false);
+    expect(await kept()).toEqual(["Ideas.md"]);
+
+    await vaultStore.restoreNotes((await mockBackend.deletedList()).map((note) => note.id));
+    await pass();
+    expect(await mockBackend.readFile(IDEAS)).toBe(before);
+    expect(remote().text("Ideas.md")).toBe(before);
+    expect(await kept()).toEqual([]);
+  });
+
+  it("a note that was only renamed or moved there is not among them", async () => {
+    window.history.replaceState(null, "", "/?mobile=1");
+    await connected();
+    remote().commitFiles({ "Ideas.md": null, "plans/Ideas.md": await mockBackend.readFile(IDEAS) }, "moved on the Mac");
+    await pass();
+    expect(await exists(IDEAS)).toBe(false);
+    expect(await exists(`${MOCK_VAULT_PATH}\\plans\\Ideas.md`)).toBe(true);
+    expect(await kept()).toEqual([]);
+  });
+
+  it("a note that cannot be kept stays where it is, and the status says so", async () => {
+    window.history.replaceState(null, "", "/?mobile=1");
+    await connected();
+    remote().commitFiles({ "Ideas.md": null }, "deleted on the Mac");
+    const put = vi.spyOn(mockBackend, "deletedPut").mockImplementation(async (paths) =>
+      paths.map(() => ({ done: null, error: "No space left on device" })),
+    );
+    await pass();
+    expect(await exists(IDEAS)).toBe(true);
+    expect(syncStore.lastResult?.deferred).toEqual(["Ideas.md"]);
+    put.mockRestore();
+    await pass();
+    expect(await exists(IDEAS)).toBe(false);
+    expect(await kept()).toEqual(["Ideas.md"]);
+  });
+
+  it("other files are removed as before, and on a computer nothing is kept: it has no list yet", async () => {
+    window.history.replaceState(null, "", "/?mobile=1");
+    await connected();
+    remote().commitFiles({ "table.csv": "a,b\n" }, "from the Mac");
+    await pass();
+    remote().commitFiles({ "table.csv": null }, "deleted on the Mac");
+    await pass();
+    expect(await kept()).toEqual([]);
+
+    window.history.replaceState(null, "", "/");
+    remote().commitFiles({ "Ideas.md": null }, "deleted on the phone");
+    await pass();
+    expect(await exists(IDEAS)).toBe(false);
+    expect(await kept()).toEqual([]);
   });
 });

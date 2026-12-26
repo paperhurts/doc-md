@@ -1,5 +1,6 @@
 mod background;
 mod commands;
+mod deleted;
 mod keep_import;
 #[cfg(desktop)]
 mod quit;
@@ -14,6 +15,7 @@ use commands::{
     rename_file, save_file, set_current_vault, write_binary_file,
 };
 use commands::vault::VaultState;
+use deleted::{deleted_expire, deleted_list, deleted_put, deleted_remove, deleted_restore};
 use keep_import::{
     keep_import_close, keep_import_copy, keep_import_pick, keep_import_read, keep_import_write,
 };
@@ -222,6 +224,11 @@ pub fn run() {
             share_inbox_set_aside,
             share_inbox_retry,
             share_inbox_discard,
+            deleted_put,
+            deleted_list,
+            deleted_restore,
+            deleted_remove,
+            deleted_expire,
         ])
         .on_page_load(|webview, payload| {
             // A page that starts over knows nothing of what the one before

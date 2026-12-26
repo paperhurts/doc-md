@@ -268,8 +268,10 @@ describe("the note is deleted or renamed while words are still to come (#248)", 
     await says(session, "Hello");
     if (!open) vaultStore.closeFile(MEETING);
     await settle();
-    const wants = async () =>
-      ({ kind: "delete", path: "Meeting.md", expect: gitBlobSha(await mockBackend.readFile(MEETING)) }) as const;
+    const wants = async () => {
+      const expect = gitBlobSha(await mockBackend.readFile(MEETING));
+      return { kind: "delete", path: "Meeting.md", expect, moved: false } as const;
+    };
     expect(await vaultStore.applySynced(await wants())).toBe("skipped");
     if (open) {
       expect(engine.running).toBe(session);
