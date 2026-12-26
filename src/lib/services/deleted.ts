@@ -129,7 +129,7 @@ export function notDoneText(done: "moved" | "deleted", failed: { path: string; w
   const more = failed.length - lines.length;
   return `Not ${done}, and still where ${failed.length === 1 ? "it was" : "they were"}: ${lines.join("; ")}${
     more > 0 ? `; and ${more} more` : ""
-  }.${done === "deleted" ? " If another program uses it, close it there and try again." : ""}`;
+  }.${done === "deleted" ? " If another program uses it, close it there; if it is locked, unlock it. Then try again." : ""}`;
 }
 
 /** The question before notes are deleted for good: there is no way back. */

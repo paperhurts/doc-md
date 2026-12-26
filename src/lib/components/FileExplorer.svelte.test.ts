@@ -108,8 +108,11 @@ describe("selecting", () => {
     vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "Macintosh" });
     click("Ideas.md", { metaKey: true });
     expect(marked()).toEqual(["Ideas.md"]);
+    // The system sends both: the right-click as the button goes down, a click as it comes up
+    rightClick("Welcome.md");
     click("Welcome.md", ctrl);
     expect(marked()).toEqual(["Ideas.md"]);
+    expect(choices()).toEqual(["Rename", "Move to…", "Delete"]);
   });
 
   it("Shift-click takes everything from the file that was opened last", () => {
@@ -140,6 +143,7 @@ describe("selecting", () => {
     fileTreeStore.renaming = IDEAS;
     flushSync();
     expect(document.activeElement).toBeInstanceOf(HTMLInputElement);
+    expect(document.activeElement!.getAttribute("autocorrect")).toBe("off");
     press("Escape");
     expect(marked()).toEqual(["Ideas.md", "Welcome.md"]);
     click("Welcome.md", ctrl);
@@ -287,6 +291,7 @@ describe("moving", () => {
     expect(targets()).toContain("inbox");
     expect(targets().join()).not.toContain("not in a folder");
     type("INB");
+    expect(document.activeElement!.getAttribute("autocorrect")).toBe("off");
     expect(targets()).toEqual(["inbox"]);
     press("Enter");
     await settled();

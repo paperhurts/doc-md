@@ -48,6 +48,8 @@
     if (meaning === "toggle") fileTreeStore.toggle(entry.path);
     if (meaning === "range") fileTreeStore.extendTo(entry.path);
     if (meaning === "toggle" || meaning === "range") onselect();
+    // The second half of a right-click with Ctrl on a Mac: it must not close the menu that the first half opened
+    if (meaning === "nothing") e.stopPropagation();
     if (meaning !== "open") return;
     fileTreeStore.visit(entry.path);
     if (entry.is_dir) fileTreeStore.openOrClose(entry.path);
@@ -99,6 +101,10 @@
         bind:value={renameValue}
         onblur={commitRename}
         onkeydown={handleRenameKeydown}
+        autocapitalize="off"
+        autocomplete="off"
+        autocorrect="off"
+        spellcheck="false"
         class="w-full rounded px-1 py-0.5 text-sm outline-none"
         style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--accent);"
       />

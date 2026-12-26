@@ -131,7 +131,7 @@ describe("the sentences on the computer", () => {
     expect(notDoneText("moved", failed(7))).toContain("4.md: taken; and 2 more.");
     // Closing a program is enough: nothing has to be deleted for good
     expect(notDoneText("deleted", failed(1))).toBe(
-      "Not deleted, and still where it was: 0.md: taken. If another program uses it, close it there and try again.",
+      "Not deleted, and still where it was: 0.md: taken. If another program uses it, close it there; if it is locked, unlock it. Then try again.",
     );
   });
 

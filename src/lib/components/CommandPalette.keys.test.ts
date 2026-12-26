@@ -93,6 +93,7 @@ describe("CommandPalette keyboard", () => {
 
     // The second, bubbled Enter used to pick the first theme and close the palette.
     expect(input().placeholder).toBe("Choose theme...");
+    expect(input().getAttribute("autocorrect")).toBe("off");
     expect(onclose).not.toHaveBeenCalled();
   });
 

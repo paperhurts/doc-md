@@ -233,6 +233,10 @@
             bind:this={inputEl}
             bind:value={query}
             type="text"
+            autocapitalize="off"
+            autocomplete="off"
+            autocorrect="off"
+            spellcheck="false"
             placeholder={mode === "files" ? "Search files..." : mode === "templates" ? "Choose template..." : mode === "themes" ? "Choose theme..." : "Type a command..."}
             class="w-full rounded px-3 py-2 text-sm outline-none"
             style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);"
