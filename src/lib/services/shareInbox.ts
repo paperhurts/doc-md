@@ -215,10 +215,36 @@ function literal(text: string): string {
   return `${fence}${pad}${flat}${pad}${fence}`;
 }
 
+/**
+ * A shared text as it goes into a note: without U+FFFC, which iOS leaves in a
+ * text where a picture or a button stood (#271). It stands for something that
+ * was not shared, and shows as nothing or as a small box.
+ */
+const withoutPlaceholders = (text: string) => text.replace(/\uFFFC/g, "").trim();
+
+/**
+ * A text without what nobody can see: equal for two copies of one text that
+ * came by different ways. The sheet's text box, for one, drops placeholders
+ * that the attachment still has (#271). Only for comparing: a note gets the
+ * text itself. Anything that shows (a word, an indent, an empty line) counts.
+ */
+function asSeen(text: string): string {
+  return withoutPlaceholders(text)
+    .normalize("NFC")
+    .replace(/\r\n?|[\u0085\u2028\u2029]/g, "\n")
+    .replace(/[\u200B\uFEFF]/g, "")
+    .replace(/\u00A0/g, " ")
+    // Line by line, not /\s+$/gm: that takes for ever on a very long run of spaces
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .join("\n")
+    .trim();
+}
+
 /** The paragraphs of an item's note, without its pictures. */
 function shareParagraphs(item: ShareItem): string[] {
-  const own = item.text.trim();
-  const source = item.sourceText.trim();
+  const own = withoutPlaceholders(item.text);
+  const source = withoutPlaceholders(item.sourceText);
   const links: string[] = [];
   const notLinks: string[] = [];
   for (const raw of item.urls) {
@@ -238,16 +264,18 @@ function shareParagraphs(item: ShareItem): string[] {
       : "";
 
   const paragraphs: string[] = [];
+  // The box, the title and an attachment often hold the same words: once is enough
+  const seen = new Set(["", asSeen(title)]);
   const add = (text: string) => {
-    const trimmed = text.trim();
-    // The box, the title and an attachment often hold the same words: once is enough
-    if (trimmed && trimmed !== title && !paragraphs.includes(trimmed) && !links.includes(webAddress(trimmed) ?? "")) {
-      paragraphs.push(trimmed);
-    }
+    const key = asSeen(text);
+    if (seen.has(key) || links.includes(webAddress(key) ?? "")) return;
+    seen.add(key);
+    paragraphs.push(withoutPlaceholders(text));
   };
   add(own);
   // An attached text that is what the box started with was there to be edited
-  for (const text of item.texts) if (text.trim() !== source) add(text);
+  seen.add(asSeen(source));
+  for (const text of item.texts) add(text);
   // An attached address that is not a web address is shown, never linked
   for (const address of notLinks) {
     const shown = literal(address);
