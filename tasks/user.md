@@ -7,7 +7,7 @@ You found it on 2026-12-25. The phone hands a shared text to doc-md in two copie
 2. Open doc-md. **Expected:** a new note with the text once, and no small boxes at the start of lines.
 3. Share another answer, but type a line of your own in the box, above the text. **Expected:** your line and the text, once.
 
-**Notes you already have are not changed.** On 2026-12-26 both of the notes you tagged `doc-md-bug` still held the text twice, on GitHub and on the PC: delete one copy in each. If the phone already shows only one, tell Claude: then your change has not reached GitHub, and that would be another fault.
+**Notes you already have are not changed.** You left the two notes tagged `doc-md-bug` as they were so that the fault could be looked at. That is done: delete one copy in each whenever you like.
 
 # #185 to #270: the fixes for the computer app, sync and the phone since #182 (2026-12-24). Merged as pull requests #260 and #267. The installer for your PC is ready; running it is yours
 
