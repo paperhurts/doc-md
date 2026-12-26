@@ -1,8 +1,10 @@
-# #174, the computer: select several files, move them, and get deleted ones back. Waits for your test on the Mac (about 10 minutes)
+# #174, the computer: select several files, move them, and get deleted ones back. Tested on the Mac; a look of your own is optional
 
 **What is new, if you have been away:** in the file list on the left you can now select several files and folders, move them to another folder, or delete them. Deleting is no longer final on a computer: everything stays in **Recently deleted** for 30 days, also what you delete on your phone. Not merged yet; your own notes are not touched by this test.
 
 A second reader has looked for ways to lose a file and found none. Eight smaller faults came up on the way and are fixed.
+
+**Already done for you (2026-12-26):** you asked me to do the screen test, and I went through steps 1 to 6 below in the real app, on made-up files. All passed. I found and fixed three small things on the way. What is left for you is step 7, the look, if you want one; the other steps are here in case you want to try them yourself.
 
 **Start it.** Tell me "start the files test", or run these two yourself. The first makes a small folder with made-up notes in your home folder, the second starts a separate copy of the app with its own settings. The window opens after about half a minute, longer the first time.
 
@@ -19,7 +21,7 @@ In the window **doc-md (files test)**: **Open Vault**, press **⌘⇧G**, type `
 1. **Select and move.** Hold **⌘** and click `Ideas.md` and `Shopping.md`: both are marked. Right-click one of them → **Move 2 notes to…**, type `tra`, press Return. **Expected:** both are in `Travel` now, and nothing is marked any more.
 2. **A folder, and Undo.** Click `Work` to open it, then hold ⌘ and click `Work` once more. **Expected:** the folder and everything in it is marked. Right-click it → **Delete**. **Expected:** the question says "the folder "Work" and the 4 files in it". Press **Delete**, then **Undo** at the bottom right. **Expected:** `Work` is back with all four files.
 3. **What you just typed is kept.** Open `Plan.md`, type a few words, and straight away right-click it in the list → Delete → **Delete**. Then **Undo**, and open it again. **Expected:** your words are there.
-4. **Recently deleted.** Select `Work` and `Plan.md` (⌘-click), delete them, and let the Undo line go away. Quit the app (icon at the top of the screen → **Quit doc-md**) and start it again with the second command (or tell me "start the files test again"). Click **Recently deleted** under the list. **Expected:** both are there. Tick `Work` → **Put back**. **Expected:** it is in the list on the left again, with everything in it.
+4. **Recently deleted.** Select `Work` and `Plan.md` (⌘-click), delete them, and let the Undo line go away. Quit the app (right-click its **MD** icon at the top of the screen → **Quit doc-md**) and start it again with the second command (or tell me "start the files test again"). Click **Recently deleted** under the list. **Expected:** both are there. Tick `Work` → **Put back**. **Expected:** it is in the list on the left again, with everything in it.
 5. **For good.** Still there: tick `Plan.md` → **Delete for good**. **Expected:** a question that says it cannot be undone. Yes: the list is empty.
 6. **Shift, Esc.** Click `Travel` to open it, click the first note in it, then hold **Shift** and click the last. **Expected:** all notes from the one to the other are marked. **Esc**: nothing is marked.
 7. **By look:** is it clear enough what is marked? Is "Recently deleted" in a good place?
