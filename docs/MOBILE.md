@@ -400,24 +400,32 @@ Sid's choices (2026-12-26): a computer also keeps notes that another device dele
 - ⌘-click on a Mac, Ctrl-click elsewhere. On a Mac, Ctrl-click is a right-click and nothing else (`clickMeaning`).
 - The menu of a right-click on something marked is for the selection and names it ("Delete 5 items"); on anything else, and on the only marked row, it is for that item, which gets an outline.
 
-**Deleting** (`deletedStore.deleteEntries`) asks once and counts the files, then offers Undo. If something could not be kept, a second question gives the reason and asks whether to delete it for good (`vaultStore.deleteForGood`, the only way to that on a computer). That question comes up by itself, so it is a `careful` one (`dialogs.svelte.ts`): Enter does not agree, and its button works only after 0.7 seconds. Otherwise the second half of a double-click could be the yes.
+**Deleting** (`deletedStore.deleteEntries`) asks once and counts the files, then offers Undo. Open notes close when the delete begins, before their last text is saved: a copy to another drive takes its time, and what is typed meanwhile would be in neither place. One that stays opens again where it was. If something cannot be kept (`forGood` in the answer: too big for a copy, no room, a name that could not be put back), a second question gives the reason and asks whether to delete it for good (`vaultStore.deleteForGood`, the only way to that on a computer). What is only in use or protected is not offered that: the same thing would be in the way, and closing a program is enough. That question comes up by itself, so it is a `careful` one (`dialogs.svelte.ts`): Enter does not agree, and its button works only after 0.7 seconds. Otherwise the second half of a double-click could be the yes.
 
 **Moving** (`vaultStore.moveEntries`) is one step on the write queue: what was typed is saved first, open notes go along, the indexes follow without reading anything again. A name that is taken, or a folder into itself, is refused for that item only. Wikilinks go by name, so they keep working; links to pictures are paths and do not follow (as with a rename), so the window says so when there are pictures among the items.
 
-**Folders** (`deleted.rs`): an entry holds a note, another file or a folder. A folder is kept with everything in it, hidden files too, and comes back whole or as "Work 2"; two folders are never mixed. `restore` answers with every file that came back, because sync has to know each one (`putBack.ts`). A link is kept as a link.
+**Folders** (`deleted.rs`): an entry holds a note, another file or a folder. A folder is kept with everything in it, hidden files too, and comes back whole or as "Work 2"; two folders are never mixed. `restore` answers with every file that came back, because sync has to know each one (`putBack.ts`). A link is kept as a link, and the question says that what it leads to is not touched. The list says when a folder holds files that doc-md does not show, so that nobody takes it for empty. Two things stay where they are: an item with a `\` in its name (possible on a Mac and on Linux; no path of ours can have one), and a folder that is partly only in iCloud, where a stand-in would be all that is kept.
+
+**Deleting for good** (`copy_tree::remove_folder`, `deleted::remove_whole`)
+- It begins with one rename to a hidden name (`.gone-<id>` in Recently deleted, `.docmd-gone-<id>` in the vault), and only then are files removed. A folder in which something is in use is therefore not touched at all on Windows, instead of losing half of its files.
+- Read-only folders and files, and files that are "Locked" on a Mac, are unlocked and removed: the user has said so, and in the app's own folder nobody could ever get at them.
+- What still cannot be removed is said ("Part of it is still on the disk"), and tried again whenever the vault is opened. It never comes back into the list or the vault.
 
 **Another drive.** A rename does not reach from the vault on `D:` to the app's data on `C:`. Then (`put_from_another_drive`, `copy_tree.rs`):
 
 ```text
 1. copy to <entry>/coming/, private to the user, then call that item/: now it is in the list
 2. move the original aside, to <its folder>/.docmd-away-<entry id>/<name>
-3. compare byte by byte; remove the original, or give it its name back and drop the entry
+3. compare byte by byte; call that folder .docmd-gone-<entry id>/ and remove it, or give
+   the original its name back and drop the entry
 ```
 
-- Putting back goes the same way, through `.docmd-back-<entry id>/`. The scan for sync passes both folders by without naming them: a hidden folder beside a missing one would look like a renamed one (#217).
-- The app may end at any of these points. When the vault is opened again, `tidy` compares what was left aside with the entry: covered, it is removed; otherwise it gets its name back.
+- Putting back goes the same way, through `.docmd-back-<entry id>/`. The scan for sync passes all three folders by without naming them: a hidden folder beside a missing one would look like a renamed one (#217).
+- The app may end at any of these points. When the vault is opened again, `tidy` compares what was left aside with the entry: covered, it is removed; otherwise it gets its name back. What is called "gone" is removed without looking for the entry, which may have been deleted for good since.
 - The copy keeps dates, Finder tags and the mark of a downloaded file (`fs::copy`). On ExFAT, macOS keeps those in `._name` files of its own; they are left out of the comparison.
 - Above 200 MB nothing is copied, because saving would have to wait for it; the item stays, with the second question above.
+
+**Checked (2026-12-26).** Every backend test of Recently deleted also runs across two real drives (APFS and ExFAT disk images, both ways round; `DOCMD_TEST_OTHER_DRIVE`). An independent reader looked for ways to lose a file and found none, but eight smaller faults: text typed during a slow delete was lost; a removal that stopped halfway was taken for done, so what was deleted for good could come back from another drive or stay on the disk unseen; one file in use led to the offer to delete the whole folder for good, which then stopped halfway; a `\` in a name; "Empty folder" for one with hidden files; Undo after another vault was opened; and a link that was counted as what it leads to. All fixed, a failing test first. Then 84 promises of this part were broken on purpose, one at a time: 78 were caught at once, five more after a test was added. The last one is a second lock on the same door: the entry stays in the list if an original can neither be removed nor get its place back.
 
 **Not in it:** dragging files, the Delete key, Undo for a move, pins or labels for several files at once.
 

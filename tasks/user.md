@@ -2,6 +2,8 @@
 
 **What is new, if you have been away:** in the file list on the left you can now select several files and folders, move them to another folder, or delete them. Deleting is no longer final on a computer: everything stays in **Recently deleted** for 30 days, also what you delete on your phone. Not merged yet; your own notes are not touched by this test.
 
+A second reader has looked for ways to lose a file and found none. Eight smaller faults came up on the way and are fixed.
+
 **Start it.** Tell me "start the files test", or run these two yourself. The first makes a small folder with made-up notes in your home folder, the second starts a separate copy of the app with its own settings. The window opens after about half a minute, longer the first time.
 
 ```bash

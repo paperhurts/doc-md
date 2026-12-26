@@ -140,7 +140,7 @@ The list on the left shows your notes folder as it is on the disk.
 - **Delete** asks once and says how many files go. **Undo** shows for about ten seconds.
 - **Recently deleted** (the line under the list, or Ctrl+K, ⌘K on a Mac → "Recently deleted") keeps what you deleted for 30 days: notes, other files and whole folders, and notes that you deleted on another device. Put them back, or delete them for good. A folder comes back whole; if there is one with its name by then, it becomes "Work 2" beside it.
 - Deleted files take up space until their 30 days are over. They are in the app's own data folder on that computer, outside your notes folder, so they do not sync.
-- If your notes are on another drive than the app's data, a deleted item is copied first and compared, and only then removed. Above 200 MB it is not kept. Whenever something cannot be kept, it stays where it is, and doc-md asks whether to delete it for good instead.
+- If your notes are on another drive than the app's data, a deleted item is copied first and compared, and only then removed. Above 200 MB it is not kept. Whenever something cannot be kept, it stays where it is, and doc-md asks whether to delete it for good instead. What is only open in another program stays too: close it there and try again.
 
 ## On the phone
 

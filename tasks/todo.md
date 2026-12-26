@@ -9,9 +9,10 @@ Plan approved by Sid 2026-12-26. Her choices that day: the computer also keeps n
 - [x] 3. Store: `deleteNotes` for folders, `deleteForGood`, `moveEntries`, sync's deletes kept on a computer too
 - [x] 4. Selecting: `treeSelection.ts` (rules), `fileTree.svelte.ts` (what is open, what is selected)
 - [x] 5. Screens: `RecentlyDeleted.svelte`, `MoveDialog.svelte`, the menu, the notice, the line in the file list, the command
-- [ ] 6. Independent review
-- [ ] 7. Docs, `tasks/user.md`, comments on #174 and #93
-- [ ] Checked: tests, two drives (a disk image), sync with the fake GitHub, deliberate breakages, the browser with real clicks
+- [x] 6. Independent review: no way found to lose a file; eight smaller faults, all fixed, failing tests first (`docs/MOBILE.md` → "The computer's file list")
+- [x] 7. Docs, `tasks/user.md`, comments on #174 and #93; one older gap filed as #275
+- [x] Checked: `npm test` 1902 in 90 files, `cargo test` 265, 48 of them also on two real drives (APFS and ExFAT, both ways); `npm run check` without errors, the iPhone build passes its check; sync with the fake GitHub; 84 deliberate breakages; the browser with real clicks
+- [x] Found while trying it: Esc did nothing after "Put back", and "Delete" was red on red in the Hot Dog Stand theme. Fixed
 - [ ] Sid's test on the Mac; the Windows pass (steps on #174)
 - [ ] Pull request, merged on her word
 
