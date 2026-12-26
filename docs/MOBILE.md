@@ -326,7 +326,7 @@ The shell follows the spec above, with these differences and additions. Code: `s
 
 ## Selecting notes, and Recently deleted (#174)
 
-Sid's choices (2026-12-24): press and hold selects, as in Keep; deleted notes can be put back; the phone first, the computer as a second pull request. Until then a delete removed the file at once, so making it easy to delete fifty notes called for a way back first.
+Sid's choices (2026-12-24): press and hold selects, as in Keep; deleted notes can be put back; the phone first, the computer as a second pull request (see "The computer's file list" below). Until then a delete removed the file at once, so making it easy to delete fifty notes called for a way back first.
 
 **Selecting** (`MobileHome.svelte`, `SelectionBar.svelte`; the rules are pure functions in `selection.ts`)
 - The one rule behind it: **only notes the view shows are ever acted on.** While selecting, search, the label chips, the menu and the + button are off, so the view cannot change under the selection. A note that leaves the view by itself (deleted or archived on another device) leaves the selection for good.
@@ -350,8 +350,8 @@ Sid's choices (2026-12-24): press and hold selects, as in Keep; deleted notes ca
 <app data>/deleted/<vault id>/<entry id>/item/<name>    the note itself
 ```
 
-- Outside the vault, so neither sync nor the Files app sees it. The vault id is the constant `mobile` on a phone, so the list survives app updates. It is per device; what sync puts into it is under "Notes that another device deleted" below.
-- A delete is a rename on the same volume. `info.json` is written first, so a note is never there without its origin. **A note that cannot be moved stays where it is; it is never deleted outright instead.**
+- Outside the vault, so neither sync nor the Files app sees it. The vault id is the constant `mobile` on a phone, so the list survives app updates. It is per device and per vault; what sync puts into it is under "Notes that another device deleted" below.
+- A delete is a rename on the same volume (on a computer it can be another one: see "Another drive" below). `info.json` is written first, so a note is never there without its origin. **A note that cannot be moved stays where it is; it is never deleted outright instead.**
 - Putting back never replaces a file (a taken name gets a number) and keeps the note's date. If its old place cannot be used, it goes to the top of the vault.
 - **Names that differ only in capitals are one name here, on every disk.** If the note's folder was renamed on another device from `inbox` to `Inbox`, the note goes back into `Inbox`; a second folder beside it would never reach a computer (#184, #206). A phone could hold both, so the backend compares the names itself.
 - A note that somebody else took away before its turn (a sync pass that is still running, the Files app) does not count as failed: the answer says `gone`, and the card goes without a message.
@@ -360,18 +360,18 @@ Sid's choices (2026-12-24): press and hold selects, as in Keep; deleted notes ca
 - The page names an entry by its id only (digits and one `-`), and paths must lie in the open vault; links are not followed. Main window only.
 - Pictures of a deleted note stay in the attachment folder, as before (#140), so a note put back still has them.
 
-**Notes that another device deleted** (Sid's decision, 2026-12-24). On the phone, a delete that arrives through sync moves the note to Recently deleted instead of removing it (`sync_delete` with `keep`, decided in `vaultStore.applySynced`). So there is a way back from a slip on a computer too, and from a wrong delete by sync itself.
+**Notes that another device deleted** (Sid's decision, 2026-12-24 for the phone and 2026-12-26 for the computer). A delete that arrives through sync moves the note to Recently deleted instead of removing it (`sync_delete` with `keep`, decided in `vaultStore.applySynced`). So there is a way back from a slip on a computer too, and from a wrong delete by sync itself.
 - If the note cannot be moved there, it stays in the vault, the sync status says why, and the next pass tries again.
 - A note renamed or moved on another device arrives as a new file and a delete. It is not listed: the engine sets `moved` when a note with the same text has arrived since the last sync. A note that was there all along does not count, even if it says the same: notes that are only a title are all equally empty, and each is a note of its own. When it cannot be told which of several equal notes was moved and which deleted, or the note was also changed on the other device, the old one is listed: better one too many than one too few.
-- Only notes; pictures and other files are removed as before. So a note whose picture was deleted on the other device too comes back without it. A computer keeps nothing yet, because it has no list to show it in (part 2 of #174).
+- Only notes; pictures and other files are removed as before. So a note whose picture was deleted on the other device too comes back without it. A folder deleted on one device arrives on the others as its single notes, because sync knows only files.
 
 **Putting back, and sync** (`services/putBack.ts`). Sync remembers what both sides had at the last pass. If the pass that sent the delete was cut off before it could record that (the connection dropped, the app was closed), its records still say that both sides have the note. The note is then back in the vault and missing in the repository, which looks exactly like a note that another device deleted, and the next pass would take it away here again. The same happens when another device deleted the note too. So the paths that were put back are remembered (localStorage, recorded in the same step as the move back): a pass sends such a note instead of deleting it, and a delete that a running pass had already decided on is refused. Each path is forgotten by itself, when a pass has seen both sides agree on it and has recorded that (`putBackSettled`); after that, a delete on another device counts again. A note the pass could not read, or left for later, stays remembered.
 - The list does not look at capitals (`looseKey`): a pass that first renames the note's folder that way, because another device did, still knows the note.
-- **What is left:** if the app is killed in the moment between the move back and the remembering, and the pass before that was cut off as well, the next pass can still take the note away. On the phone it is then in Recently deleted again.
+- **What is left:** if the app is killed in the moment between the move back and the remembering, and the pass before that was cut off as well, the next pass can still take the note away. It is then in Recently deleted again.
 
 **Changing one label leaves the others as they are written** (`addTag`, `removeTag` in `frontmatter.ts`): quotes, a `#` in a name and the kind of list stay. The first build rewrote the whole list, and `"mom's recipes"` became `mom s recipes` when another label was added. A list the app cannot take apart for certain (a comment in or after it, a list in a list, a quote or a comma inside quotes) is left alone, and the note counts as one that could not be changed; the notes the app writes itself never look like that. An open note that is changed but cannot be saved (the disk is full) is another matter: the change is on the screen, and the user hears that it, and whatever else was typed there, is not saved yet.
 
-**A save on the phone is one step** (`save_over` in `src-tauri/src/sync/files.rs`, the phone's part of #93; it also writes only over the text last seen, #203): the text goes to a temporary file that then takes the note's place. Before, the note was emptied first and then written, and an app killed in between left it empty or cut short, which sync would have passed on. One tap can now change hundreds of notes, so that moment had become hundreds of times more likely. It costs about 5 ms per note on the Mac. Tried in the iOS simulator: the app was killed 60 notes into pinning 300. Those 60 were pinned, every other note was untouched, none was damaged. One hidden temporary file was left (a copy of the note being saved); a sync pass clears those once they are an hour old, a phone without sync does not yet (#93).
+**A save on the phone is one step** (`save_over` in `src-tauri/src/sync/files.rs`, the phone's part of #93; it also writes only over the text last seen, #203): the text goes to a temporary file that then takes the note's place. Before, the note was emptied first and then written, and an app killed in between left it empty or cut short, which sync would have passed on. One tap can now change hundreds of notes, so that moment had become hundreds of times more likely. It costs about 5 ms per note on the Mac. Tried in the iOS simulator: the app was killed 60 notes into pinning 300. Those 60 were pinned, every other note was untouched, none was damaged. One hidden temporary file was left (a copy of the note being saved); once they are an hour old, a sync pass clears those, and since part 2 so does opening the vault (`tidy` in `deleted.rs`), so also without sync.
 
 **The independent review** (2026-12-24, by a reader who did not write it) found the moving out and back sound and one real loss, the one under "Putting back, and sync"; also the clock, the labels, a note put back while the app is still opening (on disk, but not on the grid), stray files in an entry, and slow numbering in very large deletes. Each was fixed with a failing test first. **A second look at those fixes** found that the put-back notes were forgotten all together instead of one by one: one unreadable moment could still lose a note, and one file that can never be synced made a note come back every time it was deleted elsewhere. It also found the label lists above, and an older bug with folders renamed only in their capitals (#184). **A third look**, at the deletes that come from another device, found that a deleted note was not kept when another note said the same, which is every note that is only a title.
 
@@ -389,7 +389,37 @@ Sid's choices (2026-12-24): press and hold selects, as in Keep; deleted notes ca
 
 Taps were answered late there, up to a few seconds, on a Mac that was throttling itself; none was lost. Timed on its own with 3,000 notes, before and after the merge: a new note 3 and 8 ms, its title 3 and 13 ms, opening a note 0.3 and 4.5 ms. So the merge is not where the seconds went.
 
-**Not in it:** folders, and the computer's file list (`deleteNote` there still calls `delete_file`): without a list to look at, notes would be kept where nobody could see or remove them. That is part 2 of #174.
+### The computer's file list (#174, part 2)
+
+Sid's choices (2026-12-26): a computer also keeps notes that another device deleted; Recently deleted opens from the commands and from a line under the file list.
+
+**Selecting** (`services/treeSelection.ts`, pure; `stores/fileTree.svelte.ts` holds what is open and what is selected)
+- The one rule behind it: **what goes is always marked.** A selected folder stands for everything in it and marks it, and a selection never holds a folder and something in it.
+- A range takes an open folder only if it covers all that is shown of it; one that ends in the middle of a folder means the files it passed. A closed folder is one row and goes whole. Closing a folder takes its contents out of the selection, and what has gone from the vault is not selected if it comes back.
+- Taking one item out of a selected folder leaves the others in it selected, and the folder not.
+- ⌘-click on a Mac, Ctrl-click elsewhere. On a Mac, Ctrl-click is a right-click and nothing else (`clickMeaning`).
+- The menu of a right-click on something marked is for the selection and names it ("Delete 5 items"); on anything else, and on the only marked row, it is for that item, which gets an outline.
+
+**Deleting** (`deletedStore.deleteEntries`) asks once and counts the files, then offers Undo. If something could not be kept, a second question gives the reason and asks whether to delete it for good (`vaultStore.deleteForGood`, the only way to that on a computer). That question comes up by itself, so it is a `careful` one (`dialogs.svelte.ts`): Enter does not agree, and its button works only after 0.7 seconds. Otherwise the second half of a double-click could be the yes.
+
+**Moving** (`vaultStore.moveEntries`) is one step on the write queue: what was typed is saved first, open notes go along, the indexes follow without reading anything again. A name that is taken, or a folder into itself, is refused for that item only. Wikilinks go by name, so they keep working; links to pictures are paths and do not follow (as with a rename), so the window says so when there are pictures among the items.
+
+**Folders** (`deleted.rs`): an entry holds a note, another file or a folder. A folder is kept with everything in it, hidden files too, and comes back whole or as "Work 2"; two folders are never mixed. `restore` answers with every file that came back, because sync has to know each one (`putBack.ts`). A link is kept as a link.
+
+**Another drive.** A rename does not reach from the vault on `D:` to the app's data on `C:`. Then (`put_from_another_drive`, `copy_tree.rs`):
+
+```text
+1. copy to <entry>/coming/, private to the user, then call that item/: now it is in the list
+2. move the original aside, to <its folder>/.docmd-away-<entry id>/<name>
+3. compare byte by byte; remove the original, or give it its name back and drop the entry
+```
+
+- Putting back goes the same way, through `.docmd-back-<entry id>/`. The scan for sync passes both folders by without naming them: a hidden folder beside a missing one would look like a renamed one (#217).
+- The app may end at any of these points. When the vault is opened again, `tidy` compares what was left aside with the entry: covered, it is removed; otherwise it gets its name back.
+- The copy keeps dates, Finder tags and the mark of a downloaded file (`fs::copy`). On ExFAT, macOS keeps those in `._name` files of its own; they are left out of the comparison.
+- Above 200 MB nothing is copied, because saving would have to wait for it; the item stays, with the second question above.
+
+**Not in it:** dragging files, the Delete key, Undo for a move, pins or labels for several files at once.
 
 ## Google Keep import from Takeout (#74)
 

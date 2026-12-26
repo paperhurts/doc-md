@@ -4,11 +4,11 @@
 
 Plan approved by Sid 2026-12-26. Her choices that day: the computer also keeps notes that were deleted on another device, as the phone does; Recently deleted opens from Commands and from a line at the bottom of the file list. Branch `issue-174-select-files-on-the-computer` from `main` at `e31087c`; baseline `npm test` 1812 in 86 files.
 
-- [ ] 1. Backend (`deleted.rs`): folders and other files, another drive (copy, compare, then remove), the clean-up when the notes have been opened (also #93's leftover temporary files)
-- [ ] 2. Page side: `tauri.ts`, `mock.ts`, `mockSync.ts`, `types`
-- [ ] 3. Store: `deleteNotes` for folders, `deleteForGood`, `moveEntries`, sync's deletes kept on a computer too
-- [ ] 4. Selecting: `treeSelection.ts` (rules), `fileTree.svelte.ts` (what is open, what is selected)
-- [ ] 5. Screens: `RecentlyDeleted.svelte`, `MoveDialog.svelte`, the menu, the notice, the line in the file list, the command
+- [x] 1. Backend (`deleted.rs`): folders and other files, another drive (copy, compare, then remove), the clean-up when the notes have been opened (also #93's leftover temporary files)
+- [x] 2. Page side: `tauri.ts`, `mock.ts`, `types` (`mockSync.ts` needed nothing)
+- [x] 3. Store: `deleteNotes` for folders, `deleteForGood`, `moveEntries`, sync's deletes kept on a computer too
+- [x] 4. Selecting: `treeSelection.ts` (rules), `fileTree.svelte.ts` (what is open, what is selected)
+- [x] 5. Screens: `RecentlyDeleted.svelte`, `MoveDialog.svelte`, the menu, the notice, the line in the file list, the command
 - [ ] 6. Independent review
 - [ ] 7. Docs, `tasks/user.md`, comments on #174 and #93
 - [ ] Checked: tests, two drives (a disk image), sync with the fake GitHub, deliberate breakages, the browser with real clicks
