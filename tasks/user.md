@@ -4,11 +4,11 @@ You said "174 passed" on 2026-12-24, after the eight steps below on your iPhone 
 
 **What has changed since.** The fixes for the computer app and sync (pull request #260, further down) were merged the same afternoon. They had rewritten the same saving and deleting code, so I had to bring the two together, and that combination is not what you tried. Tests cover it; your phone does not have it yet. It also brings what you missed in step 2: a new note with only a title is kept (#213).
 
-**The short repeat** (about three minutes), with TestFlight build **0.3.0.13** (your yes, 2026-12-26). It holds this, the fixes of #260 and #267, and the one for texts from Gemini (#271, next entry), so both tests go in one sitting. If you have done these steps with 0.3.0.12 already, only the Gemini test is left.
-1. In TestFlight, wait until it shows **0.3.0 (0.3.0.13)**, then update and open doc-md. **Expected:** your notes are there as before.
+**The short repeat** (about three minutes), with TestFlight build **0.3.0.14** or 0.3.0.13 (both on your yes, 2026-12-26). 0.3.0.14 is 0.3.0.13 plus the label search (#273, further down); what you have done with 0.3.0.13 need not be done again. Each of them holds this, the fixes of #260 and #267, and the one for texts from Gemini (#271, next entry), so both tests go in one sitting. If you have done these steps with 0.3.0.12 already, only the Gemini test is left.
+1. In TestFlight, wait until it shows **0.3.0 (0.3.0.14)**, then update and open doc-md. **Expected:** your notes are there as before.
 2. Tap **+**, type `zebra one` as the title and nothing else, and go back. **Expected:** a card "zebra one".
 3. Tap **+**, type `zebra two` as the title, and right away tap **⋮ → Delete**, then OK. **Expected:** "Note deleted" with **Undo**. Tap **Undo**. **Expected:** a card "zebra two".
-4. Search for `zebra`, hold one card, **Select all**, **Labels**, add `testing`: type the whole word and tap **+** (in this build the list below does not follow what you type; that is #273, further down). **Expected:** both have it.
+4. Search for `zebra`, hold one card, **Select all**, **Labels**, add `testing`: type the whole word and tap **+** (in 0.3.0.13 the list below does not follow what you type yet). **Expected:** both have it.
 5. Select both again, **Delete**, OK, and let Undo disappear. Then ☰ → **Recently deleted**. **Expected:** both are there. Leave them; they go by themselves after 30 days.
 6. Open one of your own notes, type a word at the end, go back, and open it again. **Expected:** the word is there.
 
@@ -41,7 +41,7 @@ Branch `issue-174-select-several`. You chose: press and hold selects; Recently d
 
 You found it on 2026-12-25. The phone hands a shared text to doc-md in two copies. They looked the same, but one had invisible characters where Gemini shows pictures or buttons, so doc-md took them for two texts. Now it compares what one can see, and keeps those characters out of the note.
 
-**The test (a minute), with TestFlight build 0.3.0.13** (0.3.0.12 does not have the fix):
+**The test (a minute), with TestFlight build 0.3.0.13 or 0.3.0.14** (0.3.0.12 does not have the fix):
 1. In Gemini, open an answer with several paragraphs → Share → doc-md → Save.
 2. Open doc-md. **Expected:** a new note with the text once, and no small boxes at the start of lines.
 3. Share another answer, but type a line of your own in the box, above the text. **Expected:** your line and the text, once.
@@ -50,11 +50,11 @@ You found it on 2026-12-25. The phone hands a shared text to doc-md in two copie
 
 ---
 
-# #273: the Labels list shows what matches while you type. Built, not on your phone yet (2026-12-26)
+# #273: the Labels list shows what matches while you type. Your test needs TestFlight build 0.3.0.14 (2026-12-26)
 
-You asked for it while testing #174. It is on its own branch, `issue-273-labels-match-while-typing`, so that the build you are testing (0.3.0.13) stays as it is. It needs a next TestFlight build, on your word.
+You asked for it while testing #174. It is on its own branch, `issue-273-labels-match-while-typing`, so that #174 can be merged without it. Build 0.3.0.14 was started from that branch on your word (2026-12-26).
 
-**The test (a minute), once a build has it:**
+**The test (a minute), with TestFlight build 0.3.0.14:**
 1. Hold a card, tap **Labels**, tap the box. **Expected:** the sheet is tall and the keyboard comes up under it.
 2. Type the first letters of a label you have. **Expected:** only labels with these letters, those that start with them first. The box does not move.
 3. Tap the blue **✓** on the keyboard. **Expected:** the keyboard goes away and no new label is made. Tap the label you were looking for: it gets a tick.
@@ -76,7 +76,7 @@ After #182 you said: file everything you find and fix it. Seventy-two faults wer
 
 **To go back:** in the new version first Settings → Sync → **Disconnect**, then Quit, then run `doc-md_0.3.1-main.475f380_x64-setup.exe` from the same folder. It says that a newer version is installed: choose **Do not uninstall** there too. Connecting again takes your token and deletes nothing.
 
-**This installer is for the PC only.** The phone gets all of this with TestFlight build 0.3.0.13 (top of this file), the Mac with its next build. **Until every device has it:**
+**This installer is for the PC only.** The phone gets all of this with TestFlight build 0.3.0.13 or later (top of this file), the Mac with its next build. **Until every device has it:**
 - Do not rename a note or folder in its capitals only, on any device, also not by way of another name. An older Mac would lose the note from its disk (it stays on GitHub), and an older phone may start a second folder.
 - On the Mac, do not rename a synced folder to `target`, `node_modules` or a name with a dot in front, and do not replace one with a link. The old version there would delete its notes everywhere.
 - On the phone, a note with `#`, `[`, `]` or `^` in its name is renamed when you open it and go back.

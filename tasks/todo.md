@@ -10,8 +10,9 @@ Asked for by Sid during her test of #174. Branch `issue-273-labels-match-while-t
 - [x] 17 deliberate breakages of the new rules: 15 caught, 2 not (the order, the `#tag` rows at the bottom); the tests made stronger, then all caught
 - [x] iOS simulator with the made-up notes: the sheet ends at the keyboard, `tes` leaves only `testing`, the ✓ key makes no label, one tap on a match with the keyboard up ticks it. Found: autocorrect was on in the box; switched off, failing test first (that last change is tested, not seen in the simulator)
 - [x] `npm test` 1812 in 86 files, `npm run check` without errors
-- [ ] Pull request #269 (#174) merged first, on Sid's word
-- [ ] Then on her word: push, pull request, TestFlight build, her test (`tasks/user.md`)
+- [x] Pushed, and TestFlight build 0.3.0.14 started from this branch, on her word ("yes, push it and start testflight", 2026-12-26). It is 0.3.0.13 plus this
+- [ ] Her test (`tasks/user.md`)
+- [ ] Pull request #269 (#174) merged first, then a pull request for this one, each on her word
 
 ## 2026-12-24: #174, select several notes, part 1 (the phone). Sid's test passed; the merge waits for her word
 
