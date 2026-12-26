@@ -80,7 +80,7 @@ describe("reopening notes after a reload (#84)", () => {
 
     vaultStore.closeFile(WELCOME);
     await vaultStore.renameNote(IDEAS, `${V}\\Sparks.md`);
-    await vaultStore.deleteNote(GROCERIES);
+    await vaultStore.deleteForGood(GROCERIES);
 
     await reload();
     expect(vaultStore.openFiles.map((f) => f.path)).toEqual([`${V}\\Sparks.md`]);

@@ -75,6 +75,7 @@ doc-md/
 │   │   │   ├── files.rs        # File read/write/list/delete (vault-scoped)
 │   │   │   └── vault.rs        # Vault open/switch/persist
 │   │   ├── deleted.rs          # Recently deleted (#174): put, list, restore, remove, expire
+│   │   ├── copy_tree.rs        # Copy and compare files and folders, for a vault on another drive (#174)
 │   │   └── watcher.rs          # FS watcher (notify crate)
 │   └── capabilities/
 │       └── default.json        # Tauri permissions
@@ -91,6 +92,9 @@ doc-md/
 │   │   │   ├── MarkdownPreview.svelte  # Live preview pane
 │   │   │   ├── FileExplorer.svelte     # Vault sidebar + tree
 │   │   │   ├── FileTreeNode.svelte     # Recursive tree node
+│   │   │   ├── FileTreeMenu.svelte     # Its right-click menu, for one item or the selection (#174)
+│   │   │   ├── MoveDialog.svelte       # "Move to…": choose a folder (#174)
+│   │   │   ├── RecentlyDeleted.svelte  # What was deleted in the last 30 days (#174)
 │   │   │   ├── GraphView.svelte        # D3 knowledge graph
 │   │   │   ├── BacklinksPanel.svelte   # Incoming links panel
 │   │   │   ├── TagsPanel.svelte        # Tag browser
@@ -219,11 +223,13 @@ Design + rationale: `docs/MOBILE.md`. Tauri 2 iOS reusing the Svelte frontend; C
 42. Reminders via local notifications (#78)
 43. Android build + share intent (#79) — reuses 36–39; APK sideload via CI
 44. Secret notes (#136): notes marked secret stay out of the GitHub sync and are backed up to a server the user runs. An idea to brainstorm, not designed. Depends on 37 (sync). Could ship in two parts: "leave out of sync" (small), "own-server backup" (large)
-45. Select several notes at once to delete, archive, pin or label them (#174): phone home grid and the file tree. Depends on 36 (home grid, press and hold). Related: #140 (pictures a deleted note leaves behind). Asked for by Sid while tidying up after the Keep import. **Part 1, the phone: done 2026-12-26**, merged as pull request #269. Part 2, the computer (file list, moving, Recently deleted from the palette): open
+45. Select several notes at once to delete, archive, pin or label them (#174): phone home grid and the file tree. Depends on 36 (home grid, press and hold). Related: #140 (pictures a deleted note leaves behind). Asked for by Sid while tidying up after the Keep import. **Part 1, the phone: done 2026-12-26**, merged as pull request #269. Part 2, the computer (file list, moving, Recently deleted for files and folders): built 2026-12-26 on `issue-174-select-files-on-the-computer`, tested on the Mac; its pull request waits for the Windows pass and Sid's word
 46. Sync: a folder renamed only in its capitals never arrives on a Mac (#184). Older bug, found by the review of #174; depends on 37 (sync)
 47. Phone: in a search, notes that match equally well change places after a label or pin change (#268). Small; depends on 45
-48. Phone: the Labels sheet shows matching labels while you type (#273). Small; depends on 45 (merged). Built, Sid's test passed 2026-12-26; its pull request merges on her word
+48. Phone: the Labels sheet shows matching labels while you type (#273). Small; depends on 45 (merged). **Done 2026-12-26**, Sid's test passed, merged as pull request #274
 49. The downloads page and the docs name the page's new address, paperhurts.dev/doc-md (#277). Small; depends on nothing. **Done 2026-12-26**, merged on Sid's word as pull request #278
+50. Renaming could replace a file that appears at the very same moment (#275). Small and rare; found by the review of 45, the rename part is older. Depends on 45, part 2 (the same function for moving folders)
+51. Mac: no autocorrect where one types to find something (#276). Small; found in the test of 45 on the Mac, fixed on its branch
 
 ```
 35 M1 foundation ──┬──► 39 M5 photos

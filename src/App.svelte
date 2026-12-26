@@ -10,9 +10,13 @@
   import SettingsPanel from "./lib/components/SettingsPanel.svelte";
   import DialogHost from "./lib/components/DialogHost.svelte";
   import KeepImportDialog from "./lib/components/KeepImportDialog.svelte";
+  import RecentlyDeleted from "./lib/components/RecentlyDeleted.svelte";
   import ZoomIndicator from "./lib/components/ZoomIndicator.svelte";
+  import DeletedNotice from "./lib/components/DeletedNotice.svelte";
   import SyncNotice from "./lib/components/SyncNotice.svelte";
   import { vaultStore } from "./lib/stores/vault.svelte";
+  import { deletedStore } from "./lib/stores/deleted.svelte";
+  import { fileTreeStore } from "./lib/stores/fileTree.svelte";
   import { syncStore } from "./lib/stores/sync.svelte";
   import { themeStore } from "./lib/stores/theme.svelte";
   import { settingsStore } from "./lib/stores/settings.svelte";
@@ -27,6 +31,7 @@
   let graphOpen = $state(false);
   let paletteOpen = $state(false);
   let settingsOpen = $state(false);
+  let deletedOpen = $state(false);
   let initialized = false;
 
   $effect(() => {
@@ -38,6 +43,9 @@
         // Before the vault opens, so sync hears about it. Only this (main)
         // window syncs: sticky notes and the capture overlay never get here.
         syncStore.start();
+        // These hear about it too: what is old goes, and nothing stays selected
+        deletedStore.start();
+        fileTreeStore.start();
         vaultStore.init();
         initCloseToTray(() => vaultStore.saveAll());
         answerQuit(
@@ -169,7 +177,7 @@
   </header>
 
   <div class="flex flex-1 overflow-hidden">
-    <FileExplorer />
+    <FileExplorer ondeleted={() => (deletedOpen = true)} />
     <div class="flex flex-1 flex-col overflow-hidden">
       <TabBar />
       <EditorPane />
@@ -179,14 +187,18 @@
 </main>
 
 <SearchModal open={searchOpen} onclose={() => (searchOpen = false)} />
-<CommandPalette open={paletteOpen} onclose={() => (paletteOpen = false)} onsearch={() => { paletteOpen = false; searchOpen = true; }} ongraph={() => { paletteOpen = false; graphOpen = true; }} onsettings={() => { paletteOpen = false; settingsOpen = true; }} />
+<CommandPalette open={paletteOpen} onclose={() => (paletteOpen = false)} onsearch={() => { paletteOpen = false; searchOpen = true; }} ongraph={() => { paletteOpen = false; graphOpen = true; }} onsettings={() => { paletteOpen = false; settingsOpen = true; }} ondeleted={() => { paletteOpen = false; deletedOpen = true; }} />
 <SettingsPanel open={settingsOpen} onclose={() => (settingsOpen = false)} />
 <KeepImportDialog />
+{#if deletedOpen}
+  <RecentlyDeleted onclose={() => (deletedOpen = false)} />
+{/if}
 <DialogHost />
 <ZoomIndicator />
 
-<!-- A sync kept two versions of a note: say so, wherever the user is -->
-<div class="sync-notice-dock">
+<!-- What was just deleted, with Undo; and a sync that kept two versions of a note: wherever the user is -->
+<div class="notice-dock">
+  <DeletedNotice />
   <SyncNotice onshow={() => (settingsOpen = true)} />
 </div>
 
@@ -196,7 +208,10 @@
 
 <style>
   /* Bottom right, over the editor; it has no size when there is no notice */
-  .sync-notice-dock {
+  .notice-dock {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
     position: fixed;
     right: 16px;
     bottom: 16px;

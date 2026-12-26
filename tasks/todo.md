@@ -1,5 +1,25 @@
 # Session scratchpad
 
+## 2026-12-26: #174, part 2: select several files on the computer, with Recently deleted
+
+Plan approved by Sid 2026-12-26. Her choices that day: the computer also keeps notes that were deleted on another device, as the phone does; Recently deleted opens from Commands and from a line at the bottom of the file list. Branch `issue-174-select-files-on-the-computer` from `main` at `e31087c`; baseline `npm test` 1812 in 86 files.
+
+- [x] 1. Backend (`deleted.rs`): folders and other files, another drive (copy, compare, then remove), the clean-up when the notes have been opened (also #93's leftover temporary files)
+- [x] 2. Page side: `tauri.ts`, `mock.ts`, `types` (`mockSync.ts` needed nothing)
+- [x] 3. Store: `deleteNotes` for folders, `deleteForGood`, `moveEntries`, sync's deletes kept on a computer too
+- [x] 4. Selecting: `treeSelection.ts` (rules), `fileTree.svelte.ts` (what is open, what is selected)
+- [x] 5. Screens: `RecentlyDeleted.svelte`, `MoveDialog.svelte`, the menu, the notice, the line in the file list, the command
+- [x] 6. Independent review: no way found to lose a file; eight smaller faults, all fixed, failing tests first (`docs/MOBILE.md` → "The computer's file list")
+- [x] 7. Docs, `tasks/user.md`, comments on #174 and #93; one older gap filed as #275
+- [x] Checked: `npm test` 1902 in 90 files, `cargo test` 265, 48 of them also on two real drives (APFS and ExFAT, both ways); `npm run check` without errors, the iPhone build passes its check; sync with the fake GitHub; 84 deliberate breakages; the browser with real clicks
+- [x] Found while trying it: Esc did nothing after "Put back", and "Delete" was red on red in the Hot Dog Stand theme. Fixed
+- [x] The test on the Mac, by me on Sid's word ("Can you screen test?", 2026-12-26), in a packaged copy: all steps passed; three small faults found, fixed (failing tests first) and tried again there (#276 and two in this branch)
+- [x] `main` merged in (pull request #278, the downloads page): conflicts only in the docs, both sides kept; `npm test` 1908 in 91 files after it
+- [x] Pushed and opened as a pull request on Sid's word ("yes, push it and open the PR", 2026-12-26)
+- [ ] Sid's look, if she wants one
+- [ ] The Windows pass (steps on #174, the text to paste in `tasks/user.md`)
+- [ ] Merged on her word; then #174 and #276 are closed
+
 ## 2026-12-26: #273, the Labels sheet shows matching labels while you type
 
 Asked for by Sid during her test of #174. Branch `issue-273-labels-match-while-typing`, made from `issue-174-select-several` (the sheet for several notes is only there), so that the build under test stays as it is.
@@ -13,7 +33,7 @@ Asked for by Sid during her test of #174. Branch `issue-273-labels-match-while-t
 - [x] Pushed, and TestFlight build 0.3.0.14 started from this branch, on her word ("yes, push it and start testflight", 2026-12-26). It is 0.3.0.13 plus this
 - [x] Her test (`tasks/user.md`): "all tests passed" (2026-12-26, TestFlight 0.3.0.14)
 - [x] Pull request #269 (#174) merged first, on her word ("merge it", 2026-12-26); `main` merged in here, no conflict
-- [ ] The pull request for this one merges on her word
+- [x] Pull request #274, merged on her word ("Yes", 2026-12-26)
 
 ## 2026-12-24: #174, select several notes, part 1 (the phone). DONE, merged as pull request #269 (2026-12-26)
 

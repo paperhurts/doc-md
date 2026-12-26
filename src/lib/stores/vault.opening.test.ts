@@ -357,15 +357,40 @@ describe("a note that is gone (#194)", () => {
     expect(found()).not.toContain(WELCOME);
   });
 
-  it("deleted while the notes are being read: does not come back", async () => {
+  /** Open the vault, and do something while its notes are being read. */
+  async function whileReading(act: () => Promise<unknown>) {
     await vaultStore.openVault(OTHER);
     const reading = hold("readFiles");
     const opening = vaultStore.openVault(V);
     await reading.asked();
     await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(await vaultStore.deleteNote(WELCOME)).toBe(true);
+    const acting = act();
+    await new Promise((resolve) => setTimeout(resolve, 20));
     reading.release();
-    await opening;
+    await Promise.all([opening, acting]);
+  }
+
+  it("a folder deleted while the notes are being read: none of its notes comes back", async () => {
+    // One with the name of another note, too: the index knows only one of the two by name
+    await mockBackend.writeFile(`${V}\\inbox\\Ideas.md`, "the other one");
+    await whileReading(() => vaultStore.deleteNotes([`${V}\\inbox`]));
+    const inFolder = (path: string) => path.startsWith(`${V}\\inbox\\`);
+    expect([...linkIndex.contents()].map(([path]) => path).filter(inFolder)).toEqual([]);
+    expect(names().filter(inFolder)).toEqual([]);
+    expect(linkIndex.getContent(WELCOME)).toBeDefined();
+  });
+
+  it("moved while the notes are being read: found in the new place only", async () => {
+    await whileReading(() => vaultStore.moveEntries([WELCOME, `${V}\\inbox`], `${V}\\daily`));
+    expect(found()).toContain(`${V}\\daily\\Welcome.md`);
+    expect(found()).not.toContain(WELCOME);
+    expect(names()).toContain(`${V}\\daily\\inbox\\Groceries.md`);
+    expect(names()).not.toContain(`${V}\\inbox\\Groceries.md`);
+    expect(linkIndex.getContent(`${V}\\daily\\inbox\\Groceries.md`)).toContain("Oat milk");
+  });
+
+  it("deleted while the notes are being read: does not come back", async () => {
+    await whileReading(async () => expect(await vaultStore.deleteForGood(WELCOME)).toBe(true));
     expect(linkIndex.getContent(WELCOME)).toBeUndefined();
     expect(names()).not.toContain(WELCOME);
     expect(found()).not.toContain(WELCOME);

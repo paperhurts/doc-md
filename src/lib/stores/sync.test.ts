@@ -2592,7 +2592,7 @@ describe("notes that another device deleted (#174)", () => {
     await connected();
     remote().commitFiles({ "Ideas.md": null }, "deleted on the Mac");
     const put = vi.spyOn(mockBackend, "deletedPut").mockImplementation(async (paths) =>
-      paths.map(() => ({ done: null, error: "No space left on device" })),
+      paths.map(() => ({ done: null, error: "No space left on device", gone: false, forGood: false, files: [] })),
     );
     await pass();
     expect(await exists(IDEAS)).toBe(true);
@@ -2603,19 +2603,50 @@ describe("notes that another device deleted (#174)", () => {
     expect(await kept()).toEqual(["Ideas.md"]);
   });
 
-  it("other files are removed as before, and on a computer nothing is kept: it has no list yet", async () => {
-    window.history.replaceState(null, "", "/?mobile=1");
+  it("other files are removed as before; a computer keeps the notes just like the phone", async () => {
     await connected();
     remote().commitFiles({ "table.csv": "a,b\n" }, "from the Mac");
     await pass();
-    remote().commitFiles({ "table.csv": null }, "deleted on the Mac");
-    await pass();
-    expect(await kept()).toEqual([]);
-
-    window.history.replaceState(null, "", "/");
-    remote().commitFiles({ "Ideas.md": null }, "deleted on the phone");
+    remote().commitFiles({ "table.csv": null, "Ideas.md": null }, "deleted on the Mac");
     await pass();
     expect(await exists(IDEAS)).toBe(false);
+    expect(await kept()).toEqual(["Ideas.md"]);
+  });
+
+  /** What is in the folder on GitHub, by name. */
+  const inbox = () => [...remote().files().keys()].filter((path) => path.startsWith("inbox/")).sort();
+
+  it("a folder deleted here goes in one commit, and comes back in one", async () => {
+    await connected();
+    const [before, commits] = [inbox(), remote().log().length];
+    expect(before.length).toBeGreaterThan(3);
+    const { ids } = await vaultStore.deleteNotes([`${MOCK_VAULT_PATH}\\inbox`]);
+    await pass();
+    expect([inbox(), remote().log().length]).toEqual([[], commits + 1]);
+    await vaultStore.restoreNotes(ids);
+    await pass();
+    expect([inbox(), remote().log().length]).toEqual([before, commits + 2]);
+    await pass();
+    expect(await exists(`${MOCK_VAULT_PATH}\\inbox\\Groceries.md`), "and it stays").toBe(true);
+  });
+
+  it("Undo before the next pass: nothing is sent", async () => {
+    await connected();
+    const commits = remote().log().length;
+    const { ids } = await vaultStore.deleteNotes([`${MOCK_VAULT_PATH}\\inbox`]);
+    await vaultStore.restoreNotes(ids);
+    await pass();
+    expect(remote().log().length).toBe(commits);
+    expect(await exists(`${MOCK_VAULT_PATH}\\inbox\\Groceries.md`)).toBe(true);
+  });
+
+  it("a folder moved here is moved there, and nothing of it is in Recently deleted", async () => {
+    await connected();
+    const before = inbox();
+    await vaultStore.moveEntries([`${MOCK_VAULT_PATH}\\inbox`], `${MOCK_VAULT_PATH}\\daily`);
+    await pass();
+    expect([...remote().files().keys()]).toEqual(expect.arrayContaining(before.map((path) => `daily/${path}`)));
+    expect(inbox()).toEqual([]);
     expect(await kept()).toEqual([]);
   });
 });

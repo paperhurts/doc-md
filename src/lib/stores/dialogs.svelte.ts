@@ -10,6 +10,14 @@ export interface DialogRequest {
   placeholder?: string;
   /** Initial value for prompt inputs. */
   initial?: string;
+  /** What the button that agrees says; "OK" if not given. */
+  ok?: string;
+  /**
+   * For a question that comes up by itself, about something that cannot be
+   * undone: Enter does not agree, and the button only works after a moment.
+   * It may be under the mouse, in the middle of a double-click.
+   */
+  careful?: boolean;
   resolve: (value: string | boolean | null) => void;
 }
 
@@ -31,9 +39,9 @@ class DialogStore {
   }
 
   /** Yes/no question. Resolves true only on explicit OK. */
-  confirm(title: string): Promise<boolean> {
+  confirm(title: string, options: Pick<DialogRequest, "ok" | "careful"> = {}): Promise<boolean> {
     return new Promise((resolve) => {
-      this.enqueue({ kind: "confirm", title, resolve: (v) => resolve(v === true) });
+      this.enqueue({ kind: "confirm", title, ...options, resolve: (v) => resolve(v === true) });
     });
   }
 

@@ -25,6 +25,7 @@ function mountPalette() {
     onsearch: vi.fn(),
     ongraph: vi.fn(),
     onsettings: vi.fn(),
+    ondeleted: vi.fn(),
   });
   target = document.createElement("div");
   document.body.appendChild(target);

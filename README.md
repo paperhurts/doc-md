@@ -26,7 +26,7 @@ The keys named here are those for Windows and Linux. On a Mac, press ⌘ instead
 - **Graph view** — D3 force-directed visualization with current-note highlighting and folder coloring (Ctrl+Shift+G)
 - **Tag system** — `#tag` support with tag browser panel, click to filter notes by tag
 - **Math rendering** — KaTeX support for `$inline$` and `$$block$$` LaTeX math
-- **File explorer** — Tree view sidebar with create, rename, delete, and live external change detection
+- **File explorer** — Tree view sidebar with create, rename, move, delete, and live external change detection. Select several files and folders at once; what you delete stays in Recently deleted for 30 days (see [Files and folders on a computer](#files-and-folders-on-a-computer))
 - **Tabbed editing** — Multiple open files with dirty indicators
 - **Daily notes** — Ctrl+D opens today's note, auto-creates with template in `daily/` folder
 - **Templates** — `_templates/` folder with variable substitution (`{{date}}`, `{{title}}`, `{{time}}`)
@@ -129,6 +129,18 @@ doc-md/
 ├── PROJECT_STATUS.md       # Current project state
 └── docs/TECHNICAL_CONTEXT.md  # Architecture and dev setup details
 ```
+
+## Files and folders on a computer
+
+The list on the left shows your notes folder as it is on the disk.
+
+- **Select several:** hold Ctrl (⌘ on a Mac) and click to add or remove one; hold Shift and click to take everything from the last one to there. Esc, or a plain click, ends it. **What is marked is what goes:** a selected folder marks everything in it, and closing a folder takes what was in it out of the selection.
+- **Right-click** for the menu. On the selection it is about all of it ("Delete 5 items"); on anything else it is about that one item: Rename, Move to…, Delete, and New note for a folder.
+- **Move to…** lists your folders; type to narrow the list. Nothing is ever replaced: if the name is taken there, that item stays where it is, and doc-md says which one. Links between notes keep working. If you move a **picture**, notes that show it still look for it in the old place.
+- **Delete** asks once and says how many files go. **Undo** shows for about ten seconds.
+- **Recently deleted** (the line under the list, or Ctrl+K, ⌘K on a Mac → "Recently deleted") keeps what you deleted for 30 days: notes, other files and whole folders, and notes that you deleted on another device. Put them back, or delete them for good. A folder comes back whole; if there is one with its name by then, it becomes "Work 2" beside it.
+- Deleted files take up space until their 30 days are over. They are in the app's own data folder on that computer, outside your notes folder, so they do not sync.
+- If your notes are on another drive than the app's data, a deleted item is copied first and compared, and only then removed. Above 200 MB it is not kept. Whenever something cannot be kept, it stays where it is, and doc-md asks whether to delete it for good instead. What is only open in another program stays too: close it there and try again.
 
 ## On the phone
 
@@ -242,13 +254,14 @@ Settings → Keyboard Shortcuts shows the most important ones for the computer y
 | Ctrl+Shift+S, see below | ⌘Shift+S | Strikethrough |
 | Ctrl+Shift+H | ⌘Shift+H | Cycle heading (H1→H2→H3→none) |
 | Ctrl+Shift+W | ⌘Shift+W | Wrap in wikilink |
-| Ctrl+Click | ⌘Click | Navigate to `[[wikilink]]` target in editor |
+| Ctrl+Click | ⌘Click | Navigate to `[[wikilink]]` target in editor; in the file list, add or remove one |
+| Shift+Click | Shift+Click | In the file list, select everything from the last one to here |
 | Ctrl+Z | ⌘Z | Undo your edits in the current note |
 | Ctrl+Y or Ctrl+Shift+Z | ⌘Shift+Z | Redo them |
 | Ctrl+= / Ctrl+- | ⌘= / ⌘- | Zoom the UI in / out (browser-style, persisted) |
 | Ctrl+Scroll | Ctrl+Scroll | The same with the mouse wheel |
 | Ctrl+0 | ⌘0 | Reset UI zoom to 100% |
-| Escape | Escape | Close the command palette, search, Settings, the graph or a dialog; cancel a rename |
+| Escape | Escape | Close the command palette, search, Settings, the graph or a dialog; cancel a rename; clear the selection in the file list |
 | Enter / Escape | Enter / Escape | OK / Cancel in a dialog |
 
 - **Strikethrough on Windows and Linux:** the screenshot hotkey has the same keys and wins. Give the hotkey another combination (Settings → Screenshot) and Ctrl+Shift+S strikes text through. Or use the toolbar that appears when you select text.

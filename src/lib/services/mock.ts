@@ -5,6 +5,7 @@
  */
 import type { DeletedNote, DeletedOutcome, FileRead, VaultEntry } from "../types";
 import type { SaveAnswer } from "./tauri";
+import { noteExt } from "./paths";
 
 export const MOCK_VAULT_PATH = "C:\\demo-vault";
 export const MOCK_VAULT_NAME = "demo-vault";
@@ -17,9 +18,22 @@ const binaryFiles = new Map<string, Uint8Array>();
 const dirs = new Set<string>();
 /** path -> last-modified time (ms), like the real backend reports */
 const mtimes = new Map<string, number>();
-/** Recently deleted: entry id -> the note as it was (`src-tauri/src/deleted.rs`) */
-const deleted = new Map<string, { path: string; text: string; modified: number; deletedAt: number }>();
+/**
+ * Recently deleted: entry id -> the item as it was (`src-tauri/src/deleted.rs`).
+ * `inside` maps what it consists of, by the path below it ("" is the item
+ * itself), to its text, its bytes, or null for a folder.
+ */
+interface DeletedItem {
+  path: string;
+  deletedAt: number;
+  inside: Map<string, { content: string | Uint8Array | null; modified: number }>;
+}
+const deleted = new Map<string, DeletedItem>();
 let deletedCount = 0;
+
+function newDeletedId(deletedAt: number): string {
+  return `${String(deletedAt).padStart(13, "0")}-${String(++deletedCount).padStart(6, "0")}`;
+}
 
 /** Seeded notes get fixed times, so "last edited" order is the same on every run. */
 const SEED_TIME = new Date(2026, 11, 9, 15, 42).getTime();
@@ -316,64 +330,98 @@ export const mockBackend = {
     mtimes.set(filePath, Date.now());
   },
 
-  async deleteFile(filePath: string): Promise<void> {
+  async deleteFile(filePath: string): Promise<boolean> {
     // A folder goes with everything in it
     eachBelow(filePath, (path) => {
       for (const all of [mtimes, textFiles, binaryFiles, dirs]) all.delete(path);
     });
+    return true;
   },
 
-  // ---- Recently deleted, as `src-tauri/src/deleted.rs` does it: a note is
+  // ---- Recently deleted, as `src-tauri/src/deleted.rs` does it: an item is
   // moved or left alone, and putting back replaces nothing
 
   async deletedPut(paths: string[]): Promise<DeletedOutcome[]> {
     const deletedAt = Date.now();
     return paths.map((path) => {
-      const text = textFiles.get(path);
-      if (text === undefined || !path.startsWith(`${MOCK_VAULT_PATH}\\`)) {
-        return { done: null, error: "The note is not there any more.", gone: true };
+      const inside: DeletedItem["inside"] = new Map();
+      if (path.startsWith(`${openVaultPath}\\`)) {
+        eachBelow(path, (known) => {
+          const content = textFiles.get(known) ?? binaryFiles.get(known) ?? null;
+          inside.set(known.slice(path.length), { content, modified: mtimes.get(known) ?? 0 });
+          for (const all of [mtimes, textFiles, binaryFiles, dirs]) all.delete(known);
+        });
       }
-      const id = `${String(deletedAt).padStart(13, "0")}-${String(++deletedCount).padStart(6, "0")}`;
-      const rel = path.slice(MOCK_VAULT_PATH.length + 1).replace(/\\/g, "/");
-      deleted.set(id, { path: rel, text, modified: mtimes.get(path) ?? 0, deletedAt });
-      textFiles.delete(path);
-      mtimes.delete(path);
-      return { done: id, error: null };
+      if (inside.size === 0) return { done: null, error: "it is not there any more", gone: true, forGood: false, files: [] };
+      const id = newDeletedId(deletedAt);
+      deleted.set(id, { path: path.slice(openVaultPath.length + 1).replace(/\\/g, "/"), deletedAt, inside });
+      return { done: id, error: null, gone: false, forGood: false, files: [] };
     });
   },
 
   async deletedList(): Promise<DeletedNote[]> {
-    return [...deleted].map(([id, note]) => ({ id, ...note })).sort((a, b) => (a.id < b.id ? 1 : -1));
+    return [...deleted]
+      .map(([id, { path, deletedAt, inside }]): DeletedNote => {
+        const file = inside.get("");
+        const text = typeof file?.content === "string" && noteExt(path) !== "" ? file.content : null;
+        return {
+          id,
+          kind: file?.content == null ? "folder" : text === null ? "file" : "note",
+          path,
+          deletedAt,
+          modified: file?.content == null ? null : file.modified,
+          text: text ?? "",
+          files: [...inside.values()].filter(({ content }) => content !== null).length,
+          hidden: false,
+        };
+      })
+      .sort((a, b) => (a.id < b.id ? 1 : -1));
   },
 
   async deletedRestore(ids: string[]): Promise<DeletedOutcome[]> {
     return ids.map((id) => {
-      const note = deleted.get(id);
-      if (!note) return { done: null, error: "This note is no longer in Recently deleted." };
-      const abs = (rel: string) => `${MOCK_VAULT_PATH}\\${rel.replace(/\//g, "\\")}`;
-      let rel = note.path;
-      for (let n = 2; textFiles.has(abs(rel)); n++) rel = note.path.replace(/(\.[^./]+)$/, ` ${n}$1`);
-      textFiles.set(abs(rel), note.text);
-      mtimes.set(abs(rel), note.modified);
+      const item = deleted.get(id);
+      if (!item) return { done: null, error: "This note is no longer in Recently deleted.", gone: false, forGood: false, files: [] };
+      const abs = (rel: string) => `${openVaultPath}\\${rel.replace(/\//g, "\\")}`;
+      const isFolder = item.inside.get("")?.content == null;
+      const ext = isFolder ? "" : (/\.[^./]+$/.exec(item.path)?.[0] ?? "");
+      const stem = item.path.slice(0, item.path.length - ext.length);
+      const taken = (path: string) =>
+        textFiles.has(path) || binaryFiles.has(path) || allDirs(openVaultPath).has(path);
+      let rel = item.path;
+      for (let n = 2; taken(abs(rel)); n++) rel = `${stem} ${n}${ext}`;
+      if (isFolder) dirs.add(abs(rel));
+      const files: string[] = [];
+      for (const [below, { content, modified }] of item.inside) {
+        const path = abs(rel) + below;
+        if (content === null) dirs.add(path);
+        else {
+          if (typeof content === "string") textFiles.set(path, content);
+          else binaryFiles.set(path, content);
+          mtimes.set(path, modified);
+          files.push(rel + below.replace(/\\/g, "/"));
+        }
+      }
       deleted.delete(id);
-      return { done: rel, error: null };
+      return { done: rel, error: null, gone: false, forGood: false, files };
     });
   },
 
   async deletedRemove(ids: string[]): Promise<number> {
-    return ids.filter((id) => deleted.delete(id)).length;
+    for (const id of ids) deleted.delete(id);
+    return 0;
   },
 
   async deletedExpire(): Promise<number> {
-    const old = [...deleted].filter(([, note]) => Date.now() - note.deletedAt > 30 * 24 * HOUR);
+    const old = [...deleted].filter(([, item]) => Date.now() - item.deletedAt > 30 * 24 * HOUR);
     for (const [id] of old) deleted.delete(id);
     return old.length;
   },
 
   /** Test helper: a note that was deleted at `deletedAt`. */
   setDeleted(path: string, text: string, deletedAt: number): string {
-    const id = `${String(deletedAt).padStart(13, "0")}-${String(++deletedCount).padStart(6, "0")}`;
-    deleted.set(id, { path, text, modified: deletedAt, deletedAt });
+    const id = newDeletedId(deletedAt);
+    deleted.set(id, { path, deletedAt, inside: new Map([["", { content: text, modified: deletedAt }]]) });
     return id;
   },
 

@@ -27,6 +27,18 @@ export function pathKey(path: string): string {
   return trimEnd(stripUnc(path)).replace(/\\/g, "/");
 }
 
+/** The `pathKey` of `path`, and of every folder it is in, from the inside out. */
+export function keysUp(path: string): string[] {
+  const keys: string[] = [];
+  for (let key = pathKey(path); key; key = key.slice(0, Math.max(0, key.lastIndexOf("/")))) keys.push(key);
+  return keys;
+}
+
+/** The path in `roots` (`pathKey`s) that is `path`, or a folder it is in; null if there is none. */
+export function rootAmong(roots: ReadonlySet<string>, path: string): string | null {
+  return keysUp(path).find((key) => roots.has(key)) ?? null;
+}
+
 /** The separator a path was built with. */
 export function sepOf(path: string): "\\" | "/" {
   // "Z:" is what `dirname` leaves of a file at the top of a drive

@@ -44,14 +44,26 @@
     return () => giveFocusBack(backdropEl);
   });
 
+  /** A careful question takes no yes in its first moment (`DialogRequest.careful`). */
+  const CAREFUL_MS = 700;
+  let tooEarly = $state(false);
+  $effect.pre(() => {
+    const careful = req?.careful ?? false;
+    tooEarly = careful;
+    if (!careful) return;
+    const timer = setTimeout(() => (tooEarly = false), CAREFUL_MS);
+    return () => clearTimeout(timer);
+  });
+
   function ok() {
     dialogStore.submit(value.trim());
   }
 
   function handleKeydown(e: KeyboardEvent) {
-    if (e.key === "Enter") {
+    // On a button, Enter presses that button: "Cancel" must not mean OK
+    if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
       e.preventDefault();
-      ok();
+      if (!req?.careful) ok();
     }
     if (e.key === "Escape") {
       e.preventDefault();
@@ -109,10 +121,11 @@
         {/if}
         <button
           class="rounded px-3 py-1 text-xs font-semibold"
-          style="color: var(--bg-primary); background-color: var(--accent);"
+          style="color: var(--bg-primary); background-color: var(--accent); opacity: {tooEarly ? 0.4 : 1};"
+          disabled={tooEarly}
           onclick={ok}
         >
-          OK
+          {req.ok ?? "OK"}
         </button>
       </div>
     </div>

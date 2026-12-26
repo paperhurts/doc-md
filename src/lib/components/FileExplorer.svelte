@@ -1,14 +1,36 @@
 <script lang="ts">
   import type { VaultEntry } from "../types";
   import { vaultStore } from "../stores/vault.svelte";
+  import { fileTreeStore } from "../stores/fileTree.svelte";
+  import FileTreeMenu from "./FileTreeMenu.svelte";
   import FileTreeNode from "./FileTreeNode.svelte";
+  import MoveDialog from "./MoveDialog.svelte";
   import TagsPanel from "./TagsPanel.svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import { dialogStore } from "../stores/dialogs.svelte";
   import { isMobile } from "../services/platform";
 
+  let { ondeleted }: { ondeleted?: () => void } = $props();
+
   // Mobile has one fixed vault (the app's Documents folder) and no folder picker
   const canPickVault = !isMobile();
+
+  let treeEl = $state<HTMLDivElement>();
+  let menu = $state.raw<{ x: number; y: number; entries: VaultEntry[]; selection: boolean } | null>(null);
+  let moving = $state.raw<VaultEntry[] | null>(null);
+
+  $effect(() => fileTreeStore.follow(vaultStore.tree));
+
+  /**
+   * A right-click on something selected is about all that is selected; on
+   * anything else about that one item, and so is one on the only selected row.
+   */
+  function openMenu(e: MouseEvent, entry: VaultEntry, marked: boolean) {
+    e.preventDefault();
+    const { chosen } = fileTreeStore;
+    const selection = marked && !(chosen.length === 1 && chosen[0].path === entry.path);
+    menu = { x: e.clientX, y: e.clientY, entries: selection ? chosen : [entry], selection };
+  }
 
   async function openVault() {
     try {
@@ -67,7 +89,15 @@
     </div>
   </div>
 
-  <div class="flex-1 overflow-y-auto px-1 py-1">
+  <!-- It takes the keyboard when something is selected, so that Esc is heard: WebKit gives a clicked button none -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    bind:this={treeEl}
+    class="flex-1 overflow-y-auto px-1 py-1 outline-none"
+    tabindex="-1"
+    onkeydown={(e) => e.key === "Escape" && fileTreeStore.clear()}
+    data-testid="file-tree"
+  >
     {#if vaultStore.vault && vaultStore.error}
       <div class="px-3 py-4 text-center" role="alert">
         <p class="mb-2 text-sm" style="color: var(--text-secondary);">{vaultStore.error}</p>
@@ -113,10 +143,35 @@
       </div>
     {:else}
       {#each vaultStore.tree as entry (entry.path)}
-        <FileTreeNode {entry} depth={0} />
+        <FileTreeNode
+          {entry}
+          menuFor={menu && !menu.selection ? menu.entries[0].path : null}
+          onmenu={openMenu}
+          onselect={() => treeEl?.focus({ preventScroll: true })}
+        />
       {/each}
     {/if}
   </div>
 
+  {#if vaultStore.vault && ondeleted}
+    <button
+      class="shrink-0 px-3 py-2 text-left text-xs hover:opacity-80"
+      style="color: var(--text-secondary); border-top: 1px solid var(--border);"
+      onclick={ondeleted}
+    >
+      🗑 Recently deleted
+    </button>
+  {/if}
   <TagsPanel />
+
+  {#if menu}
+    <!-- In here for the colours of the side bar. A second right-click opens a new one, in its own place -->
+    {#key menu}
+      <FileTreeMenu {...menu} onclose={() => (menu = null)} onmove={(entries) => (moving = entries)} />
+    {/key}
+  {/if}
 </aside>
+
+{#if moving}
+  <MoveDialog entries={moving} onclose={() => (moving = null)} />
+{/if}
