@@ -4,7 +4,7 @@
   import { linkIndex } from "../services/indexer";
   import { cleanLabel } from "../services/frontmatter";
   import { failedText } from "../services/deleted";
-  import { addLabel, labelChoices, removeLabel, type LabelChoice } from "./selection";
+  import { addLabel, labelChoices, labelToAdd, matchingLabels, removeLabel, type LabelChoice } from "./selection";
   import BottomSheet from "./BottomSheet.svelte";
   import Icon from "./Icon.svelte";
 
@@ -19,7 +19,22 @@
     onclose: () => void;
   } = $props();
 
+  /** What is typed in the box: it narrows the list, and can be added as a new label (#273). */
   let draft = $state("");
+  let input = $state<HTMLInputElement>();
+  /**
+   * The box was used. From then on the sheet keeps its height: it stands on
+   * the bottom edge, and with every label that drops out of the list the box
+   * would move down, away from the finger.
+   */
+  let tall = $state(false);
+
+  // Opened again, it starts with all of them
+  $effect(() => {
+    if (open) return;
+    draft = "";
+    tall = false;
+  });
 
   /** Every label in the vault and the notes' own, and how many of the notes have each. */
   const labels = $derived.by((): LabelChoice[] => {
@@ -32,10 +47,11 @@
     }));
     return labelChoices(notes, Object.keys(linkIndex.getAllTags()));
   });
-  const choices = $derived(labels.filter((label) => !label.fixed));
+  const shown = $derived(matchingLabels(labels, draft));
+  const choices = $derived(shown.filter((label) => !label.fixed));
   /** `#tags` typed in the text of every one of the notes. They belong to the
    * text, so they are shown but not editable here. */
-  const inText = $derived(labels.filter((label) => label.fixed));
+  const inText = $derived(shown.filter((label) => label.fixed));
 
   const ARIA = { all: "true", some: "mixed", none: "false" } as const;
 
@@ -50,30 +66,45 @@
   }
 
   function add() {
-    const tag = cleanLabel(draft);
+    const tag = labelToAdd(labels, draft);
     draft = "";
     if (tag) void change((content) => addLabel(content, tag));
   }
+
+  /**
+   * The keyboard's done key. With labels in view that only contain what was
+   * typed, it was typed to find one of them: the keyboard goes away, and no
+   * label is made of half a word. The + button always adds.
+   */
+  function done() {
+    const tag = labelToAdd(labels, draft);
+    if (shown.length === 0 || labels.some((label) => label.tag === tag)) add();
+    else input?.blur();
+  }
 </script>
 
-<BottomSheet {open} {onclose} title="Labels">
+<BottomSheet {open} {onclose} {tall} title="Labels">
   <form
     class="label-new"
     onsubmit={(e) => {
       e.preventDefault();
-      add();
+      done();
     }}
   >
     <input
+      bind:this={input}
       bind:value={draft}
       type="text"
-      placeholder="New label"
-      aria-label="New label"
+      onfocus={() => (tall = true)}
+      placeholder="Find or add a label"
+      aria-label="Find or add a label"
       autocapitalize="off"
       autocomplete="off"
+      autocorrect="off"
+      spellcheck="false"
       enterkeyhint="done"
     />
-    <button type="submit" class="m-icon-btn" aria-label="Add label" disabled={!cleanLabel(draft)}>
+    <button type="button" class="m-icon-btn" aria-label="Add label" disabled={!cleanLabel(draft)} onclick={add}>
       <Icon name="plus" />
     </button>
   </form>
@@ -105,8 +136,12 @@
     </div>
   {/each}
 
-  {#if choices.length === 0 && inText.length === 0}
+  {#if labels.length === 0 && !draft.trim()}
     <p class="label-empty">No labels yet. Type one above, or write #label in a note.</p>
+  {:else if shown.length === 0}
+    <p class="label-empty" role="status">
+      No label with “{draft.trim()}”.{#if cleanLabel(draft)}{" "}Tap + to add it.{/if}
+    </p>
   {/if}
 </BottomSheet>
 

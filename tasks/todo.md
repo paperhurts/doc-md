@@ -1,6 +1,21 @@
 # Session scratchpad
 
-## 2026-12-24: #174, select several notes, part 1 (the phone). Sid's test passed; the merge waits for her word
+## 2026-12-26: #273, the Labels sheet shows matching labels while you type
+
+Asked for by Sid during her test of #174. Branch `issue-273-labels-match-while-typing`, made from `issue-174-select-several` (the sheet for several notes is only there), so that the build under test stays as it is.
+
+- [x] Failing tests first (rules in `selection.test.ts`, the sheet in `MobileApp.select.test.ts`), then the change
+- [x] Found while trying it: the keyboard's done key would have made a label of the half word typed to find one. Fixed, failing test first
+- [x] Browser at phone size with real clicks and keys
+- [x] 17 deliberate breakages of the new rules: 15 caught, 2 not (the order, the `#tag` rows at the bottom); the tests made stronger, then all caught
+- [x] iOS simulator with the made-up notes: the sheet ends at the keyboard, `tes` leaves only `testing`, the ✓ key makes no label, one tap on a match with the keyboard up ticks it. Found: autocorrect was on in the box; switched off, failing test first (that last change is tested, not seen in the simulator)
+- [x] `npm test` 1812 in 86 files, `npm run check` without errors
+- [x] Pushed, and TestFlight build 0.3.0.14 started from this branch, on her word ("yes, push it and start testflight", 2026-12-26). It is 0.3.0.13 plus this
+- [x] Her test (`tasks/user.md`): "all tests passed" (2026-12-26, TestFlight 0.3.0.14)
+- [x] Pull request #269 (#174) merged first, on her word ("merge it", 2026-12-26); `main` merged in here, no conflict
+- [ ] The pull request for this one merges on her word
+
+## 2026-12-24: #174, select several notes, part 1 (the phone). DONE, merged as pull request #269 (2026-12-26)
 
 Plan approved by Sid 2026-12-24. Her choices: press and hold selects; Recently deleted + Undo; the phone first, the computer as a second pull request. Branch from `main` at `d7ad684`; baseline `npm test` 1151 in 68 files, `cargo test` 149.
 
@@ -35,7 +50,7 @@ Plan approved by Sid 2026-12-24. Her choices: press and hold selects; Recently d
 - [x] Pull request #269 (2026-12-24)
 - [x] `main` merged in again with pull request #267 (conflicts in documents only). Its rules meet this branch's at one place, the sync pass that has nothing to do: read, and four deliberate breakages there, all caught; `npm test` 1753 in 86 files. Build 0.3.0.12 does not have #267; on the phone it changes a line in Settings and a rare leftover of the older version (#262), so the short repeat holds without a new build
 - [x] `main` merged in again with pull request #272 (2026-12-26; conflicts in documents only, the share code and this branch do not touch): `npm test` 1799 in 86 files. Build 0.3.0.12 does not have #271 either: its test needs one more build
-- [ ] Merge on her word. Her test covers build 0.3.0.11, not the merge with #260: the short repeat in `tasks/user.md` first, with build 0.3.0.13 (or 0.3.0.12, if she has done it already)
+- [x] The short repeat in `tasks/user.md` with everything merged in: passed ("all tests passed, merge it", 2026-12-26, build 0.3.0.14). Merged on her word
 - [x] TestFlight build 0.3.0.12 started from `bcef5f0`, with the merge in it, now that the review, the deliberate breakages and the simulator are through; her word: "i want it when ready" (2026-12-24)
 - [x] TestFlight build 0.3.0.13 started, with #267 and #272 in it too, so that the short repeat and the test of #271 go together; her word: "Yes" (2026-12-26)
 - [ ] Part 2: the computer (file list, folders, moving, Recently deleted from the palette)

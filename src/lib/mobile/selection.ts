@@ -9,7 +9,7 @@
  * deleted or archived it, leaves the selection too.
  */
 import type { NoteCard } from "../services/noteCards";
-import { addTag, getTags, removeTag } from "../services/frontmatter";
+import { addTag, cleanLabel, getTags, removeTag } from "../services/frontmatter";
 import { parseNote } from "../services/parser";
 
 /** `selected` with `path` added, or taken away if it was in. */
@@ -97,6 +97,34 @@ export function labelChoices(notes: { path: string; content: string }[], vaultTa
       return { tag, state: all ? "all" : have > 0 ? "some" : "none", fixed: all && !own.has(tag) };
     })
     .sort((a, b) => Number(a.fixed) - Number(b.fixed) || a.tag.localeCompare(b.tag));
+}
+
+/** A label as it is compared with what somebody types: no `#` in front, no capitals, single spaces. */
+const labelKey = (text: string) => text.trim().replace(/^#/, "").replace(/\s+/g, " ").trim().normalize("NFC").toLowerCase();
+
+/** The labels that contain what was typed, those that start with it first; all of them if nothing was (#273). */
+export function matchingLabels(labels: LabelChoice[], typed: string): LabelChoice[] {
+  const wanted = labelKey(typed);
+  if (!wanted) return labels;
+  const starts: LabelChoice[] = [];
+  const contain: LabelChoice[] = [];
+  for (const label of labels) {
+    const at = labelKey(label.tag).indexOf(wanted);
+    if (at >= 0) (at === 0 ? starts : contain).push(label);
+  }
+  return [...starts, ...contain];
+}
+
+/**
+ * The label to give the notes for what was typed: the one that is there, if it
+ * differs only in capitals or a `#` in front, or else a new one. Two labels
+ * `Work` and `work` would look like one (#273). "" if no label can be made of it.
+ */
+export function labelToAdd(labels: LabelChoice[], typed: string): string {
+  const cleaned = cleanLabel(typed);
+  if (labels.some(({ tag }) => tag === cleaned)) return cleaned;
+  const keys = [labelKey(typed), labelKey(cleaned)];
+  return labels.find(({ tag }) => keys.includes(labelKey(tag)))?.tag ?? cleaned;
 }
 
 /** The note with the label; unchanged if it has it, in its list or in its text. */

@@ -8,6 +8,7 @@
   - Delete asks once, says how many, and offers Undo. Deleted notes stay on the phone for 30 days under ☰ → Recently deleted, where you can put them back or delete them for good. Until now, a deleted note was gone from the phone at once.
   - Notes deleted on another device are kept there too when the delete reaches the phone. A computer has no such list yet.
   - All of it goes to your other devices as one change, not one per note.
+  - In Labels, the list shows the matching labels while you type (#273). A name that is there already in other capitals gives the notes that label, not a second one.
   - The phone now saves a note in one step: if iOS closes the app in the middle, you have the old note or the new one, never half of one (#93).
   - On a computer nothing changes yet; selecting in the file list comes next.
 - **Share into doc-md on the iPhone** (#76) — doc-md is in the share sheet of other apps: a link from Safari, selected text, or pictures from Photos (up to ten at once) become a new note. Choose doc-md, add a line of your own if you like, tap Save; the note is there the next time doc-md is opened, dated when you shared it.
