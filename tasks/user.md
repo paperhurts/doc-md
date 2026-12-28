@@ -1,4 +1,4 @@
-# #280, #281, #282: three things the Windows pass of #174 turned up. Fixed, not pushed; two minutes on your PC
+# #280, #281, #282: three things the Windows pass of #174 turned up. Fixed, and your test passed (2026-12-28); merging is yours
 
 **What was wrong, if you have been away:**
 
@@ -20,7 +20,9 @@
 
 **What I checked myself:** 1,915 frontend tests and 253 Rust tests pass with all three together. In the real app on Windows: the picture before (blocked) and after (shown); the start with a network drive that does not answer, before and after.
 
-**What is left:** your word to push the three branches (`issue-280-window-while-drive-busy`, `issue-281-tests-leave-no-folders`, `issue-282-pictures-on-windows`) and open pull requests.
+**Your test passed** (2026-12-28), and the branches are pushed on your word: pull request #283 for #280, #284 for #281, and one for #282 (branch `issue-282-pictures-on-windows`).
+
+**What is left:** your word to merge the three. Your own doc-md has the fixes only with its next version.
 
 # #174, the computer: select several files, move them, and get deleted ones back. Tested on the Mac and on Windows; a look of your own is optional
 

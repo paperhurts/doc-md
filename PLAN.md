@@ -230,9 +230,9 @@ Design + rationale: `docs/MOBILE.md`. Tauri 2 iOS reusing the Svelte frontend; C
 49. The downloads page and the docs name the page's new address, paperhurts.dev/doc-md (#277). Small; depends on nothing. **Done 2026-12-26**, merged on Sid's word as pull request #278
 50. Renaming could replace a file that appears at the very same moment (#275). Small and rare; found by the review of 45, the rename part is older. Depends on 45, part 2 (the same function for moving folders)
 51. Mac: no autocorrect where one types to find something (#276). Small; found in the test of 45 on the Mac, fixed on its branch
-52. Desktop: the window stays empty and frozen while the drive with the notes is busy at the start (#280). Found by the Windows pass of 45, older than it. Depends on nothing. Fixed on its branch, not pushed
-53. Tests: `cargo test` leaves its folders in the temp folder (#281). Small; depends on nothing. Fixed on its branch, not pushed
-54. Windows: pictures stored with the notes never show (#282). Small; depends on nothing. Fixed on its branch, not pushed
+52. Desktop: the window stays empty and frozen while the drive with the notes is busy at the start (#280). Found by the Windows pass of 45, older than it. Depends on nothing. Fixed, tested by Sid, pull request #283
+53. Tests: `cargo test` leaves its folders in the temp folder (#281). Small; depends on nothing. Fixed, pull request #284
+54. Windows: pictures stored with the notes never show (#282). Small; depends on nothing. Fixed, tested by Sid, pull request open
 
 ```
 35 M1 foundation ──┬──► 39 M5 photos
