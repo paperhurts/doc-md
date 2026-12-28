@@ -1,3 +1,27 @@
+# #280, #281, #282: three things the Windows pass of #174 turned up. Fixed, not pushed; two minutes on your PC
+
+**What was wrong, if you have been away:**
+
+- **#282, the one you would notice:** on Windows, a picture stored with your notes never showed in a note; its place stayed empty. That goes for pasted pictures and screenshots too. The files were always fine.
+- **#280:** if the drive with your notes was busy or away when doc-md started, the window stayed empty and frozen until the drive answered. In a test with a network drive that does not exist, that was 43 seconds; now the window is there after 1 second and says "Opening your notes…".
+- **#281:** every run of the developer tests left about 66 MB in the temp folder of the PC. No effect on the app.
+
+**Start it.** The test copy is built already. It has its own settings and made-up notes; your doc-md and your notes are not touched, and both can be open at once. In PowerShell:
+
+```powershell
+& "C:\dev\doc-md\.claude\worktrees\issue-280-window-while-drive-busy\src-tauri\target\release\doc-md-filestest.exe"
+```
+
+1. In the window **doc-md (files test)**, click `Travel`, then `Lisbon.md`. **Expected:** a small picture under "Tram 28".
+2. Take a screenshot with **Win+Shift+S**, click into the note, press **Ctrl+V**. **Expected:** the screenshot shows in the note.
+3. Close the window with its **X**. This test copy really quits then; your own doc-md goes on.
+
+**If something looks wrong:** stop there and tell me which step and what you saw.
+
+**What I checked myself:** 1,915 frontend tests and 253 Rust tests pass with all three together. In the real app on Windows: the picture before (blocked) and after (shown); the start with a network drive that does not answer, before and after.
+
+**What is left:** your word to push the three branches (`issue-280-window-while-drive-busy`, `issue-281-tests-leave-no-folders`, `issue-282-pictures-on-windows`) and open pull requests.
+
 # #174, the computer: select several files, move them, and get deleted ones back. Tested on the Mac and on Windows; a look of your own is optional
 
 **What is new, if you have been away:** in the file list on the left you can now select several files and folders, move them to another folder, or delete them. Deleting is no longer final on a computer: everything stays in **Recently deleted** for 30 days, also what you delete on your phone. Not merged yet; your own notes are not touched by this test.

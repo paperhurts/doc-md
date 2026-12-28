@@ -293,3 +293,11 @@ For #262 I took a record without `leftOut` for that of the old version. The vers
 - **Rule:** each normalising step needs a reason from real data or from the issue. On text that comes from outside, check how its time grows (double the length, measure again).
 - **Rule:** a test on very long texts compares with `===` inside `toBe(true)`. If `toBe` on the texts fails, Vitest works out the difference for minutes, and the run hangs instead of failing.
 - **Rule:** when rules are undone to see tests fail, first run it with nothing undone. Mine reported "caught" for the wrong reason until the unchanged code passed in the same set-up.
+
+## 2026-12-28: A test copy that opens on the user's screen is the user's business too
+While Sid was working, my runs of a test copy kept opening windows on the PC: a black console window with an alarming line about a hotkey (a debug build has one), and the app itself. Sid had to ask what it was.
+- **Rule:** a run that nobody needs to see gets a test copy that shows nothing: a release build (it has no console window) with `visible: false` for the window, as `docs/TECHNICAL_CONTEXT.md` already says. If windows have to open on a PC in use, say so first: what will appear, how often, and that it is mine.
+- **Rule:** "hidden" is a claim to check. `Start-Process -WindowStyle Hidden` did not hide the app's window, and with `visible: false` Windows still reported a visible one (not looked into).
+
+## 2026-12-28: A picture that is there in the tests may be blocked in the app
+No picture stored with the notes ever showed on Windows (#282), and nobody noticed: the tests run without a web view, so without its rules, and a blocked picture is only an empty place. **Rule:** what depends on the CSP or the asset protocol is looked at once in the built app on each system, and a test compares the rule with the address.
