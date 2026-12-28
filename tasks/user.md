@@ -1,4 +1,4 @@
-# #174, the computer: select several files, move them, and get deleted ones back. Tested on the Mac; a look of your own is optional
+# #174, the computer: select several files, move them, and get deleted ones back. Tested on the Mac and on Windows; a look of your own is optional
 
 **What is new, if you have been away:** in the file list on the left you can now select several files and folders, move them to another folder, or delete them. Deleting is no longer final on a computer: everything stays in **Recently deleted** for 30 days, also what you delete on your phone. Not merged yet; your own notes are not touched by this test.
 
@@ -32,13 +32,11 @@ In the window **doc-md (files test)**: **Open Vault**, press **⌘⇧G**, type `
 
 **The Windows PC (2026-12-28):** the session there went through the steps. Everything passed but two things, and both are fixed: if your notes are on another drive than the app's data and another program was using a file, doc-md asked whether to delete the whole folder for good, instead of leaving it alone; and one automatic test could not pass on Windows. No file was lost.
 
-**Still open:** a short repeat on the PC. The session there is asked to do it; you have nothing to do. If it is closed by then, start a new Claude Code session on the PC in the `doc-md` folder and paste this:
+The repeat with both fixed passed the same day, also on a USB stick. The session there also found that doc-md's window freezes at the start while the drive with the notes is busy; that is older than this and has its own issue, #280.
 
-```text
-Please repeat two things for issue #174 of paperhurts/doc-md, on the newest commit of the branch issue-174-select-files-on-the-computer: cargo test in src-tauri, and failure 1 of the Windows result on that branch's pull request (a folder with a file in use, notes on another drive than the app's data). Use only made-up files and a test copy of the app with its own identifier, never my own notes. Put the result in a comment on the pull request. Do not push and do not merge.
-```
+**One thing to try yourself on the PC, once it has a build with this:** Ctrl-click and Shift-click a few files in the list, then right-click one of them. The session there had to send its clicks another way, because computer control is off on that PC. **Expected:** the files are marked, and the menu says "Delete … items" or "… notes".
 
-**Expected:** both pass. Then I merge it when you say so.
+**What is left:** your word to merge pull request #279.
 
 ---
 

@@ -19,7 +19,7 @@ Plan approved by Sid 2026-12-26. Her choices that day: the computer also keeps n
 - [ ] Sid's look, if she wants one
 - [x] The Windows pass (2026-12-28, a session on Sid's PC, result on the pull request): all passed but two things
 - [x] Fixed, failing tests first: a folder with a file in use on another drive was offered to be deleted for good (`did_not_move`), and a test that held its own file open. `cargo test` 265, the 48 tests of Recently deleted also across two drives, both ways
-- [ ] Repeat on Windows: that case, and `cargo test`
+- [x] Repeated on Windows at `84dd405`: that case, `cargo test`, and all of it on a FAT32 stick too. All passed. Filed there: #280 (the window freezes while the drive with the notes is busy at the start), older than this
 - [ ] Merged on her word; then #174 and #276 are closed
 
 ## 2026-12-26: #273, the Labels sheet shows matching labels while you type
