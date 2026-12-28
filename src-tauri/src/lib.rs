@@ -136,13 +136,10 @@ pub fn run() {
             #[cfg(all(desktop, feature = "transcription"))]
             app.manage(transcription::TranscriptionState::default());
 
-            // Initialize vault state (loads last-used vault from config)
-            let vault_state = VaultState::new(&handle);
-            // Grant asset-protocol access to the loaded vault (images in preview)
-            if let Some(config) = vault_state.current.blocking_lock().as_ref() {
-                commands::vault::allow_vault_assets(&handle, &config.path);
-            }
-            app.manage(vault_state);
+            // Initialize vault state (loads last-used vault from config). Nothing
+            // here may touch the vault itself: its drive can be busy or gone, and
+            // the window does not answer before this function is done (#280)
+            app.manage(VaultState::new(&handle));
 
             // Vault sync (#21): keychain, GitHub client, per-vault sync files
             app.manage(std::sync::Arc::new(sync::SyncHost::new(&handle)));
