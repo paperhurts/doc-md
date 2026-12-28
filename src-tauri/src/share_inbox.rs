@@ -462,11 +462,28 @@ mod tests {
     const ID: &str = "20261222T154501123Z-0a1b2c3d";
     const LATER: &str = "20261222T154901000Z-4e5f6071";
 
-    fn temp_root(tag: &str) -> PathBuf {
+    /// A folder for one test, removed when the test ends, also when it fails:
+    /// the process id in its name means that no later run finds it (#281).
+    struct TempRoot(PathBuf);
+
+    impl std::ops::Deref for TempRoot {
+        type Target = Path;
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempRoot {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn temp_root(tag: &str) -> TempRoot {
         let dir = std::env::temp_dir().join(format!("docmd-share-inbox-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        fs::canonicalize(&dir).unwrap()
+        TempRoot(fs::canonicalize(&dir).unwrap())
     }
 
     /// The names in a folder, sorted; empty when it is not there.
@@ -603,7 +620,7 @@ mod tests {
 
         // An item folder that is a link to a folder elsewhere
         let linked_dir = "20261222T160000000Z-11111111";
-        symlink(&outside, root.join(INBOX_DIR).join(linked_dir)).unwrap();
+        symlink(&*outside, root.join(INBOX_DIR).join(linked_dir)).unwrap();
         assert!(read(&root, linked_dir).is_err());
         assert!(done(&root, linked_dir).is_ok(), "an id with no real folder counts as already gone");
         assert!(set_aside(&root, linked_dir).is_err());
@@ -620,7 +637,7 @@ mod tests {
         let root = temp_root("linked-inbox");
         let outside = temp_root("linked-inbox-outside");
         put(&outside, ".", ID, "{}", &[]);
-        symlink(&outside, root.join(INBOX_DIR)).unwrap();
+        symlink(&*outside, root.join(INBOX_DIR)).unwrap();
 
         assert_eq!(list(&root).waiting, Vec::<String>::new());
         assert!(read(&root, ID).is_err());
