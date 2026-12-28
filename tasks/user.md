@@ -1,3 +1,45 @@
+# #174, the computer: select several files, move them, and get deleted ones back. Tested on the Mac and on Windows; a look of your own is optional
+
+**What is new, if you have been away:** in the file list on the left you can now select several files and folders, move them to another folder, or delete them. Deleting is no longer final on a computer: everything stays in **Recently deleted** for 30 days, also what you delete on your phone. Not merged yet; your own notes are not touched by this test.
+
+A second reader has looked for ways to lose a file and found none. Eight smaller faults came up on the way and are fixed.
+
+**Already done for you (2026-12-26):** you asked me to do the screen test, and I went through steps 1 to 6 below in the real app, on made-up files. All passed. I found and fixed three small things on the way. What is left for you is step 7, the look, if you want one; the other steps are here in case you want to try them yourself.
+
+**Start it.** Tell me "start the files test", or run these two yourself. The first makes a small folder with made-up notes in your home folder, the second starts a separate copy of the app with its own settings. The window opens after about half a minute, longer the first time.
+
+```bash
+node scripts/make-test-vault.mjs ~/doc-md-files-test
+```
+
+```bash
+npx tauri dev --config '{"identifier":"com.docmd.app.filestest","build":{"devUrl":"http://localhost:5428","beforeDevCommand":"npx vite --port 5428 --strictPort"},"app":{"windows":[{"title":"doc-md (files test)","width":1200,"height":800,"resizable":true,"fullscreen":false,"disableInputAccessoryView":true}]}}' -- --no-default-features
+```
+
+In the window **doc-md (files test)**: **Open Vault**, press **⌘⇧G**, type `~/doc-md-files-test`, Return, **Open**. (If macOS asks for access to a folder: Allow.)
+
+1. **Select and move.** Hold **⌘** and click `Ideas.md` and `Shopping.md`: both are marked. Right-click one of them → **Move 2 notes to…**, type `tra`, press Return. **Expected:** both are in `Travel` now, and nothing is marked any more.
+2. **A folder, and Undo.** Click `Work` to open it, then hold ⌘ and click `Work` once more. **Expected:** the folder and everything in it is marked. Right-click it → **Delete**. **Expected:** the question says "the folder "Work" and the 4 files in it". Press **Delete**, then **Undo** at the bottom right. **Expected:** `Work` is back with all four files.
+3. **What you just typed is kept.** Open `Plan.md`, type a few words, and straight away right-click it in the list → Delete → **Delete**. Then **Undo**, and open it again. **Expected:** your words are there.
+4. **Recently deleted.** Select `Work` and `Plan.md` (⌘-click), delete them, and let the Undo line go away. Quit the app (right-click its **MD** icon at the top of the screen → **Quit doc-md**) and start it again with the second command (or tell me "start the files test again"). Click **Recently deleted** under the list. **Expected:** both are there. Tick `Work` → **Put back**. **Expected:** it is in the list on the left again, with everything in it.
+5. **For good.** Still there: tick `Plan.md` → **Delete for good**. **Expected:** a question that says it cannot be undone. Yes: the list is empty.
+6. **Shift, Esc.** Click `Travel` to open it, click the first note in it, then hold **Shift** and click the last. **Expected:** all notes from the one to the other are marked. **Esc**: nothing is marked.
+7. **By look:** is it clear enough what is marked? Is "Recently deleted" in a good place?
+
+**Afterwards:** quit the test app. The folder `doc-md-files-test` can go; tell me, or put it in the Trash yourself.
+
+**If something looks wrong:** stop there and tell me which step and what you saw.
+
+**The Windows PC (2026-12-28):** the session there went through the steps. Everything passed but two things, and both are fixed: if your notes are on another drive than the app's data and another program was using a file, doc-md asked whether to delete the whole folder for good, instead of leaving it alone; and one automatic test could not pass on Windows. No file was lost.
+
+The repeat with both fixed passed the same day, also on a USB stick. The session there also found that doc-md's window freezes at the start while the drive with the notes is busy; that is older than this and has its own issue, #280.
+
+**One thing to try yourself on the PC, once it has a build with this:** Ctrl-click and Shift-click a few files in the list, then right-click one of them. The session there had to send its clicks another way, because computer control is off on that PC. **Expected:** the files are marked, and the menu says "Delete … items" or "… notes".
+
+**What is left:** your word to merge pull request #279.
+
+---
+
 # #277: the downloads page names its new address. Merged on your word as pull request #278 (2026-12-26); one look is left
 
 The page is at https://paperhurts.dev/doc-md/. The old github.io address sends people there, so nothing was broken, but the page still called the old address the official one. Nothing you see on the page changes.
@@ -60,9 +102,9 @@ You found it on 2026-12-25. The phone hands a shared text to doc-md in two copie
 
 ---
 
-# #273: the Labels list shows what matches while you type. Your test passed (2026-12-26); its pull request merges on your word
+# #273: the Labels list shows what matches while you type. Done: your test passed, merged as pull request #274 (2026-12-26)
 
-You asked for it while testing #174. It is on its own branch, `issue-273-labels-match-while-typing`. Your phone has it already, with TestFlight build 0.3.0.14.
+You asked for it while testing #174. Your phone has it already, with TestFlight build 0.3.0.14.
 
 **The test you did** (build 0.3.0.14):
 1. Hold a card, tap **Labels**, tap the box. **Expected:** the sheet is tall and the keyboard comes up under it.

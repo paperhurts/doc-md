@@ -30,18 +30,18 @@ import {
   noteExt,
   noteStem,
   pathKey,
+  rootAmong,
   stripUnc,
 } from "../services/paths";
 import { legalPath, sanitizeTitle, timestampName, uniqueFileName } from "../services/noteNames";
 import { createFree, saveNote } from "../services/noteSave";
 import { compareCards, isBlankNote } from "../services/noteCards";
-import { failedText } from "../services/deleted";
-import { isMobile } from "../services/platform";
 import { putBackPaths, rememberPutBack } from "../services/putBack";
 import { childNames, collectNotes, dirAsOnDisk, findEntry, type NoteFile } from "../services/vaultTree";
 import { loadSession, saveSession } from "../services/session";
 import { syncDelete, syncDownloadBlob, syncRespell, syncWriteText } from "../services/syncBackend";
-import { toAbsolute, toRelative } from "../services/paths";
+import { keysUp, toAbsolute, toRelative } from "../services/paths";
+import { STILL_ON_DISK } from "../services/deleted";
 import { toError } from "../sync/github";
 import { isNotePath, looseKey } from "../sync/plan";
 import type { ApplyResult, LocalChange } from "../sync/types";
@@ -80,6 +80,15 @@ export interface ComingWords {
   stop(): void;
   /** Resolves when nothing more comes: to false if any of them could not be written. */
   done: Promise<boolean>;
+}
+
+/** What `deleteNotes` left where it was. */
+export interface NotDeleted {
+  /** As it was asked for. */
+  path: string;
+  why: string;
+  /** It cannot be kept in Recently deleted, but it could be deleted for good. */
+  forGood: boolean;
 }
 
 /** How long another vault waits for them, in ms. */
@@ -406,12 +415,14 @@ class VaultStore {
    * write queue: they would wait for themselves.
    */
   private async readNote(path: string): Promise<string> {
-    const key = pathKey(path);
+    // A folder it is in may be on its way to another place, or out
+    const keys = keysUp(path);
+    const lastWrites = () => keys.map((key) => this.lastWrite.get(key));
     for (;;) {
-      const write = this.lastWrite.get(key);
-      await write;
+      const writes = lastWrites();
+      await Promise.all(writes);
       const content = await readFile(path);
-      if (this.lastWrite.get(key) === write) return content;
+      if (lastWrites().every((write, i) => write === writes[i])) return content;
     }
   }
 
@@ -737,26 +748,20 @@ class VaultStore {
   // ------------------------------------------------------- delete / rename
 
   /**
-   * Delete a note (or, from the desktop tree, a folder). Open notes are closed
-   * only once their files are gone. If that fails, they stay as they are, the
-   * user is told, and this resolves to false. A new note that is not on the
-   * disk is closed at once: the next one may get the same name, and must not
-   * be taken for it (#255).
+   * Delete a file or a folder from the disk: there is no way back. Only for
+   * what cannot be kept in Recently deleted (`deleteNotes`), and only once the
+   * user has said so.
    *
-   * On the phone the note goes to Recently deleted. The computer follows once
-   * it has a list to find them in (#174, part 2); until then a delete there is
-   * for good, as it always was.
+   * Open notes are closed only once their files are gone. If that fails, they
+   * stay as they are, the user is told, and this resolves to false. A new note
+   * that is not on the disk is closed at once: the next one may get the same
+   * name, and must not be taken for it (#255).
    */
-  async deleteNote(path: string): Promise<boolean> {
-    if (isMobile()) {
-      const { failed } = await this.deleteNotes([path]);
-      if (failed.length > 0) void dialogStore.alert(failedText("delete", failed.length));
-      return failed.length === 0;
-    }
+  async deleteForGood(path: string): Promise<boolean> {
+    let whole = true;
     const { vault } = this;
     const note = this.openAt(path);
     const isNew = !!note?.draft;
-    const isDir = findEntry(this.tree, path)?.is_dir ?? false;
     if (note && isNew) {
       this.cancelSave(path);
       note.deleted = true;
@@ -766,7 +771,7 @@ class VaultStore {
       await this.enqueue(async () => {
         // A new note may have been saved, and got its final name, just now
         path = note?.path ?? path;
-        if (!note?.draft) await deleteFile(path);
+        if (!note?.draft) whole = await deleteFile(path);
         if (!isNew) this.closeDeleted(path);
       }, path);
     } catch (e) {
@@ -779,21 +784,25 @@ class VaultStore {
       return false;
     }
 
-    if (isDir) {
-      // A folder takes any number of notes with it: rebuild from scratch
-      await this.refreshTree();
-      await this.buildIndex();
-    } else {
-      linkIndex.removeFile(path);
-      searchIndex.removeFile(path);
-      this.noteNames = linkIndex.getAllNoteNames();
-      this.indexVersion++;
-      await this.refreshTree();
-    }
+    if (!whole && !this.hasLeft(vault)) void dialogStore.alert(STILL_ON_DISK);
+    await this.forgetDeleted([path]);
     this.refreshBacklinks();
     this.persistSession();
-    this.announceChange();
     return true;
+  }
+
+  /** These files and folders are gone: the indexes, the tree and whoever listens hear of it, once. */
+  private async forgetDeleted(gone: string[]) {
+    const roots = new Set(gone.map(pathKey));
+    for (const path of linkIndex.removeBelow(gone)) searchIndex.removeFile(path);
+    // Put back, a note has the time it was edited, not this one
+    for (const path of Object.keys(this.localEdits)) {
+      if (rootAmong(roots, path) !== null) delete this.localEdits[path];
+    }
+    this.noteNames = linkIndex.getAllNoteNames();
+    this.indexVersion++;
+    await this.refreshTree();
+    this.announceChange();
   }
 
   /**
@@ -809,36 +818,59 @@ class VaultStore {
   }
 
   /**
-   * Move notes to Recently deleted, where they can be put back for 30 days
-   * (#174). A note that cannot be moved there stays where it is, open if it
-   * was open, and is named in `failed`; the others still go. `ids` are what
-   * `restoreNotes` takes. A note that is gone already (a sync pass, another
-   * program) is in neither. The caller tells the user.
+   * Move notes, or whatever else is in the file list, folders too, to Recently
+   * deleted, where they can be put back for 30 days (#174). One that cannot be
+   * moved there stays where it is, open if it was open, and is in `failed`,
+   * with the reason; the others still go. `ids` are what `restoreNotes` takes.
+   * One that is gone already (a sync pass, another program) is in neither. The
+   * caller tells the user.
    *
    * All of it is one step on the write queue, so no save of ours lands in
    * the middle and the next sync pass finds every note gone. The tree and
-   * the indexes catch up once, at the end. A new note that is not on the disk
-   * is closed at once (#255). It counts as `closing` until its turn comes, so
-   * the next one does not get its name.
+   * the indexes catch up once, at the end.
+   *
+   * Open notes are closed when their turn comes, before their last text is
+   * saved: a copy to another drive takes its time, and what is typed meanwhile
+   * would be in neither place. A new note that is not on the disk is closed at
+   * once (#255). Until it is all over they count as `closing`, so the next new
+   * one does not get their name, and doc-md does not end in the middle.
    */
-  async deleteNotes(paths: string[]): Promise<{ ids: string[]; failed: string[] }> {
+  async deleteNotes(paths: string[]): Promise<{ ids: string[]; failed: NotDeleted[] }> {
     // Looked up now: a note may be closed while this waits its turn, and a
     // new one gets its file, and maybe another name
-    const wanted = [...new Set(paths)].map((asked) => ({ asked, note: this.openBelow(asked)[0] }));
+    const wanted = [...new Set(paths)].map((asked) => ({
+      asked,
+      note: this.openBelow(asked).find((file) => pathKey(file.path) === pathKey(asked)),
+    }));
     const fresh = wanted.flatMap(({ note }) => (note?.draft ? note : []));
     for (const note of fresh) {
       this.closing.add(note);
       this.dropOpenFile(note.path);
     }
     const ids: string[] = [];
-    const failed: string[] = [];
+    const failed: NotDeleted[] = [];
     const gone: string[] = [];
+    const closed = [...fresh];
 
     await this.enqueue(async () => {
-      const move: { asked: string; note?: OpenFile; path: string }[] = [];
-      const stays = (asked: string, note?: OpenFile) => {
-        failed.push(asked);
-        if (note && fresh.includes(note) && !this.openFiles.includes(note)) this.reopen(note);
+      const move: { asked: string; notes: OpenFile[]; path: string }[] = [];
+      const before = [...this.openFiles];
+      const front = { file: this.activeFile, asked: this.asked };
+      const stays = (path: string, notes: OpenFile[], why: string, forGood = false) => {
+        failed.push({ path, why, forGood });
+        const back = notes.filter((note) => closed.includes(note) && !this.openFiles.includes(note));
+        for (const note of back) {
+          this.reopen(note);
+          if (note.dirty) this.scheduleSave(note.path);
+        }
+        if (back.length === 0) return;
+        // Where they were, and in front only if nothing else was asked for
+        this.openFiles = [
+          ...before.filter((file) => this.openFiles.includes(file)),
+          ...this.openFiles.filter((file) => !before.includes(file)),
+        ];
+        const { file } = front;
+        if (file && back.includes(file) && front.asked === this.asked) this.activeFilePath = file.path;
       };
       for (const { asked, note } of wanted) {
         // Not on the disk, and nothing in it
@@ -846,29 +878,37 @@ class VaultStore {
           this.closeDeleted(note.path);
           continue;
         }
+        const notes = this.openBelow(note?.path ?? asked);
+        for (const file of notes) {
+          file.typing?.();
+          if (!this.openFiles.includes(file)) continue;
+          closed.push(file);
+          this.closing.add(file);
+          this.cancelSave(file.path);
+          this.dropOpenFile(file.path);
+        }
         try {
           // What was typed a moment ago is part of the note that is kept
-          for (const file of this.openBelow(note?.path ?? asked)) {
-            file.typing?.();
-            await this.persist(file);
-          }
-          move.push({ asked, note, path: note?.path ?? asked });
+          for (const file of notes) await this.persist(file);
+          move.push({ asked, notes, path: note?.path ?? asked });
         } catch (e) {
           console.error("[vault] not deleted, its last text could not be saved:", e);
-          stays(asked, note);
+          stays(asked, notes, `what was typed last could not be saved (${reason(e)})`);
         }
       }
       if (move.length === 0) return;
 
+      let trouble = "";
       const answers = await deletedPut(move.map(({ path }) => path)).catch((e) => {
         console.error("[vault] deleting failed:", e);
+        trouble = reason(e);
         return [];
       });
-      move.forEach(({ asked, note, path }, i) => {
+      move.forEach(({ asked, notes, path }, i) => {
         const answer = answers[i];
         if (!answer?.done && !answer?.gone) {
           if (answer) console.error("[vault] a note was not deleted:", answer.error);
-          stays(asked, note);
+          stays(asked, notes, answer?.error ?? trouble, answer?.forGood);
           return;
         }
         if (answer.done) ids.push(answer.done);
@@ -876,33 +916,22 @@ class VaultStore {
         this.closeDeleted(path);
       });
     }, ...paths).finally(() => {
-      for (const note of fresh) this.closing.delete(note);
+      for (const note of closed) this.closing.delete(note);
     });
 
-    if (gone.length > 0) {
-      for (const path of gone) {
-        linkIndex.removeFile(path);
-        searchIndex.removeFile(path);
-        // Put back, the note has the time it was edited, not this one
-        delete this.localEdits[path];
-      }
-      this.noteNames = linkIndex.getAllNoteNames();
-      this.indexVersion++;
-      await this.refreshTree();
-      this.announceChange();
-    }
+    if (gone.length > 0) await this.forgetDeleted(gone);
     this.refreshBacklinks();
     this.persistSession();
     return { ids, failed };
   }
 
-  /** Put notes back from Recently deleted. `failed` names the ones that are still there. */
+  /** Put entries back from Recently deleted. `failed` names the ones that are still there. */
   async restoreNotes(ids: string[]): Promise<{ failed: string[] }> {
     const vault = this.vault;
     const answers = await this.enqueue(async () => {
       const answers = await deletedRestore(ids);
       // In the same step, so no sync pass can act on the notes before it knows
-      if (vault) rememberPutBack(vault.path, answers.flatMap((answer) => answer.done ?? []));
+      if (vault) rememberPutBack(vault.path, answers.flatMap((answer) => answer.files));
       return answers;
     }).catch((e) => {
       console.error("[vault] putting back failed:", e);
@@ -938,10 +967,7 @@ class VaultStore {
         // Not on disk yet: only the name it will be saved under changes
         onDisk = !openFile?.draft;
         if (onDisk) await renameFile(oldPath, newPath);
-        const moved = this.openBelow(oldPath);
-        this.makeWay(newPath, moved);
-        // Before anything else is written: it has to go to the new place
-        for (const file of moved) this.retarget(file, newPath + file.path.slice(oldPath.length));
+        this.followMove(oldPath, newPath);
         if (openFile?.draft) {
           openFile.titled = true;
           openFile.dirty = true;
@@ -956,20 +982,7 @@ class VaultStore {
     if (!onDisk) return true;
 
     if (isNote && noteExt(newPath) !== "") {
-      // Move the note's index entries instead of re-reading the whole vault
-      const content = openFile?.lastSynced ?? linkIndex.getContent(oldPath);
-      linkIndex.removeFile(oldPath);
-      searchIndex.removeFile(oldPath);
-      if (this.localEdits[oldPath]) {
-        this.localEdits[newPath] = this.localEdits[oldPath];
-        delete this.localEdits[oldPath];
-      }
-      if (content !== undefined) {
-        await linkIndex.indexFile(newPath, content);
-        searchIndex.updateFile(newPath, basename(newPath), content);
-      }
-      this.noteNames = linkIndex.getAllNoteNames();
-      this.indexVersion++;
+      await this.reindexMoved([[oldPath, newPath]]);
       await this.refreshTree();
     } else {
       await this.refreshTree();
@@ -979,6 +992,97 @@ class VaultStore {
     this.persistSession();
     this.announceChange();
     return true;
+  }
+
+  /**
+   * On the write queue, once the file or folder at `from` is at `to`: its open
+   * notes go along, before anything else is written.
+   */
+  private followMove(from: string, to: string) {
+    const moved = this.openBelow(from);
+    this.makeWay(to, moved);
+    for (const file of moved) this.retarget(file, to + file.path.slice(from.length));
+  }
+
+  /**
+   * Have the indexes follow notes, and folders of notes, that were moved. Their
+   * text is known, so nothing is read again.
+   */
+  private async reindexMoved(moves: [from: string, to: string][]) {
+    const targets = new Map(moves.map(([from, to]) => [pathKey(from), to]));
+    const roots = new Set(targets.keys());
+    const newPathOf = (path: string) => {
+      const root = rootAmong(roots, path);
+      if (root === null) return null;
+      // Counted from the end: `path` may be written another way than `from`
+      return targets.get(root) + path.slice(path.length - (pathKey(path).length - root.length));
+    };
+    for (const [path, content] of [...linkIndex.contents()]) {
+      const newPath = newPathOf(path);
+      if (newPath === null) continue;
+      linkIndex.removeFile(path);
+      searchIndex.removeFile(path);
+      const text = this.openAt(newPath)?.lastSynced ?? content;
+      await linkIndex.indexFile(newPath, text);
+      searchIndex.updateFile(newPath, basename(newPath), text);
+    }
+    for (const path of Object.keys(this.localEdits)) {
+      const newPath = newPathOf(path);
+      if (newPath === null) continue;
+      this.localEdits[newPath] = this.localEdits[path];
+      delete this.localEdits[path];
+    }
+    this.noteNames = linkIndex.getAllNoteNames();
+    this.indexVersion++;
+  }
+
+  /**
+   * Move files and folders into `folder` (absolute; the vault or a folder in
+   * it), each under the name it has (#174). Nothing is ever replaced: one whose
+   * name is taken there stays where it is and is named in `failed`, with the
+   * reason; the others still go. What is in `folder` already is left alone.
+   * The caller tells the user.
+   *
+   * All of it is one step on the write queue, and the tree and the indexes
+   * catch up once, at the end.
+   */
+  async moveEntries(paths: string[], folder: string): Promise<{ moved: number; failed: { path: string; why: string }[] }> {
+    const moves: [from: string, to: string][] = [];
+    const failed: { path: string; why: string }[] = [];
+    const wanted = [...new Set(paths)].filter((path) => pathKey(dirname(path)) !== pathKey(folder));
+    await this.enqueue(async () => {
+      for (const from of wanted) {
+        const to = joinPath(folder, basename(from));
+        try {
+          if (rootAmong(new Set([pathKey(from)]), folder) !== null) throw new Error("a folder cannot go into itself");
+          // Possible on a Mac and on Linux; `basename` would take a part of the name for all of it
+          if (findEntry(this.tree, from)?.name.includes("\\")) throw new Error("there is a \\ in its name");
+          // What was typed a moment ago is written under the old name
+          for (const file of this.openBelow(from)) {
+            if (file.draft) continue;
+            file.typing?.();
+            await this.persist(file);
+          }
+          await renameFile(from, to);
+        } catch (e) {
+          console.error("[vault] not moved:", e);
+          failed.push({ path: from, why: reason(e) });
+          continue;
+        }
+        this.followMove(from, to);
+        moves.push([from, to]);
+      }
+    }, ...paths);
+    if (moves.length > 0) {
+      await this.reindexMoved(moves);
+      await this.refreshTree();
+      // Notes that were not read yet are looked for in their old place
+      if (!this.indexed) await this.buildIndex();
+      this.refreshBacklinks();
+      this.persistSession();
+      this.announceChange();
+    }
+    return { moved: moves.length, failed };
   }
 
   /**
@@ -1263,8 +1367,8 @@ class VaultStore {
         if (this.isAwaited(path)) return "skipped";
         // Put back here since the pass looked: the next pass sends it
         if (putBackPaths(vault.path).has(looseKey(change.path))) return "skipped";
-        // The phone keeps the note for a while; a computer has no list to show it in yet
-        const keep = isMobile() && isNotePath(change.path) && !change.moved;
+        // A note is kept in Recently deleted for a while, here as well (#174)
+        const keep = isNotePath(change.path) && !change.moved;
         return (await syncDelete(change.path, change.expect, keep)) ? "applied" : "skipped";
       }
 

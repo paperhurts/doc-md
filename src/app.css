@@ -4,6 +4,12 @@
    THEME SYSTEM — 4 themes, CSS variable driven
    ================================================================ */
 
+/* What is selected in the file list, in the colour of the theme (#174). Stronger
+   than --accent-subtle: it says what a delete or a move will take. */
+:root {
+  --tree-selected: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
 /* --- MIDNIGHT (default) — Sleek dark, Obsidian-killer --- */
 :root,
 [data-theme="midnight"] {
@@ -277,6 +283,8 @@
   --tag-bg: #ff0000;
   --tag-color: #ffffff;
   --mark-bg: rgba(255, 0, 0, 0.25);
+  /* The file list is red here, like the accent */
+  --tree-selected: rgba(0, 0, 0, 0.5);
 }
 
 /* Hot Dog Stand: white/gray menu bar header, red sidebar, yellow editor */

@@ -6,6 +6,7 @@
 
 use crate::commands::files::{is_same_entry, is_skipped_name};
 use crate::commands::vault::canonicalize_or_parent;
+use crate::deleted::is_ours_for_a_moment;
 use serde::Serialize;
 use sha1::{Digest, Sha1};
 use std::collections::HashMap;
@@ -35,6 +36,13 @@ static LAST_LOOK: Mutex<()> = Mutex::new(());
 
 fn last_look() -> MutexGuard<'static, ()> {
     LAST_LOOK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Do `work` while no other writer of ours is between its look and its write.
+/// Not from within another one: it would wait for itself.
+pub fn alone<T>(work: impl FnOnce() -> T) -> T {
+    let _alone = last_look();
+    work()
 }
 
 /// The SHA git gives a file with these bytes (what `git hash-object` prints):
@@ -121,7 +129,7 @@ pub fn scan(root: &Path) -> Result<Scan, String> {
 /// The name of the file or folder that a hidden stand-in is there for. On macOS
 /// 13 and older, iCloud Drive leaves `.Plan.md.icloud` where it moved
 /// `Plan.md` off the disk to save space (#209).
-fn only_in_icloud(name: &str) -> Option<&str> {
+pub fn only_in_icloud(name: &str) -> Option<&str> {
     let real = name.strip_prefix('.')?.strip_suffix(".icloud")?;
     (!real.is_empty() && !is_skipped_name(real)).then_some(real)
 }
@@ -149,6 +157,8 @@ fn walk(
         }
         if is_skipped_name(&name) {
             match meta {
+                // Not a folder that somebody renamed: what is in there is being deleted, or not back yet
+                Ok(meta) if meta.is_dir() && is_ours_for_a_moment(&name) => {}
                 Ok(meta) if meta.is_dir() => out.left_out.push(LeftOut { path: below(&name), why: Why::Hidden }),
                 Ok(meta) => remove_if_stale_temp(&path, &name, &meta),
                 Err(_) => {}
@@ -204,14 +214,19 @@ fn stand_in(file: &Path) -> PathBuf {
 }
 
 /// Clear away a temporary file that a cut-short write left behind.
-fn remove_if_stale_temp(path: &Path, name: &str, meta: &fs::Metadata) {
+pub fn remove_if_stale_temp(path: &Path, name: &str, meta: &fs::Metadata) {
     if !(name.starts_with('.') && name.contains(TEMP_MARK) && name.ends_with(".tmp")) {
         return;
     }
-    let age = meta.modified().ok().and_then(|t| SystemTime::now().duration_since(t).ok());
-    if meta.is_file() && age.is_some_and(|a| a > STALE_TEMP) {
+    if meta.is_file() && is_stale(meta) {
         let _ = fs::remove_file(path);
     }
+}
+
+/// Old enough that no write of ours is still at it.
+pub fn is_stale(meta: &fs::Metadata) -> bool {
+    let age = meta.modified().ok().and_then(|t| SystemTime::now().duration_since(t).ok());
+    age.is_some_and(|age| age > STALE_TEMP)
 }
 
 /// Absolute path for a vault-relative, `/`-separated path. Refuses anything

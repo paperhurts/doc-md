@@ -115,7 +115,8 @@ const CTRL_SHIFT = { ctrlKey: true, shiftKey: true };
 const CMD_SHIFT = { metaKey: true, shiftKey: true };
 
 // What each shortcut does, read from the screen or the stores.
-const searchOpen = () => target.querySelector('input[placeholder="Search notes..."]') !== null;
+/** With autocorrect it would search for another word than the one typed. */
+const searchOpen = () => target.querySelector('input[placeholder="Search notes..."][autocorrect=off]') !== null;
 const paletteOpen = () => target.querySelector('input[placeholder="Type a command..."]') !== null;
 const graphOpen = () => [...target.querySelectorAll("span")].some((s) => s.textContent?.trim() === "Graph View");
 const viewMode = () => settingsStore.settings.viewMode;

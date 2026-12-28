@@ -35,6 +35,10 @@ apple-native-keyring-store = { version = "1", features = ["keychain"] }
 # build through the store crate above; the versions have to stay in step, or
 # the code is no longer found and the raw error is shown again.
 security-framework = "3.7"
+# Only `chflags`, which std does not have: a file that is "Locked" in the
+# Finder has to be unlocked before it can be deleted for good (copy_tree.rs).
+# Already in the build through most other crates.
+libc = "0.2"
 
 [target.'cfg(target_os = "ios")'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["protected"] }

@@ -233,7 +233,7 @@ describe("a folder that is renamed or deleted while a note in it is open (#205)"
     await vaultStore.refreshTree();
     await open(neighbour);
     await vaultStore.renameNote(INBOX, NOTES);
-    await vaultStore.deleteNote(NOTES);
+    await vaultStore.deleteForGood(NOTES);
     expect(opened()).toEqual([neighbour]);
   });
 
@@ -242,7 +242,7 @@ describe("a folder that is renamed or deleted while a note in it is open (#205)"
     await open(GROCERIES);
     type(GROCERIES, "typed just before");
     vaultStore.createDraft(INBOX);
-    expect(await vaultStore.deleteNote(INBOX)).toBe(true);
+    expect(await vaultStore.deleteForGood(INBOX)).toBe(true);
     expect(opened()).toEqual([WELCOME]);
     await settle();
     await vaultStore.saveAll();
@@ -251,7 +251,7 @@ describe("a folder that is renamed or deleted while a note in it is open (#205)"
 
   it.each([
     ["renamed", "renameFile", () => vaultStore.renameNote(INBOX, NOTES)],
-    ["deleted", "deleteFile", () => vaultStore.deleteNote(INBOX)],
+    ["deleted", "deleteFile", () => vaultStore.deleteForGood(INBOX)],
   ] as const)("cannot be %s: the note stays open, with its text", async (_, command, change) => {
     await open(GROCERIES);
     type(GROCERIES, "typed just before");
@@ -268,7 +268,7 @@ describe("a note that is deleted or renamed while it is being saved (#208)", () 
     await open(WELCOME);
     type(WELCOME, "typed just before");
     vi.spyOn(mockBackend, "deleteFile").mockRejectedValue("The file is in use");
-    expect(await vaultStore.deleteNote(WELCOME)).toBe(false);
+    expect(await vaultStore.deleteForGood(WELCOME)).toBe(false);
     expect(vaultStore.activeFile).toMatchObject({ path: WELCOME, content: "typed just before" });
     expect(message()).toContain("The file is in use");
   });
@@ -276,7 +276,7 @@ describe("a note that is deleted or renamed while it is being saved (#208)", () 
   it("what is typed while it is being deleted does not bring it back", async () => {
     await open(WELCOME);
     const removing = hold("deleteFile", "before");
-    const deleting = vaultStore.deleteNote(WELCOME);
+    const deleting = vaultStore.deleteForGood(WELCOME);
     await removing.asked();
     type(WELCOME, "one more key");
     const saving = vaultStore.flush(WELCOME);
@@ -308,7 +308,7 @@ describe("a note that is deleted or renamed while it is being saved (#208)", () 
     await open(note);
     type(note, "typed just before");
     const removing = hold("deleteFile", "before");
-    const deleting = vaultStore.deleteNote(deleted);
+    const deleting = vaultStore.deleteForGood(deleted);
     await removing.asked();
     vaultStore.closeFile(note);
     removing.release();
@@ -347,7 +347,7 @@ describe("a note that is deleted or renamed while it is being saved (#208)", () 
     await writing.asked();
     vi.spyOn(mockBackend, "deleteFile").mockRejectedValueOnce(new Error("The file is in use"));
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const deleting = vaultStore.deleteNote(draft.path);
+    const deleting = vaultStore.deleteForGood(draft.path);
     expect(vaultStore.openFiles).toHaveLength(0);
     writing.release();
     await saving;
@@ -364,7 +364,7 @@ describe("a note that is deleted or renamed while it is being saved (#208)", () 
     const writing = hold("writeFile", "before");
     const saving = vaultStore.flush(draft.path);
     await writing.asked();
-    const deleting = vaultStore.deleteNote(draft.path);
+    const deleting = vaultStore.deleteForGood(draft.path);
     writing.release();
     await Promise.all([saving, deleting]);
     expect(await deleting).toBe(true);
@@ -373,7 +373,7 @@ describe("a note that is deleted or renamed while it is being saved (#208)", () 
   });
 
   it.each([
-    ["deleted", (path: string) => vaultStore.deleteNote(path), undefined],
+    ["deleted", (path: string) => vaultStore.deleteForGood(path), undefined],
     ["renamed", (path: string) => vaultStore.renameNote(path, `${V}\\Stamps.md`), "mine"],
   ])("a new note that is %s while it is saved under another name: the note that took its name stays", async (_, change, stamps) => {
     const draft = vaultStore.createDraft(V)!;

@@ -7,6 +7,7 @@ import {
   noteExt,
   noteStem,
   pathKey,
+  rootAmong,
   stripUnc,
   toRelative,
   toAbsolute,
@@ -78,4 +79,12 @@ describe("paths", () => {
     expect(toRelative("/vault", "/elsewhere/a.md")).toBeNull();
     expect(toRelative("/vault", "/vault")).toBeNull();
   });
+});
+
+it("rootAmong finds the folder a path is in, and never one that only starts the same", () => {
+  const roots = new Set(["C:/v/Work", "C:/v/e.md"]);
+  expect(rootAmong(roots, "C:\\v\\Work\\Old\\a.md")).toBe("C:/v/Work");
+  expect(rootAmong(roots, "\\\\?\\C:\\v\\Work")).toBe("C:/v/Work");
+  expect(rootAmong(roots, "C:\\v\\Workshop\\a.md")).toBeNull();
+  expect(rootAmong(new Set(["/v"]), "/w/a.md")).toBeNull();
 });

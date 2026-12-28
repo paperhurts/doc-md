@@ -58,7 +58,7 @@ describe("a note from the tree", () => {
     vaultStore.updateContent(IDEAS, "typed, then deleted");
     vaultStore.scheduleSave(IDEAS);
 
-    expect(await vaultStore.deleteNote(entry.path)).toBe(true);
+    expect(await vaultStore.deleteForGood(entry.path)).toBe(true);
     await vi.advanceTimersByTimeAsync(5000);
 
     expect(vaultStore.openFiles).toHaveLength(0);

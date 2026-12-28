@@ -5,6 +5,7 @@
 
 import type { Backlink, FileRead, ForwardLink, NoteName, GraphData, VaultEntry } from "../types";
 import { parseNote, extractLinkContext } from "./parser";
+import { pathKey, rootAmong } from "./paths";
 import { readFiles } from "./tauri";
 import { collectNotes } from "./vaultTree";
 
@@ -27,7 +28,10 @@ export class LinkIndex {
   private contentCache = new Map<string, string>();
   /** path -> the modified time the file had when its content was last read from disk. */
   private readAt = new Map<string, number>();
-  /** Notes that were removed since the index was emptied: a read from before that must not bring them back (#194). */
+  /**
+   * Notes, and folders of notes, that were removed since the index was emptied
+   * (`pathKey`s): a read from before that must not bring them back (#194).
+   */
   private gone = new Set<string>();
   /** Counts how often the index was emptied: a read from before that is not for it any more. */
   private generation = 0;
@@ -126,7 +130,7 @@ export class LinkIndex {
       // The index was empty when this pass began, so an entry that is here
       // now was put in while a batch was being read (a note saved meanwhile),
       // and is newer than what the batch holds
-      if (this.contentCache.has(filePath) || this.gone.has(filePath)) return;
+      if (this.contentCache.has(filePath) || rootAmong(this.gone, filePath) !== null) return;
       this.contentCache.set(filePath, content);
       this.readAt.set(filePath, modifiedOf.get(filePath) ?? 0);
       const parsed = parseNote(content, filePath);
@@ -203,9 +207,20 @@ export class LinkIndex {
     }
   }
 
+  /** Forget the notes at `paths`, or in these folders. Returns those that were in the index. */
+  removeBelow(paths: string[]): string[] {
+    const roots = new Set(paths.map(pathKey));
+    for (const root of roots) this.gone.add(root);
+    // The names are known before the texts
+    const known = new Set([...this.contentCache.keys(), ...this.noteNames.values()]);
+    const notes = [...known].filter((path) => rootAmong(roots, path) !== null);
+    for (const path of notes) this.removeFile(path);
+    return notes;
+  }
+
   /** Forget a note that was deleted or renamed away. */
   removeFile(filePath: string) {
-    this.gone.add(filePath);
+    this.gone.add(pathKey(filePath));
     this.dropLinksAndTags(filePath);
     for (const [name, path] of this.noteNames) {
       if (path === filePath) this.noteNames.delete(name);

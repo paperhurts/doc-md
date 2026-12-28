@@ -1,5 +1,6 @@
 mod background;
 mod commands;
+mod copy_tree;
 mod deleted;
 mod keep_import;
 #[cfg(desktop)]
