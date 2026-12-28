@@ -171,7 +171,7 @@
         </button>
       {/if}
       <span class="text-xs" style="color: var(--text-secondary);">
-        {vaultStore.vault?.name ?? "No vault open"}
+        {vaultStore.vault?.name ?? (vaultStore.starting ? "" : "No vault open")}
       </span>
     </div>
   </header>

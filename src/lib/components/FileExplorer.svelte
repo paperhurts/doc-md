@@ -63,7 +63,7 @@
     style="border-bottom: 1px solid var(--border);"
   >
     <span class="truncate text-xs font-semibold uppercase tracking-wider" style="color: var(--text-secondary);">
-      {vaultStore.vault?.name ?? "No Vault"}
+      {vaultStore.vault?.name ?? (vaultStore.starting ? "" : "No Vault")}
     </span>
     <div class="flex items-center gap-1">
       {#if vaultStore.vault}
@@ -112,7 +112,9 @@
         {/if}
       </div>
     {/if}
-    {#if !vaultStore.vault}
+    {#if !vaultStore.vault && vaultStore.starting}
+      <p class="px-3 py-8 text-center text-sm" style="color: var(--text-secondary);">Opening your notes…</p>
+    {:else if !vaultStore.vault}
       <div class="px-3 py-8 text-center">
         <p class="mb-2 text-sm" style="color: var(--text-secondary);">No vault open</p>
         {#if canPickVault}
