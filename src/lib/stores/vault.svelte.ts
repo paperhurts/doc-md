@@ -99,6 +99,10 @@ const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 class VaultStore {
   vault = $state<VaultConfig | null>(null);
+  /** The backend has not said yet which vault was open last. It says so once
+   * the drive with the notes answers, which can take a while (#280): until
+   * then, no `vault` does not mean that none is open. */
+  starting = $state(false);
   tree = $state<VaultEntry[]>([]);
   openFiles = $state<OpenFile[]>([]);
   activeFilePath = $state<string | null>(null);
@@ -195,10 +199,13 @@ class VaultStore {
   }
 
   async init() {
+    const before = this.vault;
+    this.starting = true;
     try {
-      const saved = await getCurrentVault();
+      const saved = await getCurrentVault().finally(() => (this.starting = false));
       console.log("[vault] init, saved:", saved);
-      if (saved) await this.load(saved);
+      // Unless another folder was chosen while the drive of this one kept us waiting
+      if (saved && this.vault === before) await this.load(saved);
     } catch (e) {
       console.error("[vault] init error:", e);
     }
