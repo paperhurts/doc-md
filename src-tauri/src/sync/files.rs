@@ -1080,6 +1080,7 @@ mod tests {
         assert_eq!(fs::read_to_string(root.join("a/one.md")).unwrap(), "one");
         assert_eq!(fs::read_to_string(root.join("b/two.md")).unwrap(), "two");
         let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&elsewhere);
     }
 
     #[test]
