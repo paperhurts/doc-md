@@ -182,6 +182,23 @@ fn cannot_be_kept(why: impl ToString) -> Refused {
     Refused { why: why.to_string(), for_good: true }
 }
 
+/// A rename or a copy did not work. There is no way to keep the item only if
+/// it would be the same however often it is tried: no room, or a name or a
+/// thing that this place cannot hold. Everything else may be over in a moment
+/// (another program uses it, it is locked, the drive was unplugged), and then
+/// nobody should be asked to give it up.
+fn did_not_move(e: std::io::Error) -> Refused {
+    match e.kind() {
+        ErrorKind::StorageFull
+        | ErrorKind::QuotaExceeded
+        | ErrorKind::InvalidFilename
+        // Two names in a folder that are one name here (`Plan.md`, `plan.md`)
+        | ErrorKind::AlreadyExists
+        | ErrorKind::Unsupported => cannot_be_kept(e),
+        _ => e.to_string().into(),
+    }
+}
+
 /// How something is moved between the vault and here. The real one is `DISK`;
 /// in a test it can say, as the system does, that the two are on different
 /// drives.
@@ -338,10 +355,7 @@ fn put(root: &Path, bin: &Path, path: &str, now: u64, next: &mut u32, disk: Disk
         .and_then(|()| {
             (disk.rename)(&item, &entry.join(ITEM_DIR).join(name)).or_else(|e| match e.kind() {
                 ErrorKind::CrossesDevices => put_from_another_drive(&item, bin, &id, disk),
-                // It is this place that has no room for it
-                ErrorKind::InvalidFilename | ErrorKind::StorageFull => Err(cannot_be_kept(e)),
-                // Another program uses it, or it may not be touched
-                _ => Err(e.to_string().into()),
+                _ => Err(did_not_move(e)),
             })
         });
     match moved {
@@ -360,12 +374,12 @@ fn put_from_another_drive(item: &Path, bin: &Path, id: &str, disk: Disk) -> Resu
     let name = item.file_name().ok_or("its name cannot be read")?;
     let entry = bin.join(id);
     let coming = entry.join(COMING_DIR);
-    let copied = bytes_up_to(item, MOST_COPIED).map_err(cannot_be_kept).and_then(|bytes| {
+    let copied = bytes_up_to(item, MOST_COPIED).map_err(did_not_move).and_then(|bytes| {
         if bytes > MOST_COPIED {
             let most = MOST_COPIED / 1024 / 1024;
             return Err(cannot_be_kept(format!("it is on another drive, and has more than {most} MB")));
         }
-        new_private_folder(&coming).and_then(|()| (disk.copy)(item, &coming.join(name))).map_err(cannot_be_kept)
+        new_private_folder(&coming).and_then(|()| (disk.copy)(item, &coming.join(name))).map_err(did_not_move)
     });
     if let Err(e) = copied {
         // The original has not been touched: this is only a part of a copy
@@ -378,7 +392,7 @@ fn put_from_another_drive(item: &Path, bin: &Path, id: &str, disk: Disk) -> Resu
         .and_then(|()| fs::rename(&coming, entry.join(ITEM_DIR)))
         .map_err(|e| {
             let _ = remove_folder(&coming);
-            cannot_be_kept(e)
+            did_not_move(e)
         })?;
     let away = item.with_file_name(format!("{AWAY_MARK}{id}"));
     if let Err(e) = fs::create_dir(&away).and_then(|()| fs::rename(item, away.join(name))) {
@@ -1272,6 +1286,8 @@ mod tests {
         // Takes no room on the disk, but counts
         let big = fs::File::create(p.root.join("Work/Film.mov")).unwrap();
         big.set_len(MOST_COPIED).unwrap();
+        // Windows moves no folder in which a file is open
+        drop(big);
         let error = put(&p.root, &p.bin, &p.at("Work"), NOW, &mut 1, APART).unwrap_err();
         assert!(error.why.contains("200 MB") && error.for_good, "{error:?}");
         assert!(p.root.join("Work/Film.mov").exists() && p.root.join("Work/Plan.md").exists());
@@ -1293,7 +1309,8 @@ mod tests {
         let readable = fs::read(&secret).is_ok();
         let result = put(&p.root, &p.bin, &path, NOW, &mut 1, APART);
         if !readable {
-            assert!(result.is_err());
+            let error = result.unwrap_err();
+            assert!(!error.for_good, "it is there, and may be readable again: {error:?}");
             fs::set_permissions(&secret, fs::Permissions::from_mode(0o644)).unwrap();
             assert_eq!(p.vault(), before);
             assert_eq!(fs::read_dir(&p.bin).unwrap().count(), 0);
@@ -1645,8 +1662,35 @@ mod tests {
         let in_use = Disk { rename: |_, _| Err(ErrorKind::PermissionDenied.into()), ..DISK };
         assert!(!refused(&path, in_use), "it is in use");
         assert!(!refused(&p.at("../outside.md"), DISK), "it is not in the vault");
-        let full = Disk { copy: |_, _| Err(ErrorKind::StorageFull.into()), ..APART };
-        assert!(refused(&path, full), "there is no room for a copy");
+        // The same while it is being copied to another drive. 32 is what Windows
+        // says of a file that another program uses
+        let copies: [fn(&Path, &Path) -> std::io::Result<()>; 4] = [
+            |_, _| Err(std::io::Error::from_raw_os_error(32)),
+            |_, _| Err(ErrorKind::PermissionDenied.into()),
+            |_, _| Err(ErrorKind::NotFound.into()),
+            |_, _| Err(ErrorKind::Other.into()),
+        ];
+        for (n, copy) in copies.into_iter().enumerate() {
+            assert!(!refused(&path, Disk { copy, ..APART }), "copy {n}");
+        }
+        #[cfg(target_os = "macos")]
+        {
+            lock(Path::new(&path), true);
+            let answers = [refused(&path, DISK), refused(&path, APART)];
+            lock(Path::new(&path), false);
+            assert_eq!(answers, [false, false], "it is locked");
+        }
+        // These stay as they are, however often it is tried
+        let copies: [fn(&Path, &Path) -> std::io::Result<()>; 4] = [
+            |_, _| Err(ErrorKind::StorageFull.into()),
+            |_, _| Err(ErrorKind::InvalidFilename.into()),
+            |_, _| Err(ErrorKind::AlreadyExists.into()),
+            |_, _| Err(ErrorKind::Unsupported.into()),
+        ];
+        for (n, copy) in copies.into_iter().enumerate() {
+            assert!(refused(&path, Disk { copy, ..APART }), "copy {n}");
+        }
+        assert_eq!(fs::read_dir(&p.bin).unwrap().count(), 0);
         // Recently deleted itself cannot be written
         fs::remove_dir_all(&p.all).unwrap();
         fs::write(&p.all, "a file where the folder should be").unwrap();
@@ -1654,6 +1698,26 @@ mod tests {
         assert_eq!(p.read("A.md"), "a");
         let answers = put_all(&p.root, &p.bin, &[path, p.at("gone.md")], NOW);
         assert_eq!(answers.iter().map(|a| (a.for_good, a.gone)).collect::<Vec<_>>(), [(true, false), (false, true)]);
+    }
+
+    /// A program that lets nobody else at its file, as some do on Windows.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_with_a_file_in_use_stays_and_can_be_kept_afterwards() {
+        use std::os::windows::fs::OpenOptionsExt;
+        for (tag, disk) in [("in-use", DISK), ("in-use-apart", APART)] {
+            let p = place(tag);
+            let path = p.work();
+            let before = p.vault();
+            let in_use = fs::OpenOptions::new().read(true).share_mode(0).open(p.root.join("Work/Plan.md")).unwrap();
+            let error = put(&p.root, &p.bin, &path, NOW, &mut 1, disk).unwrap_err();
+            assert!(!error.for_good, "{tag}: {error:?}");
+            assert!(p.ids().is_empty() && fs::read_dir(&p.bin).unwrap().count() == 0, "{tag}");
+            drop(in_use);
+            assert_eq!(p.vault(), before, "{tag}");
+            put(&p.root, &p.bin, &path, NOW, &mut 1, disk).unwrap();
+            assert!(p.vault().is_empty(), "{tag}: {:?}", p.vault());
+        }
     }
 
     #[cfg(unix)]

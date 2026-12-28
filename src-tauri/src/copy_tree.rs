@@ -169,17 +169,24 @@ fn share_as(to: &Path, meta: &fs::Metadata) {
 #[cfg(not(unix))]
 fn share_as(_to: &Path, _meta: &fs::Metadata) {}
 
-#[cfg(unix)]
+/// Not every volume holds links, and on Windows making one needs a special
+/// right. That is `Unsupported`, whatever the system calls it: it does not
+/// change by trying again.
 fn copy_link(from: &Path, to: &Path) -> Result<()> {
-    std::os::unix::fs::symlink(fs::read_link(from)?, to)
+    let target = fs::read_link(from)?;
+    make_link(from, &target, to)
+        .map_err(|e| Error::new(ErrorKind::Unsupported, format!("a link cannot be made there: {e}")))
 }
 
-/// Making links needs a special right on Windows. Without it this is an error,
-/// and the item stays where it is.
+#[cfg(unix)]
+fn make_link(_from: &Path, target: &Path, to: &Path) -> Result<()> {
+    std::os::unix::fs::symlink(target, to)
+}
+
+/// Windows has two kinds of links. `from`: the one that is copied.
 #[cfg(windows)]
-fn copy_link(from: &Path, to: &Path) -> Result<()> {
+fn make_link(from: &Path, target: &Path, to: &Path) -> Result<()> {
     use std::os::windows::fs::{symlink_dir, symlink_file, FileTypeExt};
-    let target = fs::read_link(from)?;
     if fs::symlink_metadata(from)?.file_type().is_symlink_dir() {
         symlink_dir(target, to)
     } else {
@@ -382,6 +389,8 @@ mod tests {
         assert_eq!(fs::read_link(dir.join("Copy/door")).unwrap(), dir.join("outside"));
         assert_eq!(fs::read_link(dir.join("Copy/dead")).unwrap(), Path::new("nowhere"));
         assert!(is_covered(&dir.join("Work"), &dir.join("Copy")));
+        let taken = copy(&dir.join("Work/dead"), &dir.join("Copy/dead")).unwrap_err();
+        assert_eq!(taken.kind(), ErrorKind::Unsupported, "{taken}");
         // A folder with the same things in it is not the link
         fs::remove_file(dir.join("Copy/door")).unwrap();
         copy(&dir.join("outside"), &dir.join("Copy/door")).unwrap();
