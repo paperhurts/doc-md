@@ -231,18 +231,27 @@ impl VaultState {
     }
 }
 
+/// The vault that is open, once its pictures may be shown: whoever knows the
+/// path can use it. This waits for the vault's drive, so it is not done at the
+/// start of the app, where the window would wait with it (#280).
 #[tauri::command]
 pub async fn get_current_vault(
+    app: AppHandle,
     state: tauri::State<'_, VaultState>,
 ) -> Result<Option<VaultConfig>, String> {
-    let current = state.current.lock().await;
-    Ok(current.clone())
+    // Not locked while the drive is asked: another vault can be chosen meanwhile
+    let current = state.current.lock().await.clone();
+    if let Some(config) = &current {
+        allow_vault_assets(&app, &config.path);
+    }
+    Ok(current)
 }
 
 /// Allow the asset protocol to serve files from the vault directory only.
 /// The static scope in tauri.conf.json is empty; access is granted at runtime
 /// per-vault so images resolve while everything else on disk stays blocked.
-pub fn allow_vault_assets(app: &AppHandle, vault_path: &str) {
+/// Tauri looks the folder up on its drive for this, so never on the main thread.
+fn allow_vault_assets(app: &AppHandle, vault_path: &str) {
     if let Err(e) = app.asset_protocol_scope().allow_directory(vault_path, true) {
         eprintln!("[vault] failed to extend asset scope: {}", e);
     }
