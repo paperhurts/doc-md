@@ -8,6 +8,7 @@ import {
 } from "./images";
 import { renderMarkdown } from "../editor/markdown";
 import { mockBackend, resetMock, MOCK_VAULT_PATH } from "./mock";
+import tauriConfig from "../../../src-tauri/tauri.conf.json";
 
 describe("image paste", () => {
   beforeEach(() => resetMock());
@@ -122,6 +123,7 @@ describe("image paste", () => {
     expect(resolveImageSrc("file:///C:/Windows/secret.png", MOCK_VAULT_PATH)).toBeNull();
     expect(resolveImageSrc("asset://localhost/C%3A/secret.png", MOCK_VAULT_PATH)).toBeNull();
     expect(resolveImageSrc("https://asset.localhost/C%3A/secret.png", MOCK_VAULT_PATH)).toBeNull();
+    expect(resolveImageSrc("http://asset.localhost/C%3A/secret.png", MOCK_VAULT_PATH)).toBeNull();
     expect(resolveImageSrc("javascript:alert(1)", MOCK_VAULT_PATH)).toBeNull();
     expect(resolveImageSrc("data:text/html,<script>", MOCK_VAULT_PATH)).toBeNull();
   });
@@ -154,5 +156,27 @@ describe("image paste", () => {
       resolveImage: () => null,
     });
     expect(html).toContain('src="attachments/x.png"');
+  });
+});
+
+// Nothing else notices when these two go apart: the tests run without a web
+// view, and there a blocked picture is only an empty place (#282)
+describe("the app's own rules let the pictures of the vault through", () => {
+  const { csp, ...security } = tauriConfig.app.security;
+  const allowed = csp.split(";").map((rule) => rule.trim().split(/\s+/)).find(([name]) => name === "img-src") ?? [];
+
+  it("on macOS and iOS, where Tauri serves them from asset://localhost", () => {
+    expect(allowed).toContain("asset:");
+  });
+
+  it("on Windows, where Tauri serves them from http://asset.localhost", () => {
+    // With this setting it would be https, there and in the rule
+    expect(JSON.stringify([security, tauriConfig.app.windows])).not.toContain("useHttpsScheme");
+    expect(allowed).toContain("http://asset.localhost");
+  });
+
+  it("and no pictures from the internet by plain http", () => {
+    expect(allowed).not.toContain("http:");
+    expect(allowed).not.toContain("*");
   });
 });
