@@ -212,7 +212,7 @@ What a share becomes, and what a run guarantees: `docs/MOBILE.md` → "Share int
 
 ### Security
 - All file commands validate paths are within the vault boundary (path traversal protection). The rule is one function, `resolve_within` in `src-tauri/src/commands/vault.rs`: single-path commands reach it through `VaultState::validate_path`, and `read_files` applies it to every path in its list, so a path outside the vault gets an error entry instead of text
-- CSP enabled in `tauri.conf.json`; `connect-src ipc:` means the webview itself cannot reach the network
+- CSP enabled in `tauri.conf.json`; `connect-src ipc:` means the webview itself cannot reach the network. Pictures of the vault come from `asset:` on macOS and iOS and from `http://asset.localhost` on Windows, and `img-src` has to name both: a blocked picture is an empty place without a message (#282)
 - HTML escaped before rendering in markdown preview and search snippets (XSS protection)
 - Shell plugin removed (no process spawning capability)
 - **The sync token** (review record for #21; details in `docs/MOBILE.md` → "Token and transport"):
