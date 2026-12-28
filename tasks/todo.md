@@ -17,7 +17,9 @@ Plan approved by Sid 2026-12-26. Her choices that day: the computer also keeps n
 - [x] `main` merged in (pull request #278, the downloads page): conflicts only in the docs, both sides kept; `npm test` 1908 in 91 files after it
 - [x] Pushed and opened as a pull request on Sid's word ("yes, push it and open the PR", 2026-12-26)
 - [ ] Sid's look, if she wants one
-- [ ] The Windows pass (steps on #174, the text to paste in `tasks/user.md`)
+- [x] The Windows pass (2026-12-28, a session on Sid's PC, result on the pull request): all passed but two things
+- [x] Fixed, failing tests first: a folder with a file in use on another drive was offered to be deleted for good (`did_not_move`), and a test that held its own file open. `cargo test` 265, the 48 tests of Recently deleted also across two drives, both ways
+- [ ] Repeat on Windows: that case, and `cargo test`
 - [ ] Merged on her word; then #174 and #276 are closed
 
 ## 2026-12-26: #273, the Labels sheet shows matching labels while you type

@@ -30,13 +30,15 @@ In the window **doc-md (files test)**: **Open Vault**, press **⌘⇧G**, type `
 
 **If something looks wrong:** stop there and tell me which step and what you saw.
 
-**Still open: a pass on the Windows PC** (files in use, drive letters). Start a new Claude Code session there in the `doc-md` folder and paste this:
+**The Windows PC (2026-12-28):** the session there went through the steps. Everything passed but two things, and both are fixed: if your notes are on another drive than the app's data and another program was using a file, doc-md asked whether to delete the whole folder for good, instead of leaving it alone; and one automatic test could not pass on Windows. No file was lost.
+
+**Still open:** a short repeat on the PC. The session there is asked to do it; you have nothing to do. If it is closed by then, start a new Claude Code session on the PC in the `doc-md` folder and paste this:
 
 ```text
-Please do the Windows pass for issue #174 of paperhurts/doc-md. Check out the branch issue-174-select-files-on-the-computer and follow the steps under "For the pass on Windows" in the comment on issue #174. Use only the made-up test folder and a test copy of the app with its own identifier, never my own notes or the data of my installed app. If there is no second drive, say so and skip those steps. When you are done, put the result of each step in a comment on the pull request of that branch, without personal details. If something fails, describe it there and tell me; do not push to the branch and do not merge.
+Please repeat two things for issue #174 of paperhurts/doc-md, on the newest commit of the branch issue-174-select-files-on-the-computer: cargo test in src-tauri, and failure 1 of the Windows result on that branch's pull request (a folder with a file in use, notes on another drive than the app's data). Use only made-up files and a test copy of the app with its own identifier, never my own notes. Put the result in a comment on the pull request. Do not push and do not merge.
 ```
 
-**Expected:** a comment on the pull request with every step passed. Then tell me here, and I merge it when you say so.
+**Expected:** both pass. Then I merge it when you say so.
 
 ---
 
