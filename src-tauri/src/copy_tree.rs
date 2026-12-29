@@ -92,10 +92,11 @@ pub fn is_companion(path: &Path) -> bool {
 
 /// Make a folder that only its owner may look into.
 pub fn new_private_folder(path: &Path) -> Result<()> {
-    let mut folder = fs::DirBuilder::new();
     #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
-    folder.create(path)
+    return std::os::unix::fs::DirBuilderExt::mode(&mut fs::DirBuilder::new(), 0o700).create(path);
+    // Windows knows no such mode: a new folder takes over the rights of the one it is in
+    #[cfg(not(unix))]
+    fs::create_dir(path)
 }
 
 /// Copy the file, folder or link at `from` to `to`, where nothing may be yet.
