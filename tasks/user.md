@@ -1,6 +1,6 @@
-# The new installer for your PC (2026-12-28): `main` at `41df669`. Built and checked; running it is yours (about five minutes)
+# The new installer for your PC (2026-12-28): `main` at `41df669`. DONE: you installed it, and it works. Nothing left for you
 
-You said "Build it". Your installed doc-md is `0.3.2-main.477.085caf1` from 2026-12-24. This one is newer by everything merged since: pictures that show, no frozen window at the start, several files selected at once, and Recently deleted.
+You said "Build it", ran it the same evening and answered "It works". Your PC has `0.3.2-main.554.41df669` now; the steps stay here for the next time. Before, it had `0.3.2-main.477.085caf1` from 2026-12-24. The new one has everything merged since: pictures that show, no frozen window at the start, several files selected at once, and Recently deleted.
 
 **The file:** `C:\dev\doc-md\src-tauri\target\release\bundle\nsis\doc-md_0.3.2-main.554.41df669_x64-setup.exe` (6.7 MB, not signed, only on this PC, not a release).
 
@@ -16,11 +16,11 @@ You said "Build it". Your installed doc-md is `0.3.2-main.477.085caf1` from 2026
 
 **To go back:** Quit doc-md and run `doc-md_0.3.2-main.477.085caf1_x64-setup.exe` from the same folder. It says that a newer version is installed: choose **Do not uninstall** there too. You need not disconnect sync for this one. What is in Recently deleted stays on the disk but cannot be seen in the older version, so put back first what you still want.
 
-**What I checked myself:** 1,915 frontend and 253 Rust tests pass on exactly this version. The installer, opened without running it, holds the program as built, with all 180 page files. The update in hidden test copies with made-up notes: your present version was used, the new one started on what it left, then the old one again. Settings, theme and open notes were kept, no question came up, no note was touched, a stored picture showed, and a deleted note came back the same.
+**What I checked myself:** 1,915 frontend and 253 Rust tests pass on exactly this version. The installer, opened without running it, holds the program as built, with all 180 page files. The update in hidden test copies with made-up notes: your version until then was used, the new one started on what it left, then the old one again. Settings, theme and open notes were kept, no question came up, no note was touched, a stored picture showed, and a deleted note came back the same.
 
-**Not checked:** running the installer itself, and the update with your real sync connection. The record that sync keeps has the same form in both versions (read through, not tried).
+**What I could not check:** running the installer itself, with your own notes and your real sync connection. You ran it and said "It works", without a word on each step. The record that sync keeps has the same form in both versions (read through).
 
-**Also in this branch:** #286, a harmless compiler warning on Windows. It changes nothing in the app and is not in this installer.
+**Also on the branch with these steps:** #286, a harmless compiler warning on Windows. It changes nothing in the app and is not in this installer. Pushed and opened as a pull request on your word; merging it is a word of its own.
 
 ---
 
