@@ -20,7 +20,7 @@ You said "Build it", ran it the same evening and answered "It works". Your PC ha
 
 **What I could not check:** running the installer itself, with your own notes and your real sync connection. You ran it and said "It works", without a word on each step. The record that sync keeps has the same form in both versions (read through).
 
-**Also on the branch with these steps:** #286, a harmless compiler warning on Windows. It changes nothing in the app and is not in this installer. Pushed and opened as a pull request on your word; merging it is a word of its own.
+**Merged with these steps:** #286, a harmless compiler warning on Windows, as pull request #287 on your word. It changes nothing in the app and is not in this installer, so you need no new one for it.
 
 ---
 

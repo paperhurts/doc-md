@@ -233,7 +233,7 @@ Design + rationale: `docs/MOBILE.md`. Tauri 2 iOS reusing the Svelte frontend; C
 52. Desktop: the window stays empty and frozen while the drive with the notes is busy at the start (#280). Found by the Windows pass of 45, older than it. Depends on nothing. **Done 2026-12-28**, Sid's test passed, merged as pull request #283
 53. Tests: `cargo test` leaves its folders in the temp folder (#281). Small; depends on nothing. **Done 2026-12-28**, merged as pull request #284
 54. Windows: pictures stored with the notes never show (#282). Small; depends on nothing. **Done 2026-12-28**, Sid's test passed, merged as pull request #285
-55. Windows: a build without compiler warnings (#286). Small; depends on nothing. Fixed 2026-12-28 on `issue-286-unneeded-mut`, its pull request is open
+55. Windows: a build without compiler warnings (#286). Small; depends on nothing. **Done 2026-12-28**, merged as pull request #287
 
 ```
 35 M1 foundation ──┬──► 39 M5 photos
