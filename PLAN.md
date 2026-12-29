@@ -223,7 +223,7 @@ Design + rationale: `docs/MOBILE.md`. Tauri 2 iOS reusing the Svelte frontend; C
 42. Reminders via local notifications (#78)
 43. Android build + share intent (#79) — reuses 36–39; APK sideload via CI
 44. Secret notes (#136): notes marked secret stay out of the GitHub sync and are backed up to a server the user runs. An idea to brainstorm, not designed. Depends on 37 (sync). Could ship in two parts: "leave out of sync" (small), "own-server backup" (large)
-45. Select several notes at once to delete, archive, pin or label them (#174): phone home grid and the file tree. Depends on 36 (home grid, press and hold). Related: #140 (pictures a deleted note leaves behind). Asked for by Sid while tidying up after the Keep import. **Part 1, the phone: done 2026-12-26**, merged as pull request #269. Part 2, the computer (file list, moving, Recently deleted for files and folders): built 2026-12-26 on `issue-174-select-files-on-the-computer`, tested on the Mac and on Windows; pull request #279 merges on Sid's word
+45. Select several notes at once to delete, archive, pin or label them (#174): phone home grid and the file tree. Depends on 36 (home grid, press and hold). Related: #140 (pictures a deleted note leaves behind). Asked for by Sid while tidying up after the Keep import. **Part 1, the phone: done 2026-12-26**, merged as pull request #269. Part 2, the computer (file list, moving, Recently deleted for files and folders): built 2026-12-26 on `issue-174-select-files-on-the-computer`, tested on the Mac and on Windows; **done 2026-12-28**, merged on Sid's word as pull request #279
 46. Sync: a folder renamed only in its capitals never arrives on a Mac (#184). Older bug, found by the review of #174; depends on 37 (sync)
 47. Phone: in a search, notes that match equally well change places after a label or pin change (#268). Small; depends on 45
 48. Phone: the Labels sheet shows matching labels while you type (#273). Small; depends on 45 (merged). **Done 2026-12-26**, Sid's test passed, merged as pull request #274
@@ -233,6 +233,7 @@ Design + rationale: `docs/MOBILE.md`. Tauri 2 iOS reusing the Svelte frontend; C
 52. Desktop: the window stays empty and frozen while the drive with the notes is busy at the start (#280). Found by the Windows pass of 45, older than it. Depends on nothing. **Done 2026-12-28**, Sid's test passed, merged as pull request #283
 53. Tests: `cargo test` leaves its folders in the temp folder (#281). Small; depends on nothing. **Done 2026-12-28**, merged as pull request #284
 54. Windows: pictures stored with the notes never show (#282). Small; depends on nothing. **Done 2026-12-28**, Sid's test passed, merged as pull request #285
+55. Windows: a build without compiler warnings (#286). Small; depends on nothing. Fixed 2026-12-28 on `issue-286-unneeded-mut`, not pushed
 
 ```
 35 M1 foundation ──┬──► 39 M5 photos

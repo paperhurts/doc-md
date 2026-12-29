@@ -1,3 +1,29 @@
+# The new installer for your PC (2026-12-28): `main` at `41df669`. Built and checked; running it is yours (about five minutes)
+
+You said "Build it". Your installed doc-md is `0.3.2-main.477.085caf1` from 2026-12-24. This one is newer by everything merged since: pictures that show, no frozen window at the start, several files selected at once, and Recently deleted.
+
+**The file:** `C:\dev\doc-md\src-tauri\target\release\bundle\nsis\doc-md_0.3.2-main.554.41df669_x64-setup.exe` (6.7 MB, not signed, only on this PC, not a release).
+
+1. In doc-md: Settings → Sync → **Sync now**, and wait until it says "Synced".
+2. Tray icon → right-click → **Quit doc-md** (the X only hides the window).
+3. Run the installer. Windows may warn about an unknown publisher (More info → Run anyway). On the page "Already Installed" choose **Do not uninstall**; the other choice is preselected and only takes a detour. If an uninstaller opens all the same, leave "Delete the application data" without a tick.
+4. Start doc-md. **Expected:** your notes, open tabs, theme and settings as before, and Settings → Sync still connected, without a question.
+5. Open a note with a picture in it. **Expected:** the picture shows. Until now its place stayed empty.
+6. In the file list, hold **Ctrl** and click two or three notes, then right-click one of them. **Expected:** they are marked, and the menu speaks of all of them ("Delete 3 notes"). Press **Esc** twice to leave everything as it is. (The real mouse is the one thing I could not try: computer control is off on this PC.)
+7. Below the file list there is **Recently deleted**. What you delete from now on stays there for 30 days.
+
+**If something looks wrong:** stop there and tell me which step and what you saw.
+
+**To go back:** Quit doc-md and run `doc-md_0.3.2-main.477.085caf1_x64-setup.exe` from the same folder. It says that a newer version is installed: choose **Do not uninstall** there too. You need not disconnect sync for this one. What is in Recently deleted stays on the disk but cannot be seen in the older version, so put back first what you still want.
+
+**What I checked myself:** 1,915 frontend and 253 Rust tests pass on exactly this version. The installer, opened without running it, holds the program as built, with all 180 page files. The update in hidden test copies with made-up notes: your present version was used, the new one started on what it left, then the old one again. Settings, theme and open notes were kept, no question came up, no note was touched, a stored picture showed, and a deleted note came back the same.
+
+**Not checked:** running the installer itself, and the update with your real sync connection. The record that sync keeps has the same form in both versions (read through, not tried).
+
+**Also in this branch:** #286, a harmless compiler warning on Windows. It changes nothing in the app and is not in this installer.
+
+---
+
 # #280, #281, #282: three things the Windows pass of #174 turned up. DONE: your test passed, and they merged on your word as pull requests #283, #284 and #285 (2026-12-28). Nothing left for you
 
 **What was wrong, if you have been away:**
@@ -10,11 +36,11 @@
 
 **What I checked myself:** 1,915 frontend tests and 253 Rust tests pass with all three together. In the real app on Windows: the picture before (blocked) and after (shown); the start with a network drive that does not answer, before and after.
 
-**Good to know:** your own doc-md has the fixes only with its next version.
+**Good to know:** your own doc-md gets the fixes with the installer above.
 
 # #174, the computer: select several files, move them, and get deleted ones back. Tested on the Mac and on Windows; a look of your own is optional
 
-**What is new, if you have been away:** in the file list on the left you can now select several files and folders, move them to another folder, or delete them. Deleting is no longer final on a computer: everything stays in **Recently deleted** for 30 days, also what you delete on your phone. Not merged yet; your own notes are not touched by this test.
+**What is new, if you have been away:** in the file list on the left you can now select several files and folders, move them to another folder, or delete them. Deleting is no longer final on a computer: everything stays in **Recently deleted** for 30 days, also what you delete on your phone. Merged on your word as pull request #279 (2026-12-28). Your own notes are not touched by this test.
 
 A second reader has looked for ways to lose a file and found none. Eight smaller faults came up on the way and are fixed.
 
@@ -48,9 +74,9 @@ In the window **doc-md (files test)**: **Open Vault**, press **⌘⇧G**, type `
 
 The repeat with both fixed passed the same day, also on a USB stick. The session there also found that doc-md's window freezes at the start while the drive with the notes is busy; that is older than this and has its own issue, #280.
 
-**One thing to try yourself on the PC, once it has a build with this:** Ctrl-click and Shift-click a few files in the list, then right-click one of them. The session there had to send its clicks another way, because computer control is off on that PC. **Expected:** the files are marked, and the menu says "Delete … items" or "… notes".
+**One thing to try yourself on the PC, with the installer at the top of this file:** Ctrl-click and Shift-click a few files in the list, then right-click one of them. The session there had to send its clicks another way, because computer control is off on that PC. **Expected:** the files are marked, and the menu says "Delete … items" or "… notes".
 
-**What is left:** your word to merge pull request #279.
+**Merged** on your word as pull request #279 (2026-12-28).
 
 ---
 
@@ -129,7 +155,7 @@ You asked for it while testing #174. Your phone has it already, with TestFlight 
 
 ---
 
-# #185 to #270: the fixes for the computer app, sync and the phone since #182 (2026-12-24). Merged as pull requests #260 and #267. The installer for your PC is ready; running it is yours
+# #185 to #270: the fixes for the computer app, sync and the phone since #182 (2026-12-24). Merged as pull requests #260 and #267. DONE: you run this version on the PC; a newer installer is at the top of this file
 
 After #182 you said: file everything you find and fix it. Seventy-two faults were found and filed; all are fixed but one (#196, Cmd+Q on a Mac). Merged on your word (pull request #260). Your installed doc-md is unchanged until you run the installer.
 
