@@ -17,7 +17,7 @@
 
 **What I noticed:** while another folder was in place, the file list on the left still showed the old notes. That is older than this change; it is #297.
 
-**Nothing is left for you to test.** The steps stay here in case you want to see it yourself.
+**Nothing is left for you to test.** The steps below stay for the record. The repository and the test folder are not as they were at the start any more (four files are left in each), so the numbers would be different now.
 
 **This test does not touch your notes.** It is a separate copy of the app, "doc-md missing files test", with its own settings, a folder with made-up notes and the throwaway repository `paperhurts/dm-notes-wintest` from the Windows pass. Your own doc-md can stay open.
 
