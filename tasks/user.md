@@ -1,8 +1,8 @@
-# #196: ⌘Q on your Mac saves what you typed last. DONE: your test passed (2027-01-01). It merges on your word
+# #196: ⌘Q on your Mac saves what you typed last. DONE: your test passed, and it merged on your word as pull request #290 (2027-01-02). Nothing left for you to test
 
 **What changed, if you have been away:** until now ⌘Q, Quit in the Dock, and signing out or shutting down ended doc-md on the spot, and what you typed in the last second was lost. Now doc-md saves first, sticky notes too. Your own notes are not touched by this test.
 
-**Start it.** Tell me "start the quit test", or run this in the project folder. It is a separate copy of the app, "doc-md quit test", with two made-up notes in `~/doc-md-quit-test`.
+**The test you ran (for the record; the test copy is deleted, so this command no longer works).** It was a separate copy of the app, "doc-md quit test", with two made-up notes in `~/doc-md-quit-test`.
 
 ```bash
 open "src-tauri/target/debug/bundle/macos/doc-md quit test.app"
@@ -23,7 +23,7 @@ open "src-tauri/target/debug/bundle/macos/doc-md quit test.app"
 
 **Good to know:** signing out of Windows does not wait for doc-md yet. That part needs your PC and comes next; the steps are on #196. On the PC, use Quit in the tray menu before you shut down, as before.
 
-**Afterwards:** you said "Test passed". The fix is pushed and a pull request is open; it merges on your word. The test copy and its notes (`~/doc-md-quit-test`) can go then; I ask before I delete them.
+**Afterwards:** you said "Test passed", and then to merge it and delete the leftovers. Both are done: the test copy, its settings and its two made-up notes are gone. The copy of doc-md you use for your own notes on the Mac does not have this fix yet; say "update my Mac copy" and I do it. Until then, wait a second after typing before you press ⌘Q there.
 
 ---
 
