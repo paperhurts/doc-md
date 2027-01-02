@@ -348,3 +348,113 @@ it("Settings opens where the question is, when it is opened for it", () => {
   expect(shown).toEqual(["Sync"]);
   delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
 });
+
+describe.each(SCREENS)("on the %s's Sync screen, what no test guarded before (#188)", (place, screen, props) => {
+  it("a pass found more while it asked once more: the yes is for what was shown, so it asks again", async () => {
+    const files = inRepo();
+    const all = here();
+    const target = render(screen, props);
+    for (const path of all.slice(0, Math.ceil(all.length / 2))) await mockBackend.deleteFile(path);
+    await syncStore.request();
+    await settle();
+    press(target, "Delete them everywhere");
+    await settle();
+    await lose();
+    dialogStore.submit("");
+    await settle();
+    expect(inRepo()).toEqual(files);
+    expect(syncStore.question?.missing).toHaveLength(all.length);
+  });
+
+  it("another vault was opened while it asked once more, and that one asks as well: nothing is deleted", async () => {
+    const files = inRepo();
+    const target = render(screen, props);
+    await lose();
+    press(target, "Delete them everywhere");
+    await settle();
+    syncStore.status = { ...syncStore.status, vaultId: "another vault" };
+    dialogStore.submit("");
+    await settle();
+    expect(inRepo()).toEqual(files);
+  });
+
+  it("Cancel: the focus stays on the button", async () => {
+    render(DialogHost);
+    const target = render(screen, props);
+    await lose();
+    const button = press(target, "Delete them everywhere");
+    await settle();
+    dialogStore.cancel();
+    await settle();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("after the answer, a dialog about something else gives the focus back to where it was", async () => {
+    render(DialogHost);
+    const target = render(screen, props);
+    await lose(["Tax.md"]);
+    press(target, "Bring them back");
+    await settle();
+    dialogStore.submit("");
+    await settle();
+    expect(document.activeElement).toBe(target.querySelector('[data-testid="sync-status"]'));
+    const other = press(target, "Sync now");
+    await settle();
+    void dialogStore.alert("Plan.md could not be saved: the disk is full.");
+    await settle();
+    dialogStore.submit("");
+    await settle();
+    expect(document.activeElement).toBe(other);
+  });
+
+  it("only the other button goes: who was on this one stays there", async () => {
+    const target = render(screen, props);
+    await lose(["Tax.md"]);
+    const button = [...card(target)!.querySelectorAll("button")].find((b) => textOf(b) === "Bring them back")!;
+    button.focus();
+    mockSync.github.commitFiles(Object.fromEntries(inRepo().map((path) => [path, null])), "Sync from another device");
+    await syncStore.request();
+    await settle();
+    expect(card(target)!.querySelectorAll("button")).toHaveLength(1);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("five missing files are all named, and there are no more", async () => {
+    const target = render(screen, props);
+    const missing = Array.from({ length: 5 }, (_, i) => `Note ${i + 1}.md`);
+    syncStore.question = { missing, of: 10, stay: 0, had: 10, intact: 5, onlyHere: [], changed: [] };
+    flushSync();
+    expect([...card(target)!.querySelectorAll(".names li")].map(textOf)).toEqual(missing);
+  });
+
+  it("while an answer is carried out, no button can be pressed", async () => {
+    const target = render(screen, props);
+    await lose();
+    syncStore.answering = "restore";
+    flushSync();
+    expect([...card(target)!.querySelectorAll("button")].map((button) => button.disabled)).toEqual([true, true]);
+    syncStore.answering = null;
+  });
+});
+
+it("the notice does not ask for an answer while one is carried out", async () => {
+  const target = render(SyncNotice, { onshow: () => {} });
+  await lose();
+  syncStore.answering = "restore";
+  flushSync();
+  expect(target.querySelector('[data-testid="sync-question-notice"]')).toBeNull();
+  syncStore.answering = null;
+});
+
+it("the phone's menu leads to the question also while a pass looks again", async () => {
+  const nothing = () => {};
+  const target = render(Drawer, {
+    open: true, filter: { kind: "notes" }, labels: [], folders: [],
+    onfilter: nothing, ondeleted: nothing, onsettings: nothing, onclose: nothing, onsync: nothing,
+  });
+  await lose();
+  syncStore.syncing = true;
+  flushSync();
+  expect(target.querySelector<HTMLButtonElement>(".drawer-sync")!.disabled).toBe(false);
+  syncStore.syncing = false;
+});

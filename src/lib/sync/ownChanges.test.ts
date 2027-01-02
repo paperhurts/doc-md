@@ -44,3 +44,10 @@ describe("where a file went in doc-md itself (#188)", () => {
     expect(at("New/Note.md")).toBeNull();
   });
 });
+
+describe("rules that no test guarded before the third check (#188)", () => {
+  it("another file had the name for a while, and was deleted: the one of the last sync was deleted after it", () => {
+    const steps: OwnChange[] = [{ kind: "deleted", files: [["plan.md", OTHER, null]] }, deleted("plan.md")];
+    expect(whereNow(steps)("Plan.md", TEXT)).toBeNull();
+  });
+});

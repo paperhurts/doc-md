@@ -216,3 +216,25 @@ describe("what doc-md notes down about its own changes (#188)", () => {
     expect(own.get(V)).toMatchObject([{ kind: "moved", files: [["work/note.md", "N", "jobs/note.md"], ["work/plan.md", "P", "jobs/plan.md"]] }]);
   });
 });
+
+describe("rules that no test guarded before the third check (#188)", () => {
+  it("an entry of a kind that this version does not know is no entry", async () => {
+    const own = await started();
+    await move(own, "a.md", "c.md");
+    const all = JSON.parse(localStorage.getItem(KEY)!);
+    for (const list of Object.values(all) as unknown[][]) list.push({ id: 9, kind: "copied", files: [["b.md", "B", "d.md"]] });
+    localStorage.setItem(KEY, JSON.stringify(all));
+    expect(own.get(V)).toHaveLength(1);
+    expect(whereNow(own.get(V))("b.md", "B")).toBe("b.md");
+  });
+
+  it("put back while a pass is under way, and something else is deleted: that is for the next pass", async () => {
+    const own = await started();
+    (await own.deleting(V, ["a.md"]))([gone("id-1")]);
+    const before = own.upToNow(V);
+    own.putBack(V, ["id-1"]);
+    (await own.deleting(V, ["b.md"]))([gone("id-2")]);
+    own.forget(V, before);
+    expect(own.get(V)).toMatchObject([{ kind: "deleted", files: [["b.md", "B", "id-2"]] }]);
+  });
+});

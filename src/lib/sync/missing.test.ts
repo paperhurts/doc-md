@@ -1716,6 +1716,19 @@ describe("what was renamed in doc-md, and has another text by now (#188)", () =>
     for (const note of numbered(12)) expect(texts, note).toContain(textOf(note));
   });
 
+  it("once asked, the right folder is back, and the renamed note was written in: nothing to ask any more", async () => {
+    const { github, mac, sync, inRepo } = await inStep(numbered(12));
+    mac.move("Note 1.md", "Plan.md");
+    mac.write("Plan.md", "written in after the rename\n");
+    const files = new Map(mac.files);
+    replace(mac, []);
+    asked(await sync());
+    mac.files = files;
+    ok(await sync());
+    expect(inRepo()).toEqual([...numbered(12).slice(1), "Plan.md"].sort());
+    expect(github.text("Plan.md")).toBe("written in after the rename\n");
+  });
+
   it("moved in doc-md to the name of another missing note: it is shown as different, for that is what it replaces", async () => {
     const { mac, sync } = await inStep(numbered(12));
     replace(mac, numbered(1));
@@ -1795,5 +1808,115 @@ describe("the words are true (#188)", () => {
     ok(await sync({ answer: { kind: "restore", question } }));
     expect(inRepo()).not.toContain("Plan.md");
     expect(describeMissing(question, "computer").restore.note).toContain("Only what you deleted in doc-md yourself is deleted there.");
+  });
+});
+
+describe("rules that no test guarded before the third check (#188)", () => {
+  it.each(["Work", "work"])("two folders differ only in capitals, where that makes a difference, and %s is gone", async (gone) => {
+    const names = ["Work", "work"].flatMap((folder) => Array.from({ length: 10 }, (_, i) => `${folder}/note ${i}.md`));
+    const { mac, notes, sync, inRepo } = await inStep(names);
+    for (const path of names) if (path.startsWith(gone)) mac.remove(path);
+    expect(asked(await sync()).missing).toHaveLength(10);
+    expect(inRepo()).toEqual(notes);
+  });
+
+  it("equal notes that another program has moved, half of them under new names as well: none is missing", async () => {
+    const { mac, sync, inRepo } = await inStep([]);
+    for (const path of numbered(12, "Daily/")) mac.write(path, SAME, NOON - HOUR);
+    ok(await sync());
+    replace(mac, []);
+    const now = [...numbered(6, "Old/"), ...numbered(6, "Old/Copy of ")];
+    for (const path of now) mac.write(path, SAME, NOON - HOUR);
+    ok(await sync());
+    expect(inRepo()).toEqual(now.sort());
+  });
+
+  it("notes that another program has moved here, and that were deleted elsewhere, are sent: so the question shows them", async () => {
+    const { mac, phone, sync, syncPhone, inRepo } = await inStep([...numbered(12, "Lost/"), ...numbered(7, "Work/")]);
+    for (const path of numbered(7)) {
+      mac.remove(`Work/${path}`);
+      mac.write(`Jobs/${path}`, textOf(`Work/${path}`), NOON - HOUR);
+    }
+    for (const path of numbered(12, "Lost/")) mac.remove(path);
+    phone.take("Work");
+    ok(await syncPhone());
+    const question = asked(await sync());
+    ok(await sync({ answer: { kind: "restore", question } }));
+    expect(inRepo().filter((path) => path.startsWith("Jobs/"))).toEqual(numbered(7, "Jobs/"));
+    expect(question.onlyHere).toEqual(numbered(7, "Jobs/"));
+  });
+
+  it("the right folder is back, and then all of it is deleted in doc-md: nothing is left to ask about", async () => {
+    const { mac, notes, sync, inRepo } = await inStep(numbered(12));
+    const files = new Map(mac.files);
+    replace(mac, []);
+    asked(await sync());
+    mac.files = files;
+    for (const path of notes) mac.take(path);
+    mac.write("New.md", "new\n");
+    ok(await sync());
+    expect(inRepo()).toEqual(["New.md"]);
+  });
+
+  it("most notes were deleted here and elsewhere, the others are as they were, and one is new: nothing to ask", async () => {
+    const { mac, phone, sync, syncPhone, inRepo } = await inStep(numbered(12));
+    for (const path of numbered(8)) phone.take(path);
+    ok(await syncPhone());
+    for (const path of numbered(8)) mac.remove(path); // carried out, and not recorded
+    mac.write("New.md", "new\n");
+    ok(await sync());
+    expect(inRepo()).toEqual(["New.md", ...numbered(12).slice(8)].sort());
+  });
+
+  it.each(["restore", "delete"] as const)("the history was rewritten, without two of the notes, while the question was open: the answer holds (%s)", async (kind) => {
+    const { github, mac, notes, sync, inRepo } = await inStep(numbered(12));
+    for (const path of numbered(8)) mac.remove(path);
+    const question = asked(await sync());
+    const left = notes.filter((path) => path !== "Note 1.md" && path !== "Note 12.md");
+    (github as unknown as { refs: Map<string, string> }).refs.delete("main");
+    github.commitFiles(Object.fromEntries(left.map((path) => [path, textOf(path)])), "History cleaned up");
+    if (kind === "restore") mac.write("Note 1.md", textOf("Note 1.md"), NOON - HOUR); // back by itself
+    ok(await sync({ answer: { kind, question } }));
+    const after = kind === "restore" ? notes : numbered(12).slice(8).sort();
+    expect(mac.paths()).toEqual(after);
+    expect(inRepo()).toEqual(after);
+  });
+
+  it("notes that are deleted in doc-md while a pass looks through the folder: no question", async () => {
+    const { mac, sync, inRepo } = await inStep(numbered(12));
+    const { scan } = mac;
+    mac.scan = async () => {
+      mac.scan = scan;
+      for (const path of numbered(10)) mac.take(path);
+      return scan.call(mac);
+    };
+    ok(await sync());
+    expect(inRepo()).toEqual(["Note 11.md", "Note 12.md"]);
+  });
+
+  it("put back with Undo while a pass reads the files: nothing is missing", async () => {
+    const { mac, sync } = await inStep(numbered(12));
+    const files = new Map(mac.files);
+    for (const path of numbered(10)) mac.take(path);
+    mac.write("New.md", "new\n");
+    const { hash } = mac;
+    mac.hash = async (paths) => {
+      putBack(mac, files);
+      return hash.call(mac, paths);
+    };
+    ok(await sync());
+  });
+
+  it("a third folder has a file by each of our names, and that was shown: Bring them back replaces none of ours", async () => {
+    const { github, mac, notes, sync } = await inStep(numbered(12));
+    replace(mac, []);
+    asked(await sync());
+    replace(mac, notes);
+    const question = asked(await sync());
+    expect(question).toMatchObject({ missing: [], onlyHere: [] });
+    expect(question.changed).toHaveLength(12);
+    expect(ok(await sync({ answer: { kind: "restore", question } })).conflicts).toHaveLength(12);
+    const texts = github.paths().map((path) => github.text(path));
+    for (const path of notes) expect(texts).toContain(textOf(path));
   });
 });

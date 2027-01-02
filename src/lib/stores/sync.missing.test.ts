@@ -768,3 +768,177 @@ describe("deleted in doc-md itself (#188)", () => {
     mockKeychain.answers();
   });
 });
+
+describe("rules that no test guarded before the third check (#188)", () => {
+  async function folder(name: string, count: number) {
+    await mockBackend.createDirectory(`${V}\\${name}`);
+    const notes = Array.from({ length: count }, (_, i) => `${V}\\${name}\\Note ${i + 1}.md`);
+    for (const path of notes) await mockBackend.writeFile(path, `# ${path}\n`);
+    await pass();
+    expect(syncStore.lastResult?.status).toBe("ok");
+    await vaultStore.refreshTree();
+    return notes;
+  }
+
+  it("the yes was for what was on the screen, also if a pass has found more since then", async () => {
+    const files = inRepo();
+    const all = here();
+    lose(all.slice(0, Math.ceil(all.length / 2)));
+    await pass();
+    const shown = syncStore.question!;
+    lose();
+    await pass(); // while the user was asked once more
+    expect(syncStore.question?.missing).toHaveLength(all.length);
+    await syncStore.answerMissing("delete", shown);
+    expect(syncStore.question?.missing).toHaveLength(all.length);
+    expect(inRepo()).toEqual(files);
+  });
+
+  it("an answer that no pass got to is not carried out by a later one", async () => {
+    const files = inRepo();
+    lose();
+    await pass();
+    vi.spyOn(vaultStore, "flushAll").mockRejectedValueOnce(new Error("the disk is full"));
+    await syncStore.answerMissing("delete", syncStore.question!).catch(() => {});
+    await pass();
+    expect(syncStore.question).not.toBeNull();
+    expect(inRepo()).toEqual(files);
+  });
+
+  it("the question had gone by itself when the yes came: the yes is void, also if the files are gone again", async () => {
+    const files = inRepo();
+    const back = lose();
+    await pass();
+    const question = syncStore.question!;
+    await back();
+    await pass();
+    expect(syncStore.question).toBeNull();
+    lose();
+    await syncStore.answerMissing("delete", question);
+    await pass();
+    expect(syncStore.question).not.toBeNull();
+    expect(inRepo()).toEqual(files);
+  });
+
+  it("nor what was deleted before a Disconnect, and brought back by the next connection", async () => {
+    const files = inRepo();
+    remote().intercept = () => {
+      throw new NetworkError();
+    };
+    await vaultStore.deleteNotes(here());
+    expect(ownChanges.get(V)).not.toEqual([]);
+    await syncStore.disconnect();
+    let blobs = 0;
+    remote().intercept = (method, path) => {
+      if (method === "GET" && path.startsWith("git/blobs/") && ++blobs > 9) throw new NetworkError();
+    };
+    await syncStore.connect("sid/notes", "github_pat_TESTONLY_not_a_real_token_1234567890");
+    await syncStore.confirmConnect();
+    await syncStore.idle();
+    expect(here().length).toBeGreaterThan(5);
+    remote().intercept = null;
+    lose();
+    await pass();
+    expect(syncStore.question).not.toBeNull();
+    expect(inRepo()).toEqual(files);
+  });
+
+  it("a folder whose delete has to wait, because something that does not sync has its name: no question later", async () => {
+    await folder("Work", 30);
+    await vaultStore.deleteNotes([`${V}\\Work`]);
+    await mockBackend.writeFile(`${V}\\New.md`, "new\n");
+    const scan = mockSync.scan.bind(mockSync);
+    const shown = vi.spyOn(mockSync, "scan").mockImplementation(async () => {
+      const found = await scan();
+      return { ...found, leftOut: [...found.leftOut, { path: "Work", why: "link" as const }] };
+    });
+    await pass();
+    expect(syncStore.lastResult?.status).toBe("ok");
+    expect(inRepo().filter((path) => path.startsWith("Work/"))).toHaveLength(30);
+    shown.mockRestore();
+    await pass();
+    expect(syncStore.question).toBeNull();
+    expect(inRepo().filter((path) => path.startsWith("Work/"))).toEqual([]);
+  });
+
+  it("what could not be put back is still deleted", async () => {
+    await folder("Work", 30);
+    const { ids } = await vaultStore.deleteNotes([`${V}\\Work`]);
+    vi.spyOn(mockBackend, "deletedRestore").mockResolvedValueOnce([
+      { done: null, error: "its folder cannot be used", gone: false, forGood: false, files: [] },
+    ]);
+    expect((await vaultStore.restoreNotes(ids)).failed).toEqual(ids);
+    await pass();
+    expect(syncStore.question).toBeNull();
+    expect(inRepo().filter((path) => path.startsWith("Work/"))).toEqual([]);
+  });
+
+  it("nor a folder whose new name was refused, and which then went with most of the vault", async () => {
+    await folder("Work", 30);
+    await folder("Bin", 30);
+    const files = inRepo();
+    vi.spyOn(mockBackend, "renameFile").mockRejectedValueOnce(new Error("there is a Bin already"));
+    expect(await vaultStore.renameNote(`${V}\\Work`, `${V}\\Bin`)).toBe(false);
+    const gone = here().filter((path) => !path.startsWith(`${V}\\Bin\\`));
+    lose(gone);
+    await pass();
+    expect(syncStore.question?.missing).toHaveLength(gone.length);
+    expect(inRepo()).toEqual(files);
+  });
+
+  it("the reason goes with its question: Disconnect takes both away", async () => {
+    lose();
+    await pass();
+    remote().intercept = () => {
+      throw new NetworkError();
+    };
+    await syncStore.answerMissing("delete", syncStore.question!);
+    expect(syncStore.answerProblem).not.toBeNull();
+    await syncStore.disconnect();
+    expect(syncStore.answerProblem).toBeNull();
+  });
+
+  it("a vault that does not sync keeps no list, also not of what was deleted just before the Disconnect", async () => {
+    remote().intercept = () => {
+      throw new NetworkError();
+    };
+    await vaultStore.deleteNotes([`${V}\\Ideas.md`]);
+    expect(ownChanges.get(V)).not.toEqual([]);
+    await syncStore.disconnect();
+    await restarted();
+    expect(ownChanges.get(V)).toEqual([]);
+  });
+
+  it("an answer that no pass got to does not go along to the vault that is opened then", async () => {
+    const OTHER = "C:\\other-vault";
+    await mockBackend.writeFile(`${OTHER}\\Elsewhere.md`, "# Elsewhere\n");
+    await vaultStore.openVault(OTHER);
+    await syncStore.idle();
+    await syncStore.connect("sid/notes", "github_pat_TESTONLY_not_a_real_token_1234567890");
+    await syncStore.confirmConnect();
+    await syncStore.idle();
+    await vaultStore.openVault(V);
+    await syncStore.idle();
+    await pass();
+    const files = inRepo();
+    lose(); // both folders
+    await pass();
+    expect(syncStore.question).not.toBeNull();
+    // A pass has just looked at this vault, and the answer waits for the next one
+    const scan = mockSync.scan.bind(mockSync);
+    let open = () => {};
+    const opened = new Promise<void>((resolve) => (open = resolve));
+    const looking = vi.spyOn(mockSync, "scan").mockImplementationOnce(() => opened.then(scan));
+    const running = syncStore.request();
+    await vi.waitFor(() => expect(looking).toHaveBeenCalled());
+    const answered = syncStore.answerMissing("delete", syncStore.question!);
+    const opening = vaultStore.openVault(OTHER);
+    await vi.waitFor(() => expect(syncStore.question).toBeNull()); // the vault has changed
+    open();
+    await Promise.all([running, answered, opening]);
+    await syncStore.idle();
+    await pass();
+    expect(syncStore.question).not.toBeNull();
+    expect(inRepo()).toEqual(files);
+  });
+});

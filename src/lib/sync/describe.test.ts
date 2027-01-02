@@ -545,8 +545,17 @@ describe("describeMissing (#188)", () => {
     expect(JSON.stringify(words)).not.toMatch(/folder|drive|computer/);
   });
 
+  it("nothing to delete: what is uploaded is under the button too", () => {
+    const { note } = describeMissing(ask(0, 1, 3, 1), "computer").restore;
+    expect(note).toContain("3 files here that GitHub does not have are uploaded");
+    expect(note).toContain("Of 1 file that is different here, both versions are kept.");
+  });
+
   it("one file is one file", () => {
     const words = describeMissing(ask(1, 30), "computer");
+    expect(words.remove?.note).toBe(
+      "Only if you deleted it yourself. It is deleted from GitHub and from your other devices too.",
+    );
     expect(words.body).toContain("It was here at the last sync, and GitHub still has it.");
     expect([words.restore.label, words.remove?.label]).toEqual(["Bring it back", "Delete it everywhere"]);
     expect(words.remove?.confirm?.ok).toBe("Delete 1 file");
