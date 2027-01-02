@@ -35,7 +35,8 @@ Plan approved by Sid 2027-01-02. Branch `issue-188-folder-replaced` from `main` 
 - [x] 7d. Third independent check, of the reworked journal and rules: about 270,000 random runs with and without the fixes, the app side, and the rules undone. Found and fixed: a renamed note that another folder's file of the new name stood for, a file that was not shown as different, deletes forgotten when their folder could not be read, and the vault's id in the first seconds after a start. Older faults filed as #295 and #296
 - [x] 8. Docs (README, CHANGELOG, MOBILE.md, PLAN, PROJECT_STATUS, `tasks/user.md`; also two stale lines there from 2026-12-26)
 - [x] 9. The test with the real GitHub: Sid connected the test copy ("Connected"), the steps were run in it and passed; #297 filed on the way
-- [ ] 10. Push on Sid's word; then clean up the test copy, its folders and its token on her word
+- [x] 10. Pushed on Sid's word ("Push it"), pull request opened
+- [ ] 11. Merge on her word; then clean up the test copy, its folders and its token on her word
 
 ## 2027-01-01: #196, ⌘Q and signing out save what was typed last (the Mac half)
 

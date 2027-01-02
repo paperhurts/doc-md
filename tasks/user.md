@@ -1,4 +1,4 @@
-# #188 and #292: sync asks before it deletes a large part of your notes. The test passed; it waits for your word to push
+# #188 and #292: sync asks before it deletes a large part of your notes. The test passed, and it is open as a pull request; it merges when you say so
 
 **What was wrong, if you have been away:** sync takes a note that is not there any more for deleted, and deletes it on GitHub and on your other devices. That is right when you deleted it. But if another folder is at the place of your notes, if the drive is not connected, or if a cloud program has emptied the folder, sync deleted *all* of them, everywhere.
 
@@ -51,7 +51,7 @@ To end it: tray icon of the test copy → **Quit doc-md**.
 - An *older copy* of your notes in their place is not noticed yet (#293). That comes next.
 - The protection is on a device only when that device has this version. Until then, please do not put another folder at the place of synced notes there.
 
-**Next:** on your word I push the branch and open a pull request, and merge it when you say so. After that the test copy, its folders and the token stored for it can go; I ask you first.
+**Next:** you said "Push it", so the pull request is open. I merge it when you say so. After that the test copy, its folders and the token stored for it can go; I ask you first.
 
 ---
 
