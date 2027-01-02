@@ -5,6 +5,8 @@ mod deleted;
 mod keep_import;
 #[cfg(desktop)]
 mod quit;
+#[cfg(target_os = "macos")]
+mod quit_mac;
 mod screenshot;
 mod share_inbox;
 mod sync;
@@ -261,11 +263,14 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|_app, _event| {
-            // macOS starts no second copy of an app that is running, so the
-            // plugin above hears nothing there. It tells the running one.
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { .. } = _event {
-                show_main_window(_app);
+            match _event {
+                // ⌘Q, the Dock and signing out save first, too (#196)
+                tauri::RunEvent::Ready => quit_mac::listen(_app),
+                // macOS starts no second copy of an app that is running, so the
+                // plugin above hears nothing there. It tells the running one.
+                tauri::RunEvent::Reopen { .. } => show_main_window(_app),
+                _ => {}
             }
         });
 }

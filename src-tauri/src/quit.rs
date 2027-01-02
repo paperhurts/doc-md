@@ -1,5 +1,6 @@
-//! How doc-md ends (#190, #191): with Quit in the tray menu, or with the
-//! main window's X when "Close to tray" is off.
+//! How doc-md ends (#190, #191): with Quit in the tray menu, with the main
+//! window's X when "Close to tray" is off, or because macOS asks it to (#196,
+//! `quit_mac.rs`): ⌘Q, Quit in the Dock, signing out.
 //!
 //! What was typed last is still in the pages: the main window's, and each
 //! sticky note's. So nobody ends doc-md over their heads: every window is
@@ -72,6 +73,28 @@ struct Attempts {
     /// A question is on the screen. It may be one of an attempt that is over:
     /// the main window can be brought back without answering it.
     question: bool,
+    /// The system has asked whether doc-md may quit, and waits for a yes or no.
+    /// Signing out waits with it.
+    system_waits: bool,
+    /// It is settled that doc-md ends, and nobody can take that back.
+    ended: bool,
+}
+
+/// How doc-md ends, once that is settled.
+#[derive(Debug, PartialEq)]
+enum EndsBy {
+    Itself,
+    /// With a yes to the system, which then ends it.
+    System,
+}
+
+/// What was under way when doc-md was told to go on.
+#[derive(Debug, PartialEq)]
+struct Stays {
+    /// The pages were told that doc-md ends, and are locked.
+    was_ending: bool,
+    /// The system waits, and has to hear a no.
+    system_waits: bool,
 }
 
 #[derive(Default)]
@@ -150,10 +173,32 @@ impl QuitState {
         self.lock().question = false;
     }
 
-    /// True if doc-md was about to end.
-    fn stay(&self) -> bool {
+    /// doc-md goes on, unless it is too late for that.
+    fn stay(&self) -> Stays {
         self.leaving.store(false, Ordering::SeqCst);
-        self.lock().open.take().is_some()
+        let mut attempts = self.lock();
+        if attempts.ended {
+            return Stays { was_ending: false, system_waits: false };
+        }
+        Stays { was_ending: attempts.open.take().is_some(), system_waits: std::mem::take(&mut attempts.system_waits) }
+    }
+
+    /// The system asks whether doc-md may quit, and waits for `end` or `stay`.
+    /// False if there is nothing to wait for: doc-md is ending already.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    fn system_asks(&self) -> bool {
+        let mut attempts = self.lock();
+        attempts.system_waits = !attempts.ended;
+        attempts.system_waits
+    }
+
+    /// It is settled that doc-md ends. None if it was settled before.
+    fn end(&self) -> Option<EndsBy> {
+        let mut attempts = self.lock();
+        if std::mem::replace(&mut attempts.ended, true) {
+            return None;
+        }
+        Some(if std::mem::take(&mut attempts.system_waits) { EndsBy::System } else { EndsBy::Itself })
     }
 }
 
@@ -180,8 +225,22 @@ pub fn close_main_window(app: AppHandle, state: tauri::State<'_, QuitState>) -> 
 
 /// The main window is wanted again, so doc-md does not end now.
 pub fn stay(app: &AppHandle) {
-    if app.state::<QuitState>().stay() {
+    let stays = app.state::<QuitState>().stay();
+    if stays.was_ending {
         let _ = app.emit("staying", ());
+    }
+    #[cfg(target_os = "macos")]
+    if stays.system_waits {
+        crate::quit_mac::answer(app, false);
+    }
+}
+
+fn end(app: &AppHandle) {
+    match app.state::<QuitState>().end() {
+        None => {}
+        #[cfg(target_os = "macos")]
+        Some(EndsBy::System) => crate::quit_mac::answer(app, true),
+        Some(_) => app.exit(0),
     }
 }
 
@@ -197,13 +256,27 @@ pub fn window_gone(app: &AppHandle, label: &str) {
     go_on(app, state.answer(label, Vec::new()));
 }
 
+/// The windows that may have something to save. The capture overlay has not.
+fn windows_to_ask(app: &AppHandle) -> HashSet<String> {
+    app.webview_windows().into_keys().filter(|label| label == "main" || is_sticky(label)).collect()
+}
+
+/// macOS asks whether doc-md may quit. True: every window saves first, and
+/// macOS hears later. False: it may, there is nothing to wait for.
+#[cfg(target_os = "macos")]
+pub fn system_asks(app: &AppHandle) -> bool {
+    let waits = !windows_to_ask(app).is_empty() && app.state::<QuitState>().system_asks();
+    if waits {
+        quit(app);
+    }
+    waits
+}
+
 /// Have every window save, then end doc-md.
 pub fn quit(app: &AppHandle) {
-    // The capture overlay holds nothing to save
-    let windows: HashSet<String> =
-        app.webview_windows().into_keys().filter(|label| label == "main" || is_sticky(label)).collect();
+    let windows = windows_to_ask(app);
     if windows.is_empty() {
-        return app.exit(0);
+        return end(app);
     }
     let Some(number) = app.state::<QuitState>().begin(windows) else { return };
     let _ = app.emit("quitting", ());
@@ -217,7 +290,7 @@ pub fn quit(app: &AppHandle) {
 fn go_on(app: &AppHandle, next: Next) {
     let (attempt, question) = match next {
         Next::Wait => return,
-        Next::End => return app.exit(0),
+        Next::End => return end(app),
         Next::StartOver => return quit(app),
         Next::Ask { attempt, question } => (attempt, question),
     };
@@ -299,8 +372,8 @@ mod tests {
 
         // "Go back". A late answer does not end doc-md after that, and Quit works again
         state.go_back();
-        assert!(state.stay());
-        assert!(!state.stay());
+        assert!(state.stay().was_ending);
+        assert!(!state.stay().was_ending);
         assert_eq!(state.answer("main", vec![]), Next::Wait);
         assert_eq!(state.give_up(click), Next::Wait);
         assert!(state.begin(windows(&["main"])).is_some());
@@ -392,5 +465,58 @@ mod tests {
         let second = state.begin(windows(&["main"])).unwrap();
         assert_eq!(state.give_up(first), Next::Wait);
         asks(state.give_up(second), "still busy saving");
+    }
+
+    // The system asks whether doc-md may quit (quit_mac.rs, #196). It waits
+    // for the answer, and with it a sign-out does.
+
+    #[test]
+    fn the_system_hears_yes_once_when_everything_is_saved() {
+        let state = QuitState::default();
+        assert!(state.system_asks());
+        state.begin(windows(&["main", "sticky-1"])).unwrap();
+        assert_eq!(state.answer("main", vec![]), Next::Wait);
+        assert_eq!(state.answer("sticky-1", vec![]), Next::End);
+        assert_eq!(state.end(), Some(EndsBy::System));
+        // "Quit anyway" to a question that was still on the screen
+        assert_eq!(state.end(), None);
+        assert!(!state.system_asks(), "asked again: nothing to wait for");
+    }
+
+    #[test]
+    fn the_system_joins_a_quit_that_is_under_way() {
+        let state = QuitState::default();
+        state.begin(windows(&["main"])).unwrap();
+        assert!(state.system_asks());
+        assert_eq!(state.begin(windows(&["main"])), None);
+        assert_eq!(state.answer("main", vec![]), Next::End);
+        assert_eq!(state.end(), Some(EndsBy::System));
+    }
+
+    #[test]
+    fn the_system_hears_no_once_when_doc_md_stays() {
+        let state = QuitState::default();
+        assert!(state.system_asks());
+        state.begin(windows(&["main"])).unwrap();
+        asks(state.answer("main", names(&["Plan.md"])), "Plan.md");
+        state.go_back();
+        assert_eq!(state.stay(), Stays { was_ending: true, system_waits: true });
+        assert_eq!(state.stay(), Stays { was_ending: false, system_waits: false });
+        // The next one is from the tray menu, and the system does not wait
+        state.begin(windows(&["main"])).unwrap();
+        assert_eq!(state.answer("main", vec![]), Next::End);
+        assert_eq!(state.end(), Some(EndsBy::Itself));
+    }
+
+    #[test]
+    fn what_was_decided_is_not_taken_back() {
+        let state = QuitState::default();
+        state.begin(windows(&["main"])).unwrap();
+        assert_eq!(state.answer("main", vec![]), Next::End);
+        assert_eq!(state.end(), Some(EndsBy::Itself));
+        // A click on the Dock in the last moment: the page must not take typing again
+        assert_eq!(state.stay(), Stays { was_ending: false, system_waits: false });
+        assert!(!state.system_asks());
+        assert_eq!(state.begin(windows(&["main"])), None);
     }
 }
