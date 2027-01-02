@@ -31,6 +31,14 @@ const isNoted = (item: unknown): item is Noted => {
 
 const list = vaultList("doc-md-own-changes", isNoted);
 
+/**
+ * What the backend calls each vault, from the last time that sync asked. It
+ * asks when all notes have been read, which takes a while in a large vault,
+ * and the user can delete and move notes before that. Should it be out of
+ * date, the backend refuses it: it answers only for the vault that is open.
+ */
+const vaultIds = vaultList("doc-md-vault-ids", (item): item is string => typeof item === "string");
+
 /** If it cannot be kept, there is none: an old one may say of notes that were put back that they were deleted. */
 function keep(vaultPath: string, entries: Noted[]): void {
   if (!list.set(vaultPath, entries)) list.set(vaultPath, []);
@@ -57,16 +65,20 @@ type Text = { path: RelPath; below: string; text: Sha };
  * What was not found has none, nor has a link (what it leads to stays), nor
  * what cannot be read. And nothing has any in a vault that has never synced.
  */
-async function textsAt(paths: RelPath[]): Promise<Text[][]> {
+async function textsAt(vaultPath: string, paths: RelPath[]): Promise<Text[][]> {
   try {
-    if (paths.length === 0 || (await syncLoadState()) === null) return paths.map(() => []);
+    const [vaultId] = vaultIds.get(vaultPath);
+    if (!vaultId || paths.length === 0 || (await syncLoadState(vaultId)) === null) return paths.map(() => []);
     const roots = new Map(paths.map((path, i) => [looseKey(path), i]));
-    const { files } = await syncScan();
+    const { files } = await syncScan(vaultId);
     const wanted = files.flatMap(({ path, size }) => {
       const root = [...upTo(path)].find((part) => roots.has(looseKey(part)));
       return root === undefined || size > MAX_FILE_BYTES ? [] : [{ path, root }];
     });
-    const texts = await syncHash(wanted.map(({ path }) => path));
+    const texts = await syncHash(
+      wanted.map(({ path }) => path),
+      vaultId,
+    );
     const out: Text[][] = paths.map(() => []);
     for (const { path, root } of wanted) {
       const text = texts[path];
@@ -86,13 +98,18 @@ export type Deleted = { stays: true } | { stays: false; id: string | null };
 export const ownChanges = {
   get: (vaultPath: string): readonly OwnChange[] => list.get(vaultPath),
 
+  /** Sync has asked, and this is what the backend calls the vault. */
+  vaultIs(vaultPath: string, vaultId: string): void {
+    if (vaultId && vaultIds.get(vaultPath)[0] !== vaultId) vaultIds.set(vaultPath, [vaultId]);
+  },
+
   /**
    * Before files and folders are deleted: if the app ends in the middle, the
    * rest is deleted at the next start. The answer is to be called with what
    * became of each of `paths`.
    */
   async deleting(vaultPath: string, paths: RelPath[]): Promise<(ended: Deleted[]) => void> {
-    const texts = await textsAt(paths);
+    const texts = await textsAt(vaultPath, paths);
     const files = (ended: Deleted[]) =>
       texts.flatMap((inIt, i) => {
         const end = ended[i];
@@ -130,7 +147,7 @@ export const ownChanges = {
 
   /** Before files and folders are renamed or moved. The answer is to be called with the ones that were. */
   async moving(vaultPath: string, paths: RelPath[]): Promise<(moves: [from: RelPath, to: RelPath][]) => void> {
-    const texts = new Map((await textsAt(paths)).map((inIt, i) => [paths[i], inIt]));
+    const texts = new Map((await textsAt(vaultPath, paths)).map((inIt, i) => [paths[i], inIt]));
     return (moves) => {
       const files = moves.flatMap(([from, to]) =>
         (texts.get(from) ?? []).map(({ path, below, text }): [string, Sha, string] => [

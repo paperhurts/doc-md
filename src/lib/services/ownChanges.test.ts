@@ -5,7 +5,15 @@ import * as backend from "./syncBackend";
 /** The files that are in the vault, each with its text. */
 let disk: Record<string, string | null> = {};
 let state: string | null = "{}";
-const syncHash = vi.fn(async (paths: string[]) => Object.fromEntries(paths.map((path) => [path, disk[path]])));
+/** The id of the vault that is open. */
+let open = "id-of-v";
+const only = <T>(vaultId: string | undefined, answer: T): T => {
+  if (vaultId !== open) throw new Error("Another vault was opened");
+  return answer;
+};
+const syncHash = vi.fn(async (paths: string[], vaultId?: string) =>
+  only(vaultId, Object.fromEntries(paths.map((path) => [path, disk[path]]))),
+);
 const KEY = "doc-md-own-changes";
 const V = "C:\\V";
 const gone = (id: string | null = null) => ({ stays: false as const, id });
@@ -16,10 +24,11 @@ async function started() {
   vi.resetModules();
   vi.doMock("./syncBackend", () => ({
     ...backend,
-    syncLoadState: async () => state,
-    syncScan: async () => ({
-      files: Object.keys(disk).map((path) => ({ path, size: path.includes("Film") ? 60 * 1024 * 1024 : 9, modified: 0 })),
-    }),
+    syncLoadState: async (vaultId?: string) => only(vaultId, state),
+    syncScan: async (vaultId?: string) =>
+      only(vaultId, {
+        files: Object.keys(disk).map((path) => ({ path, size: path.includes("Film") ? 60 * 1024 * 1024 : 9, modified: 0 })),
+      }),
     syncHash,
   }));
   return (await import("./ownChanges")).ownChanges;
@@ -36,6 +45,8 @@ beforeEach(() => {
   syncHash.mockClear();
   disk = { "a.md": "A", "b.md": "B", "Work/Note.md": "N", "Work/Plan.md": "P", "Workshop/Note.md": "W" };
   state = "{}";
+  open = "id-of-v";
+  localStorage.setItem("doc-md-vault-ids", JSON.stringify({ [V]: [open] }));
 });
 
 describe("what doc-md notes down about its own changes (#188)", () => {
@@ -45,7 +56,24 @@ describe("what doc-md notes down about its own changes (#188)", () => {
     expect(own.get(V)).toMatchObject([
       { kind: "deleted", files: [["work/note.md", "N", "id-1"], ["work/plan.md", "P", "id-1"], ["b.md", "B", "id-2"]] },
     ]);
-    expect(syncHash).toHaveBeenCalledWith(["b.md", "Work/Note.md", "Work/Plan.md"]);
+    expect(syncHash).toHaveBeenCalledWith(["b.md", "Work/Note.md", "Work/Plan.md"], "id-of-v");
+  });
+
+  it("only of the vault that is open, and none of one that sync has not asked about yet", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const own = await started();
+    await move(own, "a.md", "c.md", "C:\\New");
+    expect(warn).not.toHaveBeenCalled();
+    open = "id-of-new";
+    await move(own, "a.md", "c.md");
+    expect(warn).toHaveBeenCalledOnce();
+    own.vaultIs("C:\\New", "");
+    await move(own, "a.md", "c.md", "C:\\New");
+    own.vaultIs("C:\\New", "id-of-old");
+    own.vaultIs("C:\\New", "id-of-new");
+    await move(own, "b.md", "d.md", "C:\\New");
+    expect(own.get(V)).toEqual([]);
+    expect(own.get("C:\\New")).toMatchObject([{ kind: "moved", files: [["b.md", "B", "d.md"]] }]);
   });
 
   it("where they went, also when the folder is written another way than on the disk", async () => {
@@ -140,6 +168,7 @@ describe("what doc-md notes down about its own changes (#188)", () => {
 
   it("each vault has its own list", async () => {
     const own = await started();
+    for (const vault of ["C:\\One", "C:\\Two"]) own.vaultIs(vault, open);
     await move(own, "a.md", "c.md", "C:\\One");
     await move(own, "b.md", "d.md", "C:\\Two");
     own.forget("C:\\Two", own.upToNow("C:\\Two"));

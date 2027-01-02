@@ -9,6 +9,7 @@ import { settingsStore } from "./settings.svelte";
 import { mockBackend, resetMock, MOCK_VAULT_PATH } from "../services/mock";
 import { mockKeychain, mockSync } from "../services/mockSync";
 import { ownChanges } from "../services/ownChanges";
+import { bindSyncVault } from "../services/syncBackend";
 import { NetworkError } from "../sync/github";
 import { looseKey } from "../sync/plan";
 
@@ -610,6 +611,16 @@ describe("deleted in doc-md itself (#188)", () => {
     mockKeychain.answers();
     await restarted();
     remote().intercept = null;
+    await pass();
+    expect(syncStore.question).toBeNull();
+    expect(inRepo().filter((path) => path !== ".gitattributes")).toEqual(["Ideas.md"]);
+  });
+
+  it("notes, while the vault is still being read after a start: sync has not asked about it yet", async () => {
+    syncStore.resetForTests();
+    bindSyncVault("");
+    await vaultStore.deleteNotes(here().filter((path) => path !== `${V}\\Ideas.md`));
+    await restarted();
     await pass();
     expect(syncStore.question).toBeNull();
     expect(inRepo().filter((path) => path !== ".gitattributes")).toEqual(["Ideas.md"]);

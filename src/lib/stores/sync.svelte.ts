@@ -560,6 +560,7 @@ class SyncStore {
     this.statusAt = Date.now();
     // Every command from here on is meant for this vault and no other
     bindSyncVault(status.vaultId);
+    if (vaultStore.vault) ownChanges.vaultIs(vaultStore.vault.path, status.vaultId);
   }
 
   /** The backend's late answer: the keychain read it was waiting for has ended. */
