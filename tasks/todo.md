@@ -4,12 +4,13 @@
 
 Plan approved by Sid 2027-01-01. Branch `issue-196-save-before-quitting` from `main` at `7a36ef9`. Windows sign-out is a part of its own, for a session on the PC; #196 stays open for it.
 
-- [ ] 1. Measured in the real app, in a test copy with made-up notes: what is lost today
-- [ ] 2. Failing tests for `QuitState`: macOS is answered once, yes or no
-- [ ] 3. The fix: `quit_mac.rs` (`applicationShouldTerminate:`), `quit.rs`, `lib.rs`, `Cargo.toml`
-- [ ] 4. The same runs again in the real app, and the harder ones (sticky note, hidden window, a note that cannot be saved, two quits, while starting, "signing out")
-- [ ] 5. Independent review
-- [ ] 6. Docs, `tasks/user.md`, the Windows steps on #196
+- [x] 1. Measured in the real app, in a test copy with made-up notes: the word typed last was lost with a Quit from the Dock and with the signal of a sign-out, in a sticky note and with the window hidden too
+- [x] 2. Failing tests for `QuitState`: macOS is answered once, yes or no
+- [x] 3. The fix: `quit_mac.rs` (`applicationShouldTerminate:`), `quit.rs`, `lib.rs`, `Cargo.toml`
+- [x] 4. The same runs again in the real app, and the harder ones (sticky note, hidden window, a note that cannot be saved, two quits, while starting, "signing out")
+- [x] 5. Independent review: one real gap (a sign-out during the question of a ⌘Q never heard the "no"), seen in the real app and fixed; two moments in which a decision could be taken back, fixed, failing tests first; #288 and #289 filed
+- [x] 6. Docs, `tasks/user.md`, the Windows steps on #196
+- [x] Checked: 1,915 frontend and 269 Rust tests; no warnings for Windows or the iPhone; seven rules undone one by one: six caught, the seventh was not needed and is gone
 - [ ] Sid's test, her word to push, pull request, merged on her word
 
 ## 2026-12-26: #174, part 2: select several files on the computer, with Recently deleted

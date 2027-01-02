@@ -5,13 +5,22 @@
 //! The question goes to the app's delegate, as `applicationShouldTerminate:`.
 //! The one that `tao`, the window library under Tauri, brings along does not
 //! have that method, and then macOS ends the app on the spot, with everything
-//! typed last still in the pages. So the method is added here. It answers
-//! "later", and `quit.rs` does the rest, as for Quit in the tray menu.
+//! typed last still in the pages. So the method is added here, and
+//! `quit.rs` does the rest, as for Quit in the tray menu.
+//!
+//! What macOS hears depends on who asks:
+//! - Signing out, the Dock and other programs send an Apple Event: "later".
+//!   macOS then waits for `answer`, and the sign-out with it.
+//! - ⌘Q and the app's menu do not: "no", and doc-md ends by itself once all is
+//!   saved. With "later", macOS would take doc-md for one that is ending, and
+//!   say so to a sign-out that comes while the question of that ⌘Q is still on
+//!   the screen. After "Go back", the sign-out would then wait for nothing.
 
 use objc2::ffi::class_addMethod;
 use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
 use objc2::{sel, MainThreadMarker};
 use objc2_app_kit::{NSApplication, NSApplicationTerminateReply};
+use objc2_foundation::NSAppleEventManager;
 use std::sync::OnceLock;
 use tauri::AppHandle;
 
@@ -45,10 +54,13 @@ pub fn listen(app: &AppHandle) {
 }
 
 extern "C-unwind" fn should_terminate(_: *mut AnyObject, _: Sel, _: *mut AnyObject) -> NSApplicationTerminateReply {
-    if APP.get().is_some_and(crate::quit::system_asks) {
+    let waits = NSAppleEventManager::sharedAppleEventManager().currentAppleEvent().is_some();
+    if !APP.get().is_some_and(|app| crate::quit::system_asks(app, waits)) {
+        NSApplicationTerminateReply::TerminateNow
+    } else if waits {
         NSApplicationTerminateReply::TerminateLater
     } else {
-        NSApplicationTerminateReply::TerminateNow
+        NSApplicationTerminateReply::TerminateCancel
     }
 }
 

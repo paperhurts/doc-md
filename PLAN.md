@@ -234,6 +234,10 @@ Design + rationale: `docs/MOBILE.md`. Tauri 2 iOS reusing the Svelte frontend; C
 53. Tests: `cargo test` leaves its folders in the temp folder (#281). Small; depends on nothing. **Done 2026-12-28**, merged as pull request #284
 54. Windows: pictures stored with the notes never show (#282). Small; depends on nothing. **Done 2026-12-28**, Sid's test passed, merged as pull request #285
 55. Windows: a build without compiler warnings (#286). Small; depends on nothing. **Done 2026-12-28**, merged as pull request #287
+56. Desktop: ⌘Q on a Mac, and signing out, save what was typed last (#196). Depends on #191 (merged). In two parts:
+    - 56a. The Mac: built and tried in the real app 2027-01-01 on `issue-196-save-before-quitting`; waits for Sid's test
+    - 56b. Signing out of Windows (`WM_QUERYENDSESSION`): open, needs a session on the PC. Depends on 56a (the same change in `quit.rs`). The steps are on the issue
+    - 56c. Found on the way, both small and older than 56: #288 the question stays on the screen after doc-md has ended by itself (Mac), #289 a page can stay locked when two things happen in the same millisecond. Depend on 56a (the same file)
 
 ```
 35 M1 foundation ──┬──► 39 M5 photos

@@ -40,8 +40,9 @@ security-framework = "3.7"
 # Already in the build through most other crates.
 libc = "0.2"
 # macOS asks whether the app may quit, and waits while the notes are saved
-# (quit_mac.rs, #196). Both already in the build through Tauri.
+# (quit_mac.rs, #196). All three already in the build through Tauri.
 objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSAppleEventManager", "NSAppleEventDescriptor"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
