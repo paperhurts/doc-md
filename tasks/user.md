@@ -1,3 +1,45 @@
+# #188 and #292: sync asks before it deletes a large part of your notes. Ready for your test
+
+**What was wrong, if you have been away:** sync takes a note that is not there any more for deleted, and deletes it on GitHub and on your other devices. That is right when you deleted it. But if another folder is at the place of your notes, if the drive is not connected, or if a cloud program has emptied the folder, sync deleted *all* of them, everywhere.
+
+**What happens now:** when half of the synced files or more are missing (at least five), or more than a hundred, sync stops and asks, on the computer and on the phone. Until you answer, nothing is uploaded, downloaded or deleted. If the right folder comes back, sync goes on by itself. What you delete or move in doc-md itself needs no such question.
+
+**This test does not touch your notes.** It is a separate copy of the app, "doc-md missing files test", with its own settings, a folder with made-up notes and the throwaway repository `paperhurts/dm-notes-wintest` from the Windows pass. Your own doc-md can stay open.
+
+**Before you start, you need a token for the throwaway repository.** The one from December works if you still have it. If not: github.com → Settings → Developer settings → Fine-grained tokens → Generate new token; *Only select repositories* → `dm-notes-wintest`; *Repository permissions* → *Contents* → *Read and write*. You type it into the app's own field, never into a chat.
+
+**The short way: only step 1 is yours.** I cannot type the token, the rest I can do. Tell me that I may open the test copy. It comes up on the PC, you do step 1 and say "connected". Then I do steps 2 to 6 in that window and tell you what I saw.
+
+**The long way,** if you want to see it for yourself, is all six steps. Start the test copy with this line:
+
+```powershell
+& "C:\dev\doc-md\.verify\missing-files-test\doc-md missing files test.exe"
+```
+
+1. The window "doc-md: missing files test" opens with the empty folder `notes`. Press **Ctrl + ,** and go to **Sync**. Repository `paperhurts/dm-notes-wintest`, your token, **Connect**. **Expected:** it says that the folder has no notes yet and 12 files will be downloaded. Press **Download and sync**. **Expected:** "Synced", and the notes are in the list.
+2. **Another folder in its place.** In Explorer, open `C:\dev\doc-md\.verify\missing-files-test`. Rename `notes` to `notes away`, and `another folder` to `notes`. In the app, press **Sync now**. **Expected:** "Sync needs an answer", and a red card: "All 12 files are missing from this folder". It names some of them, and the three files that are only in this folder. Choose nothing.
+3. **The right folder comes back.** In Explorer, rename `notes` back to `another folder`, and `notes away` back to `notes`. Press **Sync now**. **Expected:** the card is gone, and it says "Synced".
+4. **Bring them back.** In Explorer, open `notes` and delete everything in it. Press **Sync now**. **Expected:** the red card again. Press **Bring them back**, and say yes. **Expected:** all 12 files are in the folder again, and it says "Synced".
+5. **Deleted in doc-md.** Close the settings. In the file list, click the first line, hold **Shift** and click the last one, right-click → **Delete** (all of them), and say yes. Then Settings → Sync → **Sync now**. **Expected:** no red card. It says "Synced", and on github.com the notes are gone from `dm-notes-wintest`.
+6. **Only if you like:** Recently deleted, below the file list → put three notes back → **Sync now**. Then delete everything in `notes` in Explorer, press **Sync now** and choose **Delete them everywhere**. **Expected:** it asks once more, with the number of files, and then they are gone from GitHub, too.
+
+To end it: tray icon of the test copy → **Quit doc-md**.
+
+**If something is different:** stop there and tell me which step and what you saw.
+
+**What I checked myself:** 2,241 frontend tests pass; the Rust side is unchanged. Three independent checks tried to make it lose a note; what they found is fixed, each with a test that failed first. In the real Windows app, in a hidden test copy with 5,000 made-up notes: what you delete, rename, move and undo is noted down with exactly the files and texts that are on the disk, also in the first second after the start, and a folder can be swapped while doc-md is open. Both screens looked at, on computer and phone size.
+
+**What I could not check:** the whole way with a real token and the real GitHub (that is this test), a Mac, the phone itself, a drive that is pulled out, iCloud.
+
+**Good to know**
+- A loss below the limits still syncs as a deletion, and a vault with only one note is not protected.
+- An *older copy* of your notes in their place is not noticed yet (#293). That comes next.
+- The protection is on a device only when that device has this version. Until then, please do not put another folder at the place of synced notes there.
+
+**When the test has passed,** I push the branch, open a pull request, and merge it when you say so.
+
+---
+
 # #196: ⌘Q on your Mac saves what you typed last. DONE: your test passed, and it merged on your word as pull request #290 (2027-01-02). Nothing left for you to test
 
 **What changed, if you have been away:** until now ⌘Q, Quit in the Dock, and signing out or shutting down ended doc-md on the spot, and what you typed in the last second was lost. Now doc-md saves first, sticky notes too. Your own notes are not touched by this test.
@@ -109,7 +151,7 @@ The repeat with both fixed passed the same day, also on a USB stick. The session
 
 ---
 
-# #277: the downloads page names its new address. Merged on your word as pull request #278 (2026-12-26); one look is left
+# #277: the downloads page names its new address. Merged on your word as pull request #278 (2026-12-26). DONE, nothing left for you
 
 The page is at https://paperhurts.dev/doc-md/. The old github.io address sends people there, so nothing was broken, but the page still called the old address the official one. Nothing you see on the page changes.
 
@@ -247,7 +289,7 @@ After #182 you said: file everything you find and fix it. Seventy-two faults wer
 
 **Found while checking the first installer:** seven faults or gaps. Six are fixed and in this installer (pull request #267). **#261 needs your choice:** the themes' own fonts have never loaded in the installed app, because it asks two other sites for them and its own safety rule forbids that. Ship the fonts in the app (the themes then look different from what you are used to), or drop them and keep today's look.
 
-**Please keep in mind until #188 is decided:** do not put a different folder at the path of a synced vault. doc-md would delete the missing notes from GitHub and your other devices. **A backup of your notes counts as a different folder:** notes made since would be deleted, and newer texts replaced by the old ones. Disconnect first (Settings → Sync), put it back, then connect again. Then nothing is deleted, but a note that you changed since the backup gets the backup's text, on all devices, and the newer text is next to it as `… (conflict from …)`. Look at these copies before you delete any.
+**Please keep in mind until this PC, the phone and the Mac have the fix of #188 (top of this file):** do not put a different folder at the path of a synced vault. doc-md would delete the missing notes from GitHub and your other devices. **A backup of your notes counts as a different folder:** notes made since would be deleted, and newer texts replaced by the old ones. Disconnect first (Settings → Sync), put it back, then connect again. Then nothing is deleted, but a note that you changed since the backup gets the backup's text, on all devices, and the newer text is next to it as `… (conflict from …)`. Look at these copies before you delete any.
 
 ---
 
@@ -259,7 +301,7 @@ I had told you that Cancel and Disconnect stop syncing the moment you click. Tha
 
 **Checked:** fifteen new tests that press Disconnect in the middle of a sync or while the token is being removed; four failed before their fix. All 1188 frontend tests, the 138 Rust tests and the build pass. **Not checked:** the real app with a real token.
 
-**An independent review before the merge** found two gaps in this fix (closed in it) and four other problems, now #185 to #188. The one to know about: **do not put a different folder at the path of a synced vault** (rename the old one and make a new one with its name, for example). doc-md would take the missing notes for deleted ones and delete them from GitHub and your other devices (#188). They could be got back from the repository's history.
+**An independent review before the merge** found two gaps in this fix (closed in it) and four other problems, now #185 to #188. The one to know about: **do not put a different folder at the path of a synced vault** (rename the old one and make a new one with its name, for example). doc-md would take the missing notes for deleted ones and delete them from GitHub and your other devices (#188). They could be got back from the repository's history. (Fixed since: see #188 at the top of this file.)
 
 **Nothing left for you.** It reaches your PC, phone and Mac with their next build.
 

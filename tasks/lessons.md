@@ -301,3 +301,8 @@ While Sid was working, my runs of a test copy kept opening windows on the PC: a 
 
 ## 2026-12-28: A picture that is there in the tests may be blocked in the app
 No picture stored with the notes ever showed on Windows (#282), and nobody noticed: the tests run without a web view, so without its rules, and a blocked picture is only an empty place. **Rule:** what depends on the CSP or the asset protocol is looked at once in the built app on each system, and a test compares the rule with the address.
+
+## 2027-01-02: A name does not say that it is the same file
+For #188 sync kept a list of what the user deletes in doc-md, so that it need not ask about that. The list had names. Two reviews found seven ways in which a name on it belonged to another file by then (another folder at the vault's path, a note written anew, one put back as "Work 2"), and each time a note was lost without a question. I had closed the first three one by one before I saw that they were one fault. **Rule:** a record that lets something be deleted names the thing itself (its hash), not its place. And after the second fix of the same kind, stop and look for the common cause.
+
+**Rule:** what cannot be found out may cost a question, never a note. Write the safe side down for each "unknown" before coding.

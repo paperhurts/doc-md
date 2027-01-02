@@ -4,8 +4,8 @@
 
 Plan approved by Sid 2027-01-02. Branch `issue-188-folder-replaced` from `main` at `5560ad3`. No Rust. Includes #292 (one line, same place).
 
-**When it asks** (one pass, counted over the synced files that the repository still has):
-- none of them is here with the text it had, and at least 2 are missing; or
+**When it asks** (one pass, counted over the synced files that the repository still has; the final rules, after the reviews, are in `docs/MOBILE.md`):
+- in a vault of fewer than 10 files: none of them is here with the text it had, and at least 2 are missing; or
 - at least 5 are missing, and they are half or more; or
 - more than 100 are missing.
 - Once asked, it goes on asking while any of those is still missing, however few are left and also after a restart (a folder that is being copied back must not slip under the limit).
@@ -29,8 +29,11 @@ Plan approved by Sid 2027-01-02. Branch `issue-188-folder-replaced` from `main` 
 - [x] 4. The sync core: count, stop, remember the question, both answers; #292
 - [x] 5. The store: the question, the answer, deletes made in doc-md
 - [x] 6. Words (`describe.ts`), both screens, the strip, the phone's menu
-- [ ] 7. Independent review, all checks, each rule undone once
-- [ ] 8. Docs (README, CHANGELOG, MOBILE.md, PLAN, PROJECT_STATUS, `tasks/user.md`; also two stale lines there from 2026-12-26)
+- [x] 7a. First independent review (four readers, each finding checked by another one; 110 rules undone): three ways to lose notes without a question, fixed with failing tests first: an emptied folder that is then deleted in doc-md, a delete from before the vault was connected, missing notes that another device renames while the question is open. Also: the list of deletes became a journal in order, renames and moves included
+- [x] 7b. The automatic security check of the commits: with a folder in two spellings on GitHub, what was counted was not what was deleted. Fixed, failing test first
+- [x] 7c. Second independent review, of the new rules only (about 153,000 random runs, the app side, 18 rules that no test missed): 39 findings. Most ways to lose a note had one cause, the journal knew names only. It knows each file's text now. All fixed or, where it costs only a question too many, written down in `docs/MOBILE.md`
+- [x] 7d. Third independent check, of the reworked journal and rules: about 270,000 random runs with and without the fixes, the app side, and the rules undone. Found and fixed: a renamed note that another folder's file of the new name stood for, a file that was not shown as different, deletes forgotten when their folder could not be read, and the vault's id in the first seconds after a start. Older faults filed as #295 and #296
+- [x] 8. Docs (README, CHANGELOG, MOBILE.md, PLAN, PROJECT_STATUS, `tasks/user.md`; also two stale lines there from 2026-12-26)
 - [ ] 9. Sid's test, then push on her word
 
 ## 2027-01-01: #196, ⌘Q and signing out save what was typed last (the Mac half)
