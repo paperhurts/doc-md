@@ -11,7 +11,8 @@ Plan approved by Sid 2027-01-01. Branch `issue-196-save-before-quitting` from `m
 - [x] 5. Independent review: one real gap (a sign-out during the question of a ⌘Q never heard the "no"), seen in the real app and fixed; two moments in which a decision could be taken back, fixed, failing tests first; #288 and #289 filed
 - [x] 6. Docs, `tasks/user.md`, the Windows steps on #196
 - [x] Checked: 1,915 frontend and 269 Rust tests; no warnings for Windows or the iPhone; seven rules undone one by one: six caught, the seventh was not needed and is gone
-- [ ] Sid's test, her word to push, pull request, merged on her word
+- [x] Sid's test, in the test copy with made-up notes ("Test passed", 2027-01-01), the two buttons of the question included; pushed and opened as a pull request on her word
+- [ ] Merged on her word. #196 stays open for signing out of Windows
 
 ## 2026-12-26: #174, part 2: select several files on the computer, with Recently deleted
 
