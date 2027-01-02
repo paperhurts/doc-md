@@ -292,7 +292,7 @@ describe("the conflict notice", () => {
     click(button("Combine and sync"));
     await settle();
 
-    expect(noticeTarget.textContent).toContain("“Groceries” was edited on two devices. Both versions were kept.");
+    expect(noticeTarget.textContent).toContain("“Groceries” was different here and on GitHub. Both versions were kept.");
     const show = [...noticeTarget.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Show");
     click(show);
     await settle();

@@ -45,6 +45,7 @@
     photoBusy = false,
     ondeleted,
     onsettings,
+    onsync,
   }: {
     /** Start a new note (a checklist when true). Called inside the tap. */
     onnew: (checklist?: boolean) => void;
@@ -55,6 +56,8 @@
     /** Open Recently deleted (#174). */
     ondeleted: () => void;
     onsettings: () => void;
+    /** Open Settings on its Sync screen. */
+    onsync: () => void;
   } = $props();
 
   let photoPicker: PhotoPicker;
@@ -408,6 +411,10 @@
     onsettings={() => {
       drawerOpen = false;
       onsettings();
+    }}
+    onsync={() => {
+      drawerOpen = false;
+      onsync();
     }}
     onclose={() => (drawerOpen = false)}
   />

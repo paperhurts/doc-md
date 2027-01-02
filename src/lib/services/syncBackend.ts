@@ -166,15 +166,16 @@ export async function githubApi(
   return await invoke("github_api", { vault, method, path, body: body ?? null, etag: etag ?? null });
 }
 
-export async function syncScan(): Promise<LocalScan> {
-  if (!isTauri()) return mockFor(vault).scan();
-  return await invoke("sync_scan", { vault });
+/** Like `syncHash` and `syncLoadState`, also for the vault with this id, before sync is bound to it. */
+export async function syncScan(vaultId = vault): Promise<LocalScan> {
+  if (!isTauri()) return mockFor(vaultId).scan();
+  return await invoke("sync_scan", { vault: vaultId });
 }
 
 /** Blob SHA per path; a missing path is gone, `null` is a file that could not be read. */
-export async function syncHash(paths: string[]): Promise<Record<string, string | null>> {
-  if (!isTauri()) return mockFor(vault).hash(paths);
-  return await invoke("sync_hash", { vault, paths });
+export async function syncHash(paths: string[], vaultId = vault): Promise<Record<string, string | null>> {
+  if (!isTauri()) return mockFor(vaultId).hash(paths);
+  return await invoke("sync_hash", { vault: vaultId, paths });
 }
 
 export async function syncReadText(path: string): Promise<string | null> {
@@ -230,9 +231,9 @@ export async function syncDownloadBlob(
   return await invoke("sync_download_blob", { vault, sha, path, modified: wholeMs(modified), expect });
 }
 
-export async function syncLoadState(): Promise<string | null> {
-  if (!isTauri()) return mockFor(vault).loadState();
-  return await invoke("sync_load_state", { vault });
+export async function syncLoadState(vaultId = vault): Promise<string | null> {
+  if (!isTauri()) return mockFor(vaultId).loadState();
+  return await invoke("sync_load_state", { vault: vaultId });
 }
 
 export async function syncSaveState(state: string): Promise<void> {

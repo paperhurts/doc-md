@@ -16,6 +16,8 @@
  * - Without a base entry a file on one side only is new, never a delete.
  * - The branch is only moved forward (no force). If another device pushed
  *   first, the pass starts over.
+ * - If a large part of the files is missing here, nothing is changed anywhere
+ *   until the user has said whether they were deleted (`missing.ts`).
  */
 import { decodeUtf8, gitBlobSha } from "./gitBlob";
 import {
@@ -40,6 +42,8 @@ import {
   type TreeChange,
 } from "./github";
 import { merge3 } from "./merge3";
+import { agreedTo, countMissing, mustAsk, type MissingCount } from "./missing";
+import { whereNow } from "./ownChanges";
 import {
   MAX_FILE_BYTES,
   caseClashes,
@@ -52,6 +56,7 @@ import {
   pathProblem,
   plan,
   respellBase,
+  upTo,
   type Action,
 } from "./plan";
 import type {
@@ -179,6 +184,8 @@ interface LocalSide {
   remember: Pick<SyncState, "leftOut" | "unsure">;
   /** Paths of the last sync that are missing, which may not mean that they were deleted (`outOfSight`). */
   lostSight: RelPath[];
+  /** Where a file of the last sync went, as far as doc-md itself moved or deleted it until this scan. */
+  whereNow: ReturnType<typeof whereNow>;
 }
 
 const cannotSync = (local: LocalSide, path: RelPath) => local.excluded.has(path) || local.leftOut(path) !== undefined;
@@ -202,12 +209,6 @@ function insideAny(left: LeftOut, files: LocalFile[]): (path: RelPath) => string
     }
     return undefined;
   };
-}
-
-/** `a/b/c.md`: `a`, `a/b`, `a/b/c.md`. */
-function* upTo(path: RelPath): Generator<RelPath> {
-  for (let end = path.indexOf("/"); end !== -1; end = path.indexOf("/", end + 1)) yield path.slice(0, end);
-  yield path;
 }
 
 /** The last name in a path, for comparing. */
@@ -339,6 +340,8 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
   const toHash: RelPath[] = [];
 
   const found = await host.scan();
+  // At once: what is put back from here on is not in the scan, and has to be on the list as deleted
+  const went = whereNow(host.ownChanges());
   // What has a hidden name does not sync on any side (`isIgnoredPath`), and nobody needs to be told
   const left = found.leftOut.filter(({ why }) => why !== "hidden");
   // But where capitals do not count, a hidden `target` is where `Target` would have to be (#235)
@@ -404,7 +407,7 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
   const seen = found.files.map((file) => file.path).filter((path) => !isIgnoredPath(path));
   const folders = [...new Set(found.leftOut.map(({ path }) => folderOf(path)))];
   const remember = toRemember(found, vanished, state);
-  return { seen, folders, files, manifest, hashes, excluded, leftOut, remember, lostSight };
+  return { seen, folders, files, manifest, hashes, excluded, leftOut, remember, lostSight, whereNow: went };
 }
 
 interface RemoteSide {
@@ -453,16 +456,27 @@ async function readRemote(host: SyncHost, head: string | null, config: SyncConfi
   return readTree(await getTree(host, head), config);
 }
 
-/** Every path left out of this pass, on either side. Clashing names count on devices that cannot hold both. */
-function exclusions(local: LocalSide, remote: RemoteSide, config: SyncConfig): Map<RelPath, string> {
+/**
+ * Every path left out of this pass, on either side. Clashing names count on
+ * devices that cannot hold both, and are in here the way `spell` has them:
+ * before `spellAlike` has run, a folder that merely got other capitals on one
+ * side does not clash, and which of two stays is decided by the names to come.
+ */
+function exclusions(
+  local: LocalSide,
+  remote: RemoteSide,
+  config: SyncConfig,
+  spell: (path: RelPath) => RelPath = (path) => path,
+): Map<RelPath, string> {
   const out = new Map([...remote.excluded, ...local.excluded]);
   for (const path of remote.manifest.keys()) {
     const reason = local.leftOut(path);
     if (reason) out.set(path, reason);
   }
   if (config.caseInsensitive) {
-    const all = new Set([...local.manifest.keys(), ...remote.manifest.keys()]);
-    for (const path of caseClashes(all, (p) => local.manifest.has(p))) {
+    const here = new Set([...local.manifest.keys()].map(spell));
+    const all = new Set([...here, ...[...remote.manifest.keys()].map(spell)]);
+    for (const path of caseClashes(all, (p) => here.has(p))) {
       out.set(path, "another file has the same name in different capitals");
     }
   }
@@ -551,6 +565,7 @@ function blankResult(): PassResult {
     written: [],
     removed: [],
     putBackSettled: [],
+    ownChangesLeft: [],
   };
 }
 
@@ -661,14 +676,9 @@ async function runAttempt(
         "Nothing was changed here. Disconnect and connect again to start over.",
     );
   }
-  if (state.lastCommitSha && head && head !== state.lastCommitSha) {
-    if (!(await descendsFrom(host, state.lastCommitSha, head))) {
-      // The branch was rewritten, moved back, or the repository recreated.
-      // Forget the base: this pass runs as a first connect, where a file on
-      // one side only is new and nothing is deleted.
-      state = { ...state, base: {}, lastCommitSha: null, refEtag: null, settled: false };
-    }
-  }
+  // The branch was rewritten, moved back, or the repository recreated
+  const isOtherHistory =
+    !!state.lastCommitSha && !!head && head !== state.lastCommitSha && !(await descendsFrom(host, state.lastCommitSha, head));
 
   // An older doc-md called a pass settled although it had left out a note
   // renamed only in its capitals: look once at what the repository has (#262)
@@ -687,7 +697,9 @@ async function runAttempt(
     (state.waiting ?? []).every((path) => cannotSync(local, path)) &&
     sameManifest(without(local.manifest, local.excluded), baseHere)
   ) {
-    await host.saveState({ ...state, refEtag, hashes: local.hashes, ...local.remember });
+    await host.saveState({ ...state, refEtag, hashes: local.hashes, ...local.remember, asked: undefined });
+    result.missing = null;
+    result.ownChangesLeft = notDealtWith(state, local, (path) => local.excluded.has(path));
     result.excluded = toReport(new Map([...Object.entries(state.cannotHold ?? {}), ...local.excluded]), local);
     return "done";
   }
@@ -703,15 +715,55 @@ async function runAttempt(
 
   // --- what the repo has
   const remote = await readRemote(host, head, config);
-  if (await spellAlike(host, config, state, local, remote, head, result)) return "moved";
-  if (local.lostSight.length > 0) {
+
+  // Before anything is changed, here or there. What is counted has to be what
+  // the pass would delete further down, so it goes by the names of then
+  const inRepo = remote.files.map((file) => file.path);
+  const spell = oneSpelling(Object.keys(state.base), local.seen, inRepo, config.caseInsensitive, local.folders);
+  const noPart = exclusions(local, remote, config, spell);
+  const takesNoPart = (path: RelPath) => noPart.has(path) || noPart.has(spell(path));
+  const count = missingHere(state, local, remote, takesNoPart);
+  result.ownChangesLeft = notDealtWith(state, local, takesNoPart);
+  const { answer } = config;
+  if (mustAsk(count, state.asked === true, answer)) {
+    const { missing, of, stay, had, intact, onlyHere, changed } = count;
+    result.status = "missing";
+    result.missing = { missing, of, stay, had, intact, onlyHere, changed };
+    result.message =
+      `${missing.length} of ${of} files are missing here, ` +
+      `${onlyHere.length} are only here, ${changed.length} are different`;
+    result.excluded = toReport(noPart, local);
+    // It looks again at every pass: the files that are only here need not be
+    // read each time. The others stay unknown to the cache (see `written`)
+    const others = Object.entries(local.hashes).filter(([path]) => !(path in state.base));
+    await host.saveState({ ...state, hashes: { ...state.hashes, ...Object.fromEntries(others) }, asked: true });
+    return "done";
+  }
+  // An answer is carried out further down: until then, the question stands
+  if (!answer || (answer.kind === "delete" && count.missing.length === 0)) result.missing = null;
+
+  if (isOtherHistory) {
+    // Forget the base: this pass runs as a first connect, where a file on one
+    // side only is new and nothing is deleted, except what the user has said
+    const agreed = agreedTo(answer);
+    const base = Object.fromEntries(Object.entries(state.base).filter(([path]) => agreed(path)));
+    state = { ...state, base, lastCommitSha: null, refEtag: null, settled: false };
+  }
+
+  if (await spellAlike(host, config, state, local, remote, head, result, spell)) return "moved";
+  const forget = toForget(state, local, count, answer);
+  if (forget.length > 0) {
     // Nobody knows whether these were deleted. Forgotten, they count as new
     // in the repository, and come back from there. Not before here: a pass
     // that starts over has to find, and say, the same again
     const base = { ...state.base };
-    for (const path of local.lostSight) delete base[path];
-    state = { ...state, base, settled: false };
+    for (const path of forget) delete base[path];
+    state = { ...state, base, settled: false, asked: answer?.kind === "delete" ? state.asked : undefined };
+    // And on the disk, before the first of them is back: if the app ends in the
+    // middle, the next pass would take the others for deleted (#292)
+    await host.saveState(state);
   }
+  if (answer?.kind === "restore") result.missing = null;
   const excluded = exclusions(local, remote, config);
   result.excluded = toReport(excluded, local);
 
@@ -753,6 +805,7 @@ async function runAttempt(
   const outcome = await pushChanges(at);
   if (outcome === "moved") return "moved";
 
+  result.missing = null;
   await saveProgress(at, base);
   // One by one, and only what was compared: a note that could not be read, or
   // that is left for the next pass, still has its old base
@@ -766,9 +819,55 @@ async function runAttempt(
   return "done";
 }
 
+/** What doc-md itself deleted or moved, and this pass does nothing about: a later one has to know it still. */
+function notDealtWith(state: SyncState, local: LocalSide, takesNoPart: (path: RelPath) => boolean): RelPath[] {
+  return Object.keys(state.base).filter(
+    (path) => takesNoPart(path) && local.whereNow(path, state.base[path]) !== looseKey(path),
+  );
+}
+
+/** The synced files that are not here. Not those that take no part in the pass: it does not delete them either. */
+function missingHere(
+  state: SyncState,
+  local: LocalSide,
+  remote: RemoteSide,
+  takesNoPart: (path: RelPath) => boolean,
+): MissingCount {
+  const base = new Map(Object.entries(state.base).filter(([path]) => !takesNoPart(path)));
+  return countMissing(base, local.seen, local.manifest, remote.manifest, local.whereNow, state.asked === true);
+}
+
+/**
+ * The entries of the last sync that this pass must not go by: what is out of
+ * sight, unless it is known to have been deleted or moved. And if the missing
+ * files are to be brought back, every file that is not known to be here as it
+ * was: so none of them is deleted, and a file that only has the name of a synced
+ * one replaces nothing (both versions are kept), also when it can be read only
+ * later. What was deleted or moved on purpose is not undone by that answer. And
+ * what waits for its new name keeps its entry: nothing else says that it was
+ * renamed (#251).
+ */
+function toForget(
+  state: SyncState,
+  local: LocalSide,
+  { lost, intact, explained }: MissingCount,
+  answer: SyncConfig["answer"],
+): RelPath[] {
+  const agreed = agreedTo(answer);
+  local.lostSight = local.lostSight.filter((path) => !agreed(path) && !explained.has(path));
+  // None is gone any more: the folder is back, and what differs in it was edited here
+  if (answer?.kind !== "restore" || (lost === 0 && intact > 0)) return local.lostSight;
+  const changed = Object.entries(state.base)
+    .filter(([path, sha]) => local.manifest.get(path) !== sha && !explained.has(path))
+    .map(([path]) => path)
+    .filter((path) => local.excluded.get(path) !== LEFT_OUT.renamed);
+  local.lostSight = [...new Set([...local.lostSight, ...changed])];
+  return local.lostSight;
+}
+
 /**
  * Before anything is compared, both sides have to spell every name alike
- * (`oneSpelling`): one file would count as two otherwise, of which some disks
+ * (`spell`, from `oneSpelling`): one file would count as two otherwise, of which some disks
  * can hold one. So what was renamed on another device, in nothing but capitals,
  * is renamed here, and what was renamed here is in the repository.
  *
@@ -784,10 +883,9 @@ async function spellAlike(
   remote: RemoteSide,
   head: string | null,
   result: PassResult,
+  spell: (path: RelPath) => RelPath,
 ): Promise<boolean> {
   const { caseInsensitive } = config;
-  const inRepo = remote.files.map((file) => file.path);
-  const spell = oneSpelling(Object.keys(state.base), local.seen, inRepo, caseInsensitive, local.folders);
 
   // Here: folders first, so that what is in them is found under the new name
   const done = new Set<RelPath>();
@@ -892,6 +990,8 @@ async function saveProgress(at: Attempt, base: Manifest): Promise<void> {
     hashes,
     settled,
     ...(waiting.length > 0 && { waiting }),
+    // As long as the answer "delete" has not got through
+    ...(at.result.missing === undefined && at.state.asked && { asked: true }),
     cannotHold,
     ...at.local.remember,
   };
@@ -1197,6 +1297,8 @@ async function pushChanges(at: Attempt): Promise<AttemptOutcome> {
     );
     if (!(await updateRef(host, config.branch, commit))) return "moved";
 
+    // The deletions are in it, whatever becomes of the rest of the pass
+    at.result.missing = null;
     at.head = commit;
     at.refEtag = null; // The next pass reads the ref once and gets a fresh ETag
     at.remote = after;

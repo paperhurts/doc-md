@@ -1195,6 +1195,7 @@ describe("which files take part", () => {
       [`${at}goals/Q1.md`]: "one\n",
       [`${at}goals/2026/Q2.md`]: "two\n",
       [`${at}other/Q1.md`]: "another folder\n",
+      [`${at}other/Q4.md`]: "stays\n",
       [`${at}b.md`]: "beta\n",
     });
     // Another program renames `goals`. A note and one of the other folder's are deleted as well
@@ -1205,7 +1206,7 @@ describe("which files take part", () => {
     const result = ok(await sync(mac, "Mac"));
     expect(result.excluded).toEqual([{ path: hidden, reason: "hidden in doc-md because of its name" }]);
     ok(await sync(phone));
-    const kept = [`${at}goals/2026/Q2.md`, `${at}goals/Q1.md`, `${at}other/Q3.md`];
+    const kept = [`${at}goals/2026/Q2.md`, `${at}goals/Q1.md`, `${at}other/Q3.md`, `${at}other/Q4.md`];
     expect(github.paths()).toEqual([".gitattributes", ...kept]);
     expect(phone.paths()).toEqual(kept);
     expect(mac.paths()).toEqual(kept);
@@ -1214,7 +1215,7 @@ describe("which files take part", () => {
     expect(ok(await sync(mac, "Mac")).excluded).toEqual([]);
     for (const path of ["goals/Q1.md", "goals/2026/Q2.md"]) mac.remove(at + path);
     ok(await sync(mac, "Mac"));
-    expect(github.paths()).toEqual([".gitattributes", `${at}other/Q3.md`]);
+    expect(github.paths()).toEqual([".gitattributes", `${at}other/Q3.md`, `${at}other/Q4.md`]);
   });
 
   it("the preview of a first connect counts nothing in a folder that is left out", async () => {

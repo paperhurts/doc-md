@@ -11,7 +11,7 @@ import { searchIndex } from "../services/search";
 import { compareCards } from "../services/noteCards";
 import { isPinned, setFlag } from "../services/frontmatter";
 import { findEntry } from "../services/vaultTree";
-import { putBackPaths } from "../services/putBack";
+import { putBack } from "../services/putBack";
 import { looseKey } from "../sync/plan";
 import { dialogStore } from "./dialogs.svelte";
 
@@ -459,7 +459,7 @@ describe("deleteNotes with a folder", () => {
   it("sync hears of every single file that came back", async () => {
     const { ids } = await vaultStore.deleteNotes([INBOX]);
     await vaultStore.restoreNotes(ids);
-    const back = putBackPaths(V);
+    const back = putBack.get(V);
     for (const path of vaultStore.notes.map((n) => n.path).filter((path) => path.startsWith(INBOX))) {
       expect([...back]).toContain(looseKey(path.slice(V.length + 1).replace(/\\/g, "/")));
     }

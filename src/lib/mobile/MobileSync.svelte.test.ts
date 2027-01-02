@@ -164,7 +164,7 @@ describe("connecting", () => {
     expect(q('[data-testid="sync-status"]')?.textContent).toBe("Synced just now");
     expect(text()).toContain("sid/notes");
     expect(button("Sync now")).toBeDefined();
-    expect(text()).toContain("Edited on two devices");
+    expect(text()).toContain("Kept in two versions");
     const copy = button("Groceries (conflict from");
     expect(copy).toBeDefined();
 

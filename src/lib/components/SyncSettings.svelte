@@ -20,11 +20,13 @@
   import { vaultStore } from "../stores/vault.svelte";
   import { describePreview, describeTokenLeft, describeUnread } from "../sync/describe";
   import { defaultDeviceName } from "../services/platform";
+  import MissingFiles from "./MissingFiles.svelte";
 
   let { onopennote }: { onopennote: () => void } = $props();
 
   let repo = $state(syncStore.status.repo ?? "");
   let token = $state("");
+  let statusEl = $state<HTMLDivElement>();
 
   const pending = $derived(syncStore.pending);
   /** Connected and agreed to; not yet while "Checking…" is up (#180). */
@@ -138,7 +140,15 @@
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-3">
         <div class="min-w-0">
-          <div class="text-sm" style="color: {toneColor};" data-testid="sync-status">{summary.label}</div>
+          <div
+            bind:this={statusEl}
+            tabindex="-1"
+            class="text-sm outline-none"
+            style="color: {toneColor};"
+            data-testid="sync-status"
+          >
+            {summary.label}
+          </div>
           <div class="text-xs" style="color: var(--text-secondary);">{syncStore.status.repo}</div>
           {#if summary.detail}
             <div class="text-xs" style="color: var(--text-secondary);">{summary.detail}</div>
@@ -154,12 +164,14 @@
         </button>
       </div>
 
+      <MissingFiles place="computer" onfocuslost={() => statusEl?.focus()} />
+
       {#if syncStore.conflictCopies.length}
         <div>
-          <div class="text-sm" style="color: var(--text-primary);">Edited on two devices</div>
+          <div class="text-sm" style="color: var(--text-primary);">Kept in two versions</div>
           <p class="mb-1 text-xs" style="color: var(--text-secondary);">
-            Both versions were kept. Each copy holds the other device's version: compare, keep what
-            you want, then delete the copy.
+            These were different here and on GitHub. Each copy holds the other version: compare, keep
+            what you want, then delete the copy.
           </p>
           <ul class="space-y-1">
             {#each syncStore.conflictCopies as copy (copy.path)}

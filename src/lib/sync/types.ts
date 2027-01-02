@@ -6,6 +6,7 @@
  * file bytes) plus the vault store (so a pull can never race a save); in
  * tests and in browser mock mode it is an in-memory fake.
  */
+import type { OwnChange } from "./ownChanges";
 
 /** A vault-relative path with `/` separators, e.g. `inbox/Groceries.md`. */
 export type RelPath = string;
@@ -137,6 +138,12 @@ export interface SyncState {
    * just `arrived`, in which it may be now.
    */
   unsure?: { gone: RelPath[]; before: RelPath[]; arrived: Arrived[] };
+  /**
+   * The last pass stopped to ask about missing files (`MissingQuestion`), and
+   * nobody has answered. What is still missing is not to be taken for deleted,
+   * however little it is by now (#188).
+   */
+  asked?: boolean;
 }
 
 /** Something that a scan left out, and the one before did not. */
@@ -179,6 +186,13 @@ export interface SyncHost {
    */
   applyLocal(change: LocalChange, wanted?: () => boolean): Promise<ApplyResult>;
 
+  /**
+   * What doc-md itself has done to the files since the last pass that ended
+   * well, in order: deletes, renames and moves that were meant, so a pass does
+   * not ask about them (#188).
+   */
+  ownChanges(): readonly OwnChange[];
+
   loadState(): Promise<SyncState | null>;
   saveState(state: SyncState): Promise<void>;
 
@@ -205,6 +219,43 @@ export interface SyncConfig {
    * the path's `looseKey`: a pass may rename its folder, in capitals, on the way.
    */
   putBack?: ReadonlySet<string>;
+  /** What the user said about the missing files. Good for this pass only. */
+  answer?: MissingAnswer;
+}
+
+/**
+ * A large part of the synced files is missing here, and a pass has stopped for
+ * that, before it changed anything on either side (`missing.ts`, #188).
+ */
+export interface MissingQuestion {
+  /**
+   * The synced files that are not here. The repository still has them. None, if
+   * another device has renamed or deleted them all in the meantime, and what is
+   * here still looks like another folder.
+   */
+  missing: RelPath[];
+  /** How many synced files there are, with the missing ones. */
+  of: number;
+  /**
+   * How many of the missing ones were changed in the repository since the last
+   * sync. "Delete" does not delete these: an edit beats a delete.
+   */
+  stay: number;
+  /** How many files the last sync had, also those that the repository has no longer; without what was deleted in doc-md. */
+  had: number;
+  /** How many of them are here with the text they had, if under another name. */
+  intact: number;
+  /** Files here that the repository does not have: either answer sends them. */
+  onlyHere: RelPath[];
+  /** Files here whose text is not that of the last sync, nor the repository's. Either answer sends these too. */
+  changed: RelPath[];
+}
+
+export interface MissingAnswer {
+  /** Fetch them from the repository again, or delete them there, and so everywhere. */
+  kind: "restore" | "delete";
+  /** The question as it was shown: what the answer is about. */
+  question: MissingQuestion;
 }
 
 /** A note both devices edited in a way that could not be merged. */
@@ -228,6 +279,8 @@ export type PassStatus =
   | "rate-limited"
   /** Other devices kept pushing; gave up after a few tries. */
   | "busy"
+  /** Many files are missing here. Nothing was changed; it waits for an answer (`PassResult.missing`). */
+  | "missing"
   /** Anything else; see `message`. */
   | "error";
 
@@ -249,9 +302,21 @@ export interface PassResult {
   removed: RelPath[];
   /** Of `SyncConfig.putBack`: the paths on which both sides agree now, and the state says so. */
   putBackSettled: string[];
+  /**
+   * Files that took no part in this pass, though doc-md itself has deleted or
+   * moved them: a later one deals with them, and has to know that until then
+   * (`SyncHost.ownChanges`).
+   */
+  ownChangesLeft: RelPath[];
+  /**
+   * For "missing": what to ask. null: there is nothing to ask, or the answer
+   * has been carried out. Not there: the pass ended before it could tell, or
+   * before it had done so; whatever was asked before still is.
+   */
+  missing?: MissingQuestion | null;
   /** For "rate-limited": when to try again, ms since the epoch. */
   retryAt?: number;
-  /** For "error", "auth", "offline": a line for the status row and the log. Never contains note text. */
+  /** For every status but "ok": a line for the status row and the log. Never contains note text. */
   message?: string;
 }
 

@@ -17,7 +17,7 @@
     startOnSync = false,
   }: {
     onclose: () => void;
-    /** Open straight on the Sync screen (from the conflict notice or the menu). */
+    /** Open straight on the Sync screen (from a sync notice or the menu). */
     startOnSync?: boolean;
   } = $props();
 

@@ -256,6 +256,7 @@
   --bg-surface: #ff0000;
   --text-primary: #000000;
   --text-secondary: #000000;
+  --error: #000000; /* the usual red cannot be read on red */
   --accent: #ff0000;
   --accent-hover: #cc0000;
   --accent-subtle: rgba(255, 0, 0, 0.15);

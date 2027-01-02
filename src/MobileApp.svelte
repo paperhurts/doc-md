@@ -97,7 +97,7 @@
 
   const note = $derived(vaultStore.activeFile);
   let settingsOpen = $state(false);
-  /** Open Settings straight on its Sync screen (from the conflict notice). */
+  /** Open Settings straight on its Sync screen (from a sync notice, or the menu while sync needs an answer). */
   let settingsOnSync = $state(false);
   /** The Recently deleted screen (#174). */
   let deletedOpen = $state(false);
@@ -206,6 +206,7 @@
       {photoBusy}
       ondeleted={() => (deletedOpen = true)}
       onsettings={() => openSettings()}
+      onsync={() => openSettings(true)}
     />
   </div>
 

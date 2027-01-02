@@ -2,7 +2,7 @@
  * Words for the sync status row (phone and desktop). Pure, so every state is
  * tested: this is the only place the user learns what sync is doing.
  */
-import type { PassResult, SyncPreview } from "./types";
+import type { MissingAnswer, MissingQuestion, PassResult, SyncPreview } from "./types";
 
 /** The ways a vault's connection can be unknown (`SyncStatusInfo.keychain`, without "ok"). */
 export type Unread = "failed" | "refused" | "waiting" | "unasked";
@@ -42,6 +42,10 @@ export interface SyncSnapshot {
    * will keep failing until something is done about them.
    */
   writeProblems?: string[];
+  /** Many files are missing here, and nothing syncs until the user has said what about them (#188). */
+  question?: MissingQuestion | null;
+  /** The answer to that which is being carried out. */
+  answering?: MissingAnswer["kind"] | null;
   now: number;
 }
 
@@ -100,6 +104,18 @@ export function describeSync(snapshot: SyncSnapshot): SyncSummary {
     return { label: "Not connected", tone: "off" };
   }
 
+  if (snapshot.answering) {
+    return { label: snapshot.answering === "restore" ? "Bringing files back…" : "Deleting files…", tone: "busy" };
+  }
+  // Before "Syncing…": passes go on looking, and it stays true meanwhile. Not
+  // before a refused token: without one, no answer can be carried out
+  if (snapshot.question && lastResult?.status !== "auth") {
+    return {
+      label: "Sync needs an answer",
+      tone: "error",
+      detail: `${missingOf(snapshot.question)} here. Nothing syncs until you choose what to do.`,
+    };
+  }
   if (snapshot.syncing) return { label: "Syncing…", tone: "busy" };
 
   if (lastResult) {
@@ -128,6 +144,7 @@ export function describeSync(snapshot: SyncSnapshot): SyncSummary {
           tone: "error",
           detail: lastResult.message ?? "Something went wrong. It will try again.",
         };
+      case "missing": // `question`, above
       case "ok":
         break;
     }
@@ -194,6 +211,140 @@ export function describeUnread(
 /** What both Sync screens say while a disconnected vault's token could not be removed (`syncStore.tokenLeft`). */
 export function describeTokenLeft(reason: string, place: "computer" | "phone"): string {
   return `Nothing syncs any more, but the token is still on this ${place}. doc-md tries to remove it again the next time it starts. (${reason})`;
+}
+
+/** "412 of 757 files are missing", "All 30 files are missing", "1 of 30 files is missing". */
+function missingOf({ missing, of, intact }: MissingQuestion): string {
+  const n = missing.length;
+  if (n === 0) return `${intact > 0 ? "Some of the" : "The"} synced files are not`;
+  if (of === 1) return "The only synced file is missing";
+  if (n === of) return n === 2 ? "Both files are missing" : `All ${n} files are missing`;
+  return `${n} of ${of} files ${n === 1 ? "is" : "are"} missing`;
+}
+
+/** One of the two answers to `MissingText`. */
+export interface MissingChoice {
+  label: string;
+  /** What it does, under the button. */
+  note: string;
+  /** What to ask before it is done; null: it does nothing that needs asking. */
+  confirm: { text: string; ok: string } | null;
+}
+
+/** The words of the question about missing files (#188). */
+export interface MissingText {
+  headline: string;
+  body: string;
+  /** What to do when neither answer is right; "" on a phone, whose folder cannot be another one. */
+  hint: string;
+  restore: MissingChoice;
+  /** null: there is nothing to delete. GitHub has none of the missing files any more, or they were all changed there. */
+  remove: MissingChoice | null;
+}
+
+/**
+ * The question that both Sync screens ask when many files are missing. Nobody
+ * has to know what sync would do: each answer says what happens to the files
+ * here, on GitHub and on the other devices, and how many that are.
+ */
+export function describeMissing(question: MissingQuestion, place: "computer" | "phone"): MissingText {
+  const n = question.missing.length;
+  const isPhone = place === "phone";
+  const where = isPhone ? "this phone" : "this folder";
+  const files = count(n, "file");
+  const [they, were, them] = n === 1 ? ["It", "was", "it"] : ["They", "were", "them"];
+
+  // Either answer sends what is here. What it does to the files on GitHub is not the same
+  const extra = question.onlyHere.length;
+  const changed = question.changed.length;
+  const uploads = count(extra + changed, "file");
+  const added =
+    extra === 0
+      ? ""
+      : ` ${count(extra, "file")} here that GitHub does not have ${extra === 1 ? "is uploaded, and comes" : "are uploaded, and come"} to your other devices.`;
+  const different = `${count(changed, "file")} that ${changed === 1 ? "is" : "are"} different here`;
+  const kept = changed === 0 ? "" : ` Of ${different}, both versions are kept.`;
+  const replace =
+    changed === 1
+      ? "replaces the one on GitHub, unless it was changed there too"
+      : "replace those on GitHub, unless they were changed there too";
+  const replaced = changed === 0 ? "" : ` ${different} ${replace}: then both versions are kept.`;
+  const ofThem = extra > 0 ? `${changed} of them` : changed === 1 ? "It" : "They";
+  // What was edited on another device is not deleted (`plan.ts`)
+  const { stay, had, intact } = question;
+  const deleted = count(n - stay, "file");
+  const except =
+    stay === 0
+      ? ""
+      : stay === 1
+        ? " 1 of them was changed on another device since then: it stays there, and comes back here."
+        : ` ${stay} of them were changed on another device since then: they stay there, and come back here.`;
+  const asBefore =
+    intact === 0
+      ? "None of the synced files is here as it was"
+      : `Only ${intact} of the ${had} synced files ${intact === 1 ? "is here as it was" : "are here as they were"}`;
+
+  const asUsual = "Nothing that you changed here is overwritten. Then sync goes on as usual.";
+  const upload = extra + changed === 0 ? "" : `, and upload ${uploads} from it to GitHub and your other devices`;
+  // On a computer always: files that are brought back to the place of a drive
+  // that is not connected make an older copy of the ones on the drive (#293)
+  const caution = isPhone ? "" : " If a drive is not connected, or this is the wrong folder, press Cancel.";
+  const hint = isPhone
+    ? ""
+    : "Wrong drive or folder? Then choose nothing: connect the right drive, or put the folder back, and press Sync now.";
+
+  if (n === 0) {
+    return {
+      headline: isPhone ? `${missingOf(question)} on this phone` : "This may not be the folder that was synced",
+      body: `${asBefore}, and GitHub does not have the missing ones under those names any more. Until you choose, nothing syncs on this ${place}.`,
+      hint,
+      restore: {
+        label: `Sync ${where}`,
+        note: `Downloads what is on GitHub now. Only what you deleted in doc-md yourself is deleted there. ${asUsual}${added}${kept}`,
+        confirm: { text: `Download what is on GitHub to ${where}${upload}?${caution}`, ok: "Download and upload" },
+      },
+      remove: null,
+    };
+  }
+  return {
+    headline: `${missingOf(question)} from ${where}`,
+    body: `${they} ${were} here at the last sync, and GitHub still has ${them}. Until you choose, nothing syncs on this ${place}.`,
+    hint,
+    restore: {
+      label: n === 1 ? "Bring it back" : "Bring them back",
+      note: `Downloads ${them} from GitHub again, and deletes ${them} nowhere. ${asUsual}${added}${kept}`,
+      confirm:
+        isPhone && !upload
+          ? null
+          : { text: `Bring ${files} back to ${where}${upload}?${caution}`, ok: upload ? "Bring back and upload" : "Bring back" },
+    },
+    remove:
+      n === stay
+        ? null
+        : {
+            label: n === 1 ? "Delete it everywhere" : "Delete them everywhere",
+            note: `Only if you deleted ${them} yourself. ${n === 1 ? "It is" : "They are"} deleted from GitHub and from your other devices too.${except}${added}${replaced}`,
+            confirm: {
+              text:
+                `Delete ${deleted} from GitHub and from all your devices${upload && `, and upload ${uploads} from ${where}`}?` +
+                `${changed === 0 ? "" : ` ${ofThem} ${replace}.`} ` +
+                "Your other devices keep deleted notes in Recently deleted for 30 days, but not pictures and other files.",
+              ok: `Delete ${deleted}`,
+            },
+          },
+  };
+}
+
+/** Why the question is still there after an answer (`syncStore.answerProblem`). `result`: the pass that had it. */
+export function describeUnanswered(result: PassResult | null): string {
+  if (result?.status === "missing") {
+    return "More has changed since then. Look at the numbers again, and choose once more.";
+  }
+  // Sync tries again, but without the answer: that was for one pass only
+  const why = result?.message?.replace(/ It will try again\.$/, "");
+  // No other answer helps against a token that GitHub does not take
+  const next = result?.status === "auth" ? "" : " Choose again to have another try.";
+  return `That could not be finished.${why ? ` (${why})` : ""}${next}`;
 }
 
 /** One line for the log about a finished pass. File counts only, never names or text. */
@@ -300,7 +451,7 @@ export function conflictNoticeText(paths: string[]): string {
   const unique = [...new Set(paths)];
   if (unique.length === 0) return "";
   if (unique.length === 1) {
-    return `“${noteTitle(unique[0])}” was edited on two devices. Both versions were kept.`;
+    return `“${noteTitle(unique[0])}” was different here and on GitHub. Both versions were kept.`;
   }
-  return `${unique.length} notes were edited on two devices. Both versions of each were kept.`;
+  return `${unique.length} notes were different here and on GitHub. Both versions of each were kept.`;
 }

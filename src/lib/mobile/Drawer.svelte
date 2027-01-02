@@ -12,6 +12,7 @@
     onfilter,
     ondeleted,
     onsettings,
+    onsync,
     onclose,
   }: {
     open: boolean;
@@ -22,6 +23,8 @@
     /** Open Recently deleted (#174). */
     ondeleted: () => void;
     onsettings: () => void;
+    /** Open Settings on its Sync screen. */
+    onsync: () => void;
     onclose: () => void;
   } = $props();
 
@@ -100,12 +103,12 @@
         <button
           type="button"
           class="sheet-row drawer-sync"
-          disabled={syncStore.syncing}
-          onclick={() => syncStore.syncNow()}
+          disabled={syncStore.syncing && !syncStore.question}
+          onclick={() => (syncStore.question ? onsync() : syncStore.syncNow())}
         >
           <Icon name="sync" />
           <span class="drawer-sync-text">
-            <span>Sync now</span>
+            <span>{syncStore.question ? "Sync" : "Sync now"}</span>
             <span class="drawer-sync-status" data-tone={syncStore.summary.tone}>{syncStore.summary.label}</span>
           </span>
         </button>

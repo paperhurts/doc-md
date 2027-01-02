@@ -36,7 +36,8 @@ import {
 import { legalPath, sanitizeTitle, timestampName, uniqueFileName } from "../services/noteNames";
 import { createFree, saveNote } from "../services/noteSave";
 import { compareCards, isBlankNote } from "../services/noteCards";
-import { putBackPaths, rememberPutBack } from "../services/putBack";
+import { putBack } from "../services/putBack";
+import { ownChanges, type Deleted } from "../services/ownChanges";
 import { childNames, collectNotes, dirAsOnDisk, findEntry, type NoteFile } from "../services/vaultTree";
 import { loadSession, saveSession } from "../services/session";
 import { syncDelete, syncDownloadBlob, syncRespell, syncWriteText } from "../services/syncBackend";
@@ -778,7 +779,7 @@ class VaultStore {
       await this.enqueue(async () => {
         // A new note may have been saved, and got its final name, just now
         path = note?.path ?? path;
-        if (!note?.draft) whole = await deleteFile(path);
+        if (!note?.draft) whole = await this.takingAway([path], () => deleteFile(path), () => [{ stays: false, id: null }]);
         if (!isNew) this.closeDeleted(path);
       }, path);
     } catch (e) {
@@ -810,6 +811,41 @@ class VaultStore {
     this.indexVersion++;
     await this.refreshTree();
     this.announceChange();
+  }
+
+  /**
+   * Delete files or folders that the user has said are to go, and have sync
+   * know that it was the user (`ownChanges`). `ended` tells from the answer
+   * what became of each; after an error, all of it is still there.
+   */
+  private async takingAway<T>(
+    paths: string[],
+    remove: (paths: string[]) => Promise<T>,
+    ended: (answer: T) => Deleted[],
+  ): Promise<T> {
+    const { vault } = this;
+    const inVault = paths.map((path) => (vault && toRelative(vault.path, path)) ?? "");
+    const noteDown = vault ? await ownChanges.deleting(vault.path, inVault) : () => {};
+    try {
+      const answer = await remove(paths);
+      noteDown(ended(answer));
+      return answer;
+    } catch (e) {
+      noteDown(paths.map(() => ({ stays: true })));
+      throw e;
+    }
+  }
+
+  /**
+   * On the write queue, before files or folders are renamed or moved. To be
+   * called with what was: then sync knows that it was doc-md (`ownChanges`).
+   */
+  private async moving(paths: string[]): Promise<(moves: [from: string, to: string][]) => void> {
+    const { vault } = this;
+    if (!vault) return () => {};
+    const inVault = (path: string) => toRelative(vault.path, path) ?? "";
+    const noteDown = await ownChanges.moving(vault.path, paths.map(inVault));
+    return (moves) => noteDown(moves.map(([from, to]) => [inVault(from), inVault(to)]));
   }
 
   /**
@@ -906,7 +942,12 @@ class VaultStore {
       if (move.length === 0) return;
 
       let trouble = "";
-      const answers = await deletedPut(move.map(({ path }) => path)).catch((e) => {
+      const answers = await this.takingAway(
+        move.map(({ path }) => path),
+        (paths) => deletedPut(paths),
+        // What was gone by then was not deleted here
+        (answers) => move.map((_, i) => (answers[i]?.done ? { stays: false, id: answers[i].done } : { stays: true })),
+      ).catch((e) => {
         console.error("[vault] deleting failed:", e);
         trouble = reason(e);
         return [];
@@ -938,7 +979,10 @@ class VaultStore {
     const answers = await this.enqueue(async () => {
       const answers = await deletedRestore(ids);
       // In the same step, so no sync pass can act on the notes before it knows
-      if (vault) rememberPutBack(vault.path, answers.flatMap((answer) => answer.files));
+      if (vault) {
+        putBack.add(vault.path, answers.flatMap((answer) => answer.files));
+        ownChanges.putBack(vault.path, ids.filter((_, i) => answers[i]?.done));
+      }
       return answers;
     }).catch((e) => {
       console.error("[vault] putting back failed:", e);
@@ -973,7 +1017,11 @@ class VaultStore {
         oldPath = openFile?.path ?? oldPath;
         // Not on disk yet: only the name it will be saved under changes
         onDisk = !openFile?.draft;
-        if (onDisk) await renameFile(oldPath, newPath);
+        if (onDisk) {
+          const noteDown = await this.moving([oldPath]);
+          await renameFile(oldPath, newPath);
+          noteDown([[oldPath, newPath]]);
+        }
         this.followMove(oldPath, newPath);
         if (openFile?.draft) {
           openFile.titled = true;
@@ -1058,8 +1106,12 @@ class VaultStore {
     const failed: { path: string; why: string }[] = [];
     const wanted = [...new Set(paths)].filter((path) => pathKey(dirname(path)) !== pathKey(folder));
     await this.enqueue(async () => {
+      const fails = (path: string, e: unknown) => {
+        console.error("[vault] not moved:", e);
+        failed.push({ path, why: reason(e) });
+      };
+      const ready: string[] = [];
       for (const from of wanted) {
-        const to = joinPath(folder, basename(from));
         try {
           if (rootAmong(new Set([pathKey(from)]), folder) !== null) throw new Error("a folder cannot go into itself");
           // Possible on a Mac and on Linux; `basename` would take a part of the name for all of it
@@ -1070,15 +1122,25 @@ class VaultStore {
             file.typing?.();
             await this.persist(file);
           }
+          ready.push(from);
+        } catch (e) {
+          fails(from, e);
+        }
+      }
+      // Once for all of them, and not before the last one was written
+      const noteDown = await this.moving(ready);
+      for (const from of ready) {
+        const to = joinPath(folder, basename(from));
+        try {
           await renameFile(from, to);
         } catch (e) {
-          console.error("[vault] not moved:", e);
-          failed.push({ path: from, why: reason(e) });
+          fails(from, e);
           continue;
         }
         this.followMove(from, to);
         moves.push([from, to]);
       }
+      noteDown(moves);
     }, ...paths);
     if (moves.length > 0) {
       await this.reindexMoved(moves);
@@ -1373,7 +1435,7 @@ class VaultStore {
       if (change.kind === "delete") {
         if (this.isAwaited(path)) return "skipped";
         // Put back here since the pass looked: the next pass sends it
-        if (putBackPaths(vault.path).has(looseKey(change.path))) return "skipped";
+        if (putBack.get(vault.path).has(looseKey(change.path))) return "skipped";
         // A note is kept in Recently deleted for a while, here as well (#174)
         const keep = isNotePath(change.path) && !change.moved;
         return (await syncDelete(change.path, change.expect, keep)) ? "applied" : "skipped";
