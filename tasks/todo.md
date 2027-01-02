@@ -12,7 +12,7 @@ Plan approved by Sid 2027-01-01. Branch `issue-196-save-before-quitting` from `m
 - [x] 6. Docs, `tasks/user.md`, the Windows steps on #196
 - [x] Checked: 1,915 frontend and 269 Rust tests; no warnings for Windows or the iPhone; seven rules undone one by one: six caught, the seventh was not needed and is gone
 - [x] Sid's test, in the test copy with made-up notes ("Test passed", 2027-01-01), the two buttons of the question included; pushed and opened as a pull request on her word
-- [ ] Merged on her word. #196 stays open for signing out of Windows
+- [x] Merged on her word as pull request #290 (2027-01-02); the test copy and its made-up notes deleted on her word. #196 stays open for signing out of Windows
 
 ## 2026-12-26: #174, part 2: select several files on the computer, with Recently deleted
 
