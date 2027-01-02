@@ -31,6 +31,8 @@
   let graphOpen = $state(false);
   let paletteOpen = $state(false);
   let settingsOpen = $state(false);
+  /** Open Settings where its Sync section is (from the sync status and the sync notices). */
+  let settingsOnSync = $state(false);
   let deletedOpen = $state(false);
   let initialized = false;
 
@@ -68,6 +70,11 @@
   $effect(() => {
     applyUiZoom(settingsStore.settings.uiZoom);
   });
+
+  function openSettings(onSync = false) {
+    settingsOnSync = onSync;
+    settingsOpen = true;
+  }
 
   function zoomBy(delta: number) {
     // Inner clamp normalizes an out-of-range stored value before stepping.
@@ -116,7 +123,8 @@
     }
     if ((e.ctrlKey || e.metaKey) && e.key === ",") {
       e.preventDefault();
-      settingsOpen = !settingsOpen;
+      if (settingsOpen) settingsOpen = false;
+      else openSettings();
     }
   }
 </script>
@@ -163,7 +171,7 @@
             : syncStore.summary.tone === 'warn'
               ? 'var(--warning, #d97706)'
               : 'var(--text-secondary)'}; border: 1px solid var(--border);"
-          onclick={() => (settingsOpen = true)}
+          onclick={() => openSettings(true)}
           title={syncStore.summary.detail ?? (syncStore.status.repo ? `Sync with ${syncStore.status.repo}` : "Sync")}
           data-testid="sync-chip"
         >
@@ -187,8 +195,8 @@
 </main>
 
 <SearchModal open={searchOpen} onclose={() => (searchOpen = false)} />
-<CommandPalette open={paletteOpen} onclose={() => (paletteOpen = false)} onsearch={() => { paletteOpen = false; searchOpen = true; }} ongraph={() => { paletteOpen = false; graphOpen = true; }} onsettings={() => { paletteOpen = false; settingsOpen = true; }} ondeleted={() => { paletteOpen = false; deletedOpen = true; }} />
-<SettingsPanel open={settingsOpen} onclose={() => (settingsOpen = false)} />
+<CommandPalette open={paletteOpen} onclose={() => (paletteOpen = false)} onsearch={() => { paletteOpen = false; searchOpen = true; }} ongraph={() => { paletteOpen = false; graphOpen = true; }} onsettings={() => { paletteOpen = false; openSettings(); }} ondeleted={() => { paletteOpen = false; deletedOpen = true; }} />
+<SettingsPanel open={settingsOpen} startOnSync={settingsOnSync} onclose={() => (settingsOpen = false)} />
 <KeepImportDialog />
 {#if deletedOpen}
   <RecentlyDeleted onclose={() => (deletedOpen = false)} />
@@ -196,10 +204,10 @@
 <DialogHost />
 <ZoomIndicator />
 
-<!-- What was just deleted, with Undo; and a sync that kept two versions of a note: wherever the user is -->
+<!-- What was just deleted, with Undo; and what sync has to say (two versions kept, an answer needed): wherever the user is -->
 <div class="notice-dock">
   <DeletedNotice />
-  <SyncNotice onshow={() => (settingsOpen = true)} />
+  <SyncNotice onshow={() => openSettings(true)} />
 </div>
 
 {#if graphOpen}

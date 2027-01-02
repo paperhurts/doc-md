@@ -1,9 +1,13 @@
 <script lang="ts">
   /**
-   * Shown after a sync that had to keep two versions of a note (#21): the
-   * same lines were edited on two devices, so neither version was chosen.
-   * "Show" leads to the list of conflict copies in Settings → Sync.
-   * Used by both shells; it renders nothing when there is nothing to say.
+   * What sync has to tell the user, wherever in the app they are. "Show" leads
+   * to Settings → Sync. Used by both shells; it renders nothing when there is
+   * nothing to say.
+   *
+   * - Many files are missing here, and nothing syncs until the user has said
+   *   whether they were deleted (#188). It stays for as long as that is so.
+   * - A sync had to keep two versions of a note (#21): the same lines were
+   *   edited on two devices, so neither version was chosen.
    */
   import { syncStore } from "../stores/sync.svelte";
   import { conflictNoticeText } from "../sync/describe";
@@ -13,6 +17,12 @@
   const text = $derived(conflictNoticeText(syncStore.notice.map((c) => c.path)));
 </script>
 
+{#if syncStore.question && !syncStore.answering}
+  <div class="sync-notice" role="status" data-testid="sync-question-notice">
+    <span class="sync-notice-text">Many files are missing here. Nothing syncs until you choose what to do.</span>
+    <button type="button" class="sync-notice-btn" onclick={onshow}>Show</button>
+  </div>
+{/if}
 {#if text}
   <div class="sync-notice" role="status">
     <span class="sync-notice-text">{text}</span>

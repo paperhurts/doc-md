@@ -1,5 +1,38 @@
 # Session scratchpad
 
+## 2027-01-02: #188, sync asks before it deletes a large part of the notes
+
+Plan approved by Sid 2027-01-02. Branch `issue-188-folder-replaced` from `main` at `5560ad3`. No Rust. Includes #292 (one line, same place).
+
+**When it asks** (one pass, counted over the synced files that the repository still has):
+- none of them is here with the text it had, and at least 2 are missing; or
+- at least 5 are missing, and they are half or more; or
+- more than 100 are missing.
+- Once asked, it goes on asking while any of those is still missing, however few are left and also after a restart (a folder that is being copied back must not slip under the limit).
+- Not counted: what was deleted in doc-md itself since the last sync (it has asked already, and they are in Recently deleted), what was moved or renamed (same text under a new name), what is left out (links, iCloud).
+- Counted: what sync "lost sight of". Otherwise another folder with a `.git` in it gets no question.
+
+**While it waits:** nothing is uploaded, downloaded or deleted. The passes go on looking, so if the right folder is back, sync carries on by itself.
+
+**The answers** (each is good for one pass, the one that starts next):
+- "Bring them back": forgets the record of every missing file, shown or not, and of every file here with another text. So nothing is deleted, and a note of the same name in the other folder becomes a conflict copy and replaces nothing. The shorter record is saved before the first file is written (#292).
+- "Delete them everywhere": only for the files that were shown, after one more careful question. The rule is then applied to the rest.
+- Files that are only here are uploaded by both. The card says how many; if there are some that it did not show, it asks again.
+
+**On the screens:** a card in both Sync screens, what each button does under it; the strip with "Show" for as long as the question is open; the phone's menu row leads to the card. On a computer also: wrong drive or folder? Put the right one back, no need to choose. Disconnect is not offered: it would cost the right folder its token.
+
+**Left out on purpose, goes into `docs/MOBILE.md`:** a loss below the limits still syncs as a deletion; a vault with a single note; a lost sync record; an older copy of the vault (#293, next).
+
+- [x] 1. Read the sync core, the store, both screens
+- [x] 2. Failing tests (`src/lib/sync/missing.test.ts`): another folder with 30 and with 2 notes, an emptied folder
+- [x] 3. Design checked by five independent readers; their findings are in the rules above
+- [x] 4. The sync core: count, stop, remember the question, both answers; #292
+- [x] 5. The store: the question, the answer, deletes made in doc-md
+- [x] 6. Words (`describe.ts`), both screens, the strip, the phone's menu
+- [ ] 7. Independent review, all checks, each rule undone once
+- [ ] 8. Docs (README, CHANGELOG, MOBILE.md, PLAN, PROJECT_STATUS, `tasks/user.md`; also two stale lines there from 2026-12-26)
+- [ ] 9. Sid's test, then push on her word
+
 ## 2027-01-01: #196, ⌘Q and signing out save what was typed last (the Mac half)
 
 Plan approved by Sid 2027-01-01. Branch `issue-196-save-before-quitting` from `main` at `7a36ef9`. Windows sign-out is a part of its own, for a session on the PC; #196 stays open for it.

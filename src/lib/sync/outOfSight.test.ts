@@ -216,7 +216,9 @@ describe("a folder that is hidden or linked while more than that happens (#252)"
   });
 
   it("the same, and notes that were deleted elsewhere in the vault: those are deleted", async () => {
-    const devices = await inStep({ ...GOALS, "old/o.md": "o\n", "Keep/one.md": "1\n", "Keep/two.md": "2\n" }, WINDOWS);
+    // Enough that stays here, or sync would ask first (#188)
+    const stay = Object.fromEntries(["3", "4", "5", "6", "two"].map((name) => [`Keep/${name}.md`, `${name}\n`]));
+    const devices = await inStep({ ...GOALS, "old/o.md": "o\n", "Keep/one.md": "1\n", ...stay }, WINDOWS);
     const { github, pc, leaves } = devices;
     goalsAway(pc);
     pc.remove("work/b.md");
@@ -224,7 +226,7 @@ describe("a folder that is hidden or linked while more than that happens (#252)"
     for (const path of ["a.md", "old/o.md", "Keep/one.md"]) pc.remove(path);
     leaves([{ path: "Jobs/target", why: "hidden" }]);
     await lastRounds(devices);
-    expect(github.paths()).toEqual([".gitattributes", "Jobs/b.md", "Keep/two.md", ...goals]);
+    expect(github.paths()).toEqual([".gitattributes", "Jobs/b.md", ...Object.keys(stay), ...goals]);
   });
 
   it.each([WINDOWS, LINUX])("a note deleted from a folder in capitals, beside a folder that has just been hidden: deleted", async (system) => {

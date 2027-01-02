@@ -137,6 +137,12 @@ export interface SyncState {
    * just `arrived`, in which it may be now.
    */
   unsure?: { gone: RelPath[]; before: RelPath[]; arrived: Arrived[] };
+  /**
+   * The last pass stopped to ask about missing files (`MissingQuestion`), and
+   * nobody has answered. What is still missing is not to be taken for deleted,
+   * however little it is by now (#188).
+   */
+  asked?: boolean;
 }
 
 /** Something that a scan left out, and the one before did not. */
@@ -179,6 +185,13 @@ export interface SyncHost {
    */
   applyLocal(change: LocalChange, wanted?: () => boolean): Promise<ApplyResult>;
 
+  /**
+   * What the user has deleted in doc-md itself since the last pass that ended
+   * well, folders too, each as its `looseKey`: that was meant, so a pass does
+   * not ask about it (#188).
+   */
+  takenAway(): ReadonlySet<string>;
+
   loadState(): Promise<SyncState | null>;
   saveState(state: SyncState): Promise<void>;
 
@@ -205,6 +218,28 @@ export interface SyncConfig {
    * the path's `looseKey`: a pass may rename its folder, in capitals, on the way.
    */
   putBack?: ReadonlySet<string>;
+  /** What the user said about the missing files. Good for this pass only. */
+  answer?: MissingAnswer;
+}
+
+/**
+ * A large part of the synced files is missing here, and a pass has stopped for
+ * that, before it changed anything on either side (`missing.ts`, #188).
+ */
+export interface MissingQuestion {
+  /** The synced files that are not here. The repository still has them. */
+  missing: RelPath[];
+  /** How many synced files there are, with the missing ones. */
+  of: number;
+  /** Files here that are not in the repository, or not with this text: either answer sends them. */
+  onlyHere: RelPath[];
+}
+
+export interface MissingAnswer {
+  /** Fetch them from the repository again, or delete them there, and so everywhere. */
+  kind: "restore" | "delete";
+  /** The question as it was shown: what the answer is about. */
+  question: MissingQuestion;
 }
 
 /** A note both devices edited in a way that could not be merged. */
@@ -228,6 +263,8 @@ export type PassStatus =
   | "rate-limited"
   /** Other devices kept pushing; gave up after a few tries. */
   | "busy"
+  /** Many files are missing here. Nothing was changed; it waits for an answer (`PassResult.missing`). */
+  | "missing"
   /** Anything else; see `message`. */
   | "error";
 
@@ -249,9 +286,15 @@ export interface PassResult {
   removed: RelPath[];
   /** Of `SyncConfig.putBack`: the paths on which both sides agree now, and the state says so. */
   putBackSettled: string[];
+  /**
+   * For "missing": what to ask. null: there is nothing to ask, or the answer
+   * has been carried out. Not there: the pass ended before it could tell, or
+   * before it had done so; whatever was asked before still is.
+   */
+  missing?: MissingQuestion | null;
   /** For "rate-limited": when to try again, ms since the epoch. */
   retryAt?: number;
-  /** For "error", "auth", "offline": a line for the status row and the log. Never contains note text. */
+  /** For every status but "ok": a line for the status row and the log. Never contains note text. */
   message?: string;
 }
 

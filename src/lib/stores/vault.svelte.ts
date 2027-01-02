@@ -36,7 +36,8 @@ import {
 import { legalPath, sanitizeTitle, timestampName, uniqueFileName } from "../services/noteNames";
 import { createFree, saveNote } from "../services/noteSave";
 import { compareCards, isBlankNote } from "../services/noteCards";
-import { putBackPaths, rememberPutBack } from "../services/putBack";
+import { putBack } from "../services/putBack";
+import { takenAway } from "../services/takenAway";
 import { childNames, collectNotes, dirAsOnDisk, findEntry, type NoteFile } from "../services/vaultTree";
 import { loadSession, saveSession } from "../services/session";
 import { syncDelete, syncDownloadBlob, syncRespell, syncWriteText } from "../services/syncBackend";
@@ -778,7 +779,7 @@ class VaultStore {
       await this.enqueue(async () => {
         // A new note may have been saved, and got its final name, just now
         path = note?.path ?? path;
-        if (!note?.draft) whole = await deleteFile(path);
+        if (!note?.draft) whole = await this.takingAway([path], () => deleteFile(path));
         if (!isNew) this.closeDeleted(path);
       }, path);
     } catch (e) {
@@ -810,6 +811,31 @@ class VaultStore {
     this.indexVersion++;
     await this.refreshTree();
     this.announceChange();
+  }
+
+  /**
+   * Delete files or folders that the user has said are to go, and have sync
+   * know that it was the user (`takenAway`). Noted down before they go: if the
+   * app ends in the middle, the rest is deleted at the next start. What `stays`
+   * in spite of it, or all of it after an error, is taken off the list again.
+   */
+  private async takingAway<T>(
+    paths: string[],
+    remove: (paths: string[]) => Promise<T>,
+    stays: (answer: T, i: number) => boolean = () => false,
+  ): Promise<T> {
+    const { vault } = this;
+    const names = paths.map((path) => (vault && toRelative(vault.path, path)) ?? "");
+    const forget = (which: string[]) => vault && takenAway.remove(vault.path, which);
+    if (vault) takenAway.add(vault.path, names.filter((name) => name !== ""));
+    try {
+      const answer = await remove(paths);
+      forget(names.filter((_, i) => stays(answer, i)));
+      return answer;
+    } catch (e) {
+      forget(names);
+      throw e;
+    }
   }
 
   /**
@@ -906,7 +932,11 @@ class VaultStore {
       if (move.length === 0) return;
 
       let trouble = "";
-      const answers = await deletedPut(move.map(({ path }) => path)).catch((e) => {
+      const answers = await this.takingAway(
+        move.map(({ path }) => path),
+        (paths) => deletedPut(paths),
+        (answers, i) => !answers[i]?.done && !answers[i]?.gone,
+      ).catch((e) => {
         console.error("[vault] deleting failed:", e);
         trouble = reason(e);
         return [];
@@ -938,7 +968,7 @@ class VaultStore {
     const answers = await this.enqueue(async () => {
       const answers = await deletedRestore(ids);
       // In the same step, so no sync pass can act on the notes before it knows
-      if (vault) rememberPutBack(vault.path, answers.flatMap((answer) => answer.files));
+      if (vault) putBack.add(vault.path, answers.flatMap((answer) => answer.files));
       return answers;
     }).catch((e) => {
       console.error("[vault] putting back failed:", e);
@@ -1373,7 +1403,7 @@ class VaultStore {
       if (change.kind === "delete") {
         if (this.isAwaited(path)) return "skipped";
         // Put back here since the pass looked: the next pass sends it
-        if (putBackPaths(vault.path).has(looseKey(change.path))) return "skipped";
+        if (putBack.get(vault.path).has(looseKey(change.path))) return "skipped";
         // A note is kept in Recently deleted for a while, here as well (#174)
         const keep = isNotePath(change.path) && !change.moved;
         return (await syncDelete(change.path, change.expect, keep)) ? "applied" : "skipped";

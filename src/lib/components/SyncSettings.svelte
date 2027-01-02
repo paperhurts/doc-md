@@ -20,11 +20,13 @@
   import { vaultStore } from "../stores/vault.svelte";
   import { describePreview, describeTokenLeft, describeUnread } from "../sync/describe";
   import { defaultDeviceName } from "../services/platform";
+  import MissingFiles from "./MissingFiles.svelte";
 
   let { onopennote }: { onopennote: () => void } = $props();
 
   let repo = $state(syncStore.status.repo ?? "");
   let token = $state("");
+  let statusEl = $state<HTMLDivElement>();
 
   const pending = $derived(syncStore.pending);
   /** Connected and agreed to; not yet while "Checking…" is up (#180). */
@@ -138,7 +140,15 @@
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-3">
         <div class="min-w-0">
-          <div class="text-sm" style="color: {toneColor};" data-testid="sync-status">{summary.label}</div>
+          <div
+            bind:this={statusEl}
+            tabindex="-1"
+            class="text-sm outline-none"
+            style="color: {toneColor};"
+            data-testid="sync-status"
+          >
+            {summary.label}
+          </div>
           <div class="text-xs" style="color: var(--text-secondary);">{syncStore.status.repo}</div>
           {#if summary.detail}
             <div class="text-xs" style="color: var(--text-secondary);">{summary.detail}</div>
@@ -153,6 +163,8 @@
           Sync now
         </button>
       </div>
+
+      <MissingFiles place="computer" onchosen={() => statusEl?.focus()} />
 
       {#if syncStore.conflictCopies.length}
         <div>

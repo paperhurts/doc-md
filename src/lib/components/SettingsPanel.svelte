@@ -18,9 +18,19 @@
   // Zoom, screenshot capture and transcription are desktop-only features
   const desktop = !isMobile();
 
-  let { open = false, onclose }: { open: boolean; onclose: () => void } = $props();
+  let {
+    open = false,
+    startOnSync = false,
+    onclose,
+  }: {
+    open: boolean;
+    /** Opened from the sync status or a sync notice: show that part of it, which is far down. */
+    startOnSync?: boolean;
+    onclose: () => void;
+  } = $props();
 
   let panelEl = $state<HTMLDivElement>();
+  let syncEl = $state<HTMLDivElement>();
 
   // Settings takes keyboard focus while it is open (#131). Opened with
   // Ctrl+, from a note, focus used to stay in the note: typing changed the
@@ -31,7 +41,10 @@
   $effect(() => {
     if (!open) return;
     const giveFocusBack = rememberFocus();
-    untrack(() => panelEl)?.focus({ preventScroll: true });
+    untrack(() => {
+      panelEl?.focus({ preventScroll: true });
+      if (startOnSync) syncEl?.scrollIntoView?.({ block: "start" });
+    });
     return () => giveFocusBack(panelEl);
   });
 
@@ -315,7 +328,7 @@
         </section>
 
         <!-- Sync (#21) -->
-        <SyncSettings onopennote={onclose} />
+        <div bind:this={syncEl}><SyncSettings onopennote={onclose} /></div>
 
         {#if desktop}
           <!-- Screenshot -->

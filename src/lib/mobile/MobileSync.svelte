@@ -18,12 +18,14 @@
   import { dialogStore } from "../stores/dialogs.svelte";
   import { describePreview, describeTokenLeft, describeUnread } from "../sync/describe";
   import { defaultDeviceName } from "../services/platform";
+  import MissingFiles from "../components/MissingFiles.svelte";
   import Icon from "./Icon.svelte";
 
   let { onclose, onopennote }: { onclose: () => void; onopennote: () => void } = $props();
 
   let repo = $state(syncStore.status.repo ?? "");
   let token = $state("");
+  let statusEl = $state<HTMLElement>();
 
   const pending = $derived(syncStore.pending);
   /** Connected and agreed to; not yet while "Checking…" is up (#180). */
@@ -115,10 +117,17 @@
       </div>
     {:else if connected}
       <h3>GitHub sync</h3>
+      <MissingFiles place="phone" onchosen={() => statusEl?.focus()} />
       <div class="group">
         <div class="sheet-row">
           <span class="row-main">
-            <span class="row-name" data-tone={summary.tone} data-testid="sync-status">{summary.label}</span>
+            <span
+              bind:this={statusEl}
+              tabindex="-1"
+              class="row-name"
+              data-tone={summary.tone}
+              data-testid="sync-status">{summary.label}</span
+            >
             <span class="row-note">{syncStore.status.repo}</span>
             {#if summary.detail}<span class="row-note">{summary.detail}</span>{/if}
           </span>
@@ -369,6 +378,9 @@
     font-size: 16px;
     color: var(--text-primary);
     overflow-wrap: anywhere;
+  }
+  .row-name:focus {
+    outline: none;
   }
   .row-name[data-tone="error"],
   .danger {

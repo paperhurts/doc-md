@@ -12,12 +12,15 @@
  * call `start()`.
  */
 import { GitHubError, NetworkError } from "../sync/github";
-import { putBackPaths, settlePutBack } from "../services/putBack";
+import { putBack } from "../services/putBack";
+import { takenAway } from "../services/takenAway";
 import { previewSync, syncPass } from "../sync/engine";
-import { describeSync, passLogLine, type SyncSummary } from "../sync/describe";
+import { describeSync, describeUnanswered, passLogLine, type SyncSummary } from "../sync/describe";
 import { conflictSource } from "../sync/plan";
 import type {
   ConflictInfo,
+  MissingAnswer,
+  MissingQuestion,
   PassResult,
   SyncConfig,
   SyncHost,
@@ -167,6 +170,7 @@ function createHost(onWriteProblem: (reason: string) => void): SyncHost {
         return "skipped";
       }
     },
+    takenAway: () => takenAway.get(vaultStore.vault?.path ?? ""),
     loadState: async () => {
       const text = await syncLoadState();
       if (!text) return null;
@@ -234,6 +238,17 @@ class SyncStore {
   writeProblems = $state<string[]>([]);
   /** True while the backend is being asked for the connection ("Try again" shows it). */
   asking = $state(false);
+  /**
+   * A large part of the synced files is missing here, and nothing syncs until
+   * the user has said whether they were deleted (#188). Passes still look: if
+   * the files are back, the question goes by itself. One that could not look
+   * (no network) leaves it as it is.
+   */
+  question = $state.raw<MissingQuestion | null>(null);
+  /** The answer that is being carried out. */
+  answering = $state<MissingAnswer["kind"] | null>(null);
+  /** Why the question is still there after an answer. */
+  answerProblem = $state<string | null>(null);
   /** Bumped every minute so "Synced 2 min ago" keeps counting. */
   private tick = $state(0);
 
@@ -255,6 +270,8 @@ class SyncStore {
    * reconnect, and the old pass is not to go on then.
    */
   private permit = {};
+  /** What the user has said about the missing files: for the next pass, and for no other. */
+  private answer: MissingAnswer | undefined;
   /**
    * What is being carried out about a vault's connection (noting down a yes,
    * removing a token), by vault id: one thing at a time, in the order asked.
@@ -286,6 +303,8 @@ class SyncStore {
       lastOkAt: this.lastOkAt,
       lastResult: this.lastResult,
       writeProblems: this.writeProblems,
+      question: this.question,
+      answering: this.answering,
       now: Date.now(),
     });
   });
@@ -412,6 +431,10 @@ class SyncStore {
     this.asking = false;
     this.writeProblems = [];
     this.notice = [];
+    this.question = null;
+    this.answer = undefined;
+    this.answering = null;
+    this.answerProblem = null;
     this.lastResult = null;
     this.lastOkAt = null;
     this.changedAt = null;
@@ -473,6 +496,7 @@ class SyncStore {
     if (!connected) {
       // The token this page had to remember is gone
       if (keychain === "ok" && this.prefs().unconfirmed) this.savePrefs(null);
+      if (keychain === "ok") this.forgetTakenAway();
       return;
     }
     if (unconfirmed) {
@@ -815,6 +839,36 @@ class SyncStore {
   }
 
   /**
+   * The user's answer to `question`, which is the one that was on the screen:
+   * it may be another one by now. Carried out by the next pass and no other, so
+   * that it is never applied to what nobody has seen. If that pass does not get
+   * to it, the question stays, and `answerProblem` says why.
+   */
+  async answerMissing(kind: MissingAnswer["kind"], question: MissingQuestion): Promise<void> {
+    if (!this.question || this.answering) return;
+    const permit = this.permit;
+    this.answer = { kind, question };
+    this.answering = kind;
+    this.answerProblem = null;
+    try {
+      await this.syncNow();
+    } finally {
+      // (`stop` has cleared all of it, and it may be about another vault by now)
+      if (this.permit === permit) {
+        this.answer = undefined;
+        this.answering = null;
+        if (this.question) this.answerProblem = describeUnanswered(this.lastResult);
+      }
+    }
+  }
+
+  /** This vault does not sync: nobody will ask what was deleted in it. */
+  private forgetTakenAway() {
+    const vaultPath = vaultStore.vault?.path ?? "";
+    takenAway.remove(vaultPath, takenAway.get(vaultPath));
+  }
+
+  /**
    * A minute has passed (desktop: the page's timer, or the app's own clock
    * when the window is hidden). Start whatever has come due: an edit that
    * has waited out its delay, or five minutes without a look at what the
@@ -906,11 +960,19 @@ class SyncStore {
     // Disconnected while that was being written: this pass is no longer wanted
     if (!wanted()) return;
     const vaultPath = vaultStore.vault?.path ?? "";
-    const putBack = putBackPaths(vaultPath);
-    const result = await syncPass(whileWanted(this.host, wanted), { ...config, putBack });
+    const { answer } = this;
+    this.answer = undefined;
+    // What is deleted from here on is for the next pass: this one may not see it
+    const takenBefore = takenAway.get(vaultPath);
+    const result = await syncPass(whileWanted(this.host, wanted), {
+      ...config,
+      putBack: putBack.get(vaultPath),
+      answer,
+    });
     // Also after a Disconnect on the way: these are notes the pass has seen on
     // both sides and has recorded; a pass that was stopped before that names none
-    settlePutBack(vaultPath, new Set(result.putBackSettled));
+    putBack.remove(vaultPath, result.putBackSettled);
+    if (result.status === "ok") takenAway.remove(vaultPath, takenBefore);
     try {
       await vaultStore.refreshAfterSync(result.written, result.removed);
     } catch (e) {
@@ -924,6 +986,7 @@ class SyncStore {
     }
 
     this.lastResult = result;
+    if (result.missing !== undefined) this.question = result.missing;
     if (result.status === "ok" || result.status === "busy" || result.status === "rate-limited") {
       this.lastOkAt = Date.now();
       this.savePrefs({ lastOkAt: this.lastOkAt });

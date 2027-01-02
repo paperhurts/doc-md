@@ -3,9 +3,11 @@ import {
   ago,
   conflictNoticeText,
   count,
+  describeMissing,
   describePreview,
   describeSync,
   describeTokenLeft,
+  describeUnanswered,
   describeUnread,
   formatBytes,
   passLogLine,
@@ -188,6 +190,23 @@ describe("describeSync", () => {
       label: "Syncing…",
       tone: "busy",
     });
+  });
+
+  it("a question about missing files stays up while passes look, and while there is no network (#188)", () => {
+    const question = { missing: Array(412).fill("a.md"), of: 757, onlyHere: [] };
+    const waiting = {
+      label: "Sync needs an answer",
+      tone: "error",
+      detail: "412 of 757 files are missing here. Nothing syncs until you choose what to do.",
+    };
+    expect(describeSync(snapshot({ question, lastResult: result({ status: "missing" }) }))).toEqual(waiting);
+    expect(describeSync(snapshot({ question, syncing: true }))).toEqual(waiting);
+    expect(describeSync(snapshot({ question, lastResult: result({ status: "offline" }) }))).toEqual(waiting);
+    // Without a good token no answer can be carried out
+    const refused = result({ status: "auth", message: "GitHub rejected the token." });
+    expect(describeSync(snapshot({ question, lastResult: refused })).label).toBe("Needs attention");
+    expect(describeSync(snapshot({ question, syncing: true, answering: "restore" })).label).toBe("Bringing files back…");
+    expect(describeSync(snapshot({ question, syncing: true, answering: "delete" })).label).toBe("Deleting files…");
   });
 
   it("after a good pass, says when", () => {
@@ -392,5 +411,81 @@ describe("conflictNoticeText", () => {
 
   it("says nothing when there is nothing to say", () => {
     expect(conflictNoticeText([])).toBe("");
+  });
+});
+
+describe("describeMissing (#188)", () => {
+  const ask = (missing: number, of: number, onlyHere = 0) => ({
+    missing: Array.from({ length: missing }, (_, i) => `${i}.md`),
+    of,
+    onlyHere: Array.from({ length: onlyHere }, (_, i) => `new ${i}.md`),
+  });
+
+  it.each([
+    [412, 757, "412 of 757 files are missing from this folder"],
+    [757, 757, "All 757 files are missing from this folder"],
+    [2, 2, "Both files are missing from this folder"],
+    [1, 30, "1 of 30 files is missing from this folder"],
+    [1, 1, "The only synced file is missing from this folder"],
+  ])("%i of %i", (missing, of, headline) => {
+    expect(describeMissing(ask(missing, of), "computer").headline).toBe(headline);
+  });
+
+  it("says what each answer does, and asks once more before it deletes", () => {
+    const { body, hint, restore, remove } = describeMissing(ask(412, 757), "computer");
+    expect(body).toBe(
+      "They were here at the last sync, and GitHub still has them. Until you choose, nothing syncs on this computer.",
+    );
+    expect(hint).toContain("Wrong drive or folder?");
+    expect(restore).toEqual({
+      label: "Bring them back",
+      note: "Downloads them from GitHub again. Nothing is deleted or overwritten.",
+      confirm: null,
+    });
+    expect(remove.label).toBe("Delete them everywhere");
+    expect(remove.note).toBe(
+      "Only if you deleted them yourself. They are deleted from GitHub and from your other devices too.",
+    );
+    expect(remove.confirm?.text).toMatch(/^Delete 412 files from GitHub and from all your devices\?/);
+    expect(remove.confirm?.ok).toBe("Delete 412 files");
+  });
+
+  it("files that are only here: both answers say how many go to GitHub, and bringing back asks first", () => {
+    const { restore, remove } = describeMissing(ask(412, 757, 34), "computer");
+    const sent = "34 files here that GitHub does not have are uploaded, and come to your other devices.";
+    expect(restore.note).toContain(sent);
+    expect(remove.note).toContain(sent);
+    expect(restore.confirm).toEqual({
+      text:
+        "Bring 412 files back to this folder, and upload 34 files from it to GitHub and your other devices? " +
+        "If this is the wrong drive or folder, press Cancel.",
+      ok: "Bring back and upload",
+    });
+    expect(describeMissing(ask(412, 757, 1), "computer").remove.note).toContain(
+      "1 file here that GitHub does not have is uploaded, and comes to your other devices.",
+    );
+  });
+
+  it("on a phone there is no other drive or folder to speak of", () => {
+    const words = describeMissing(ask(12, 30, 1), "phone");
+    expect(words.headline).toBe("12 of 30 files are missing from this phone");
+    expect(JSON.stringify(words)).not.toMatch(/folder|drive|computer/);
+  });
+
+  it("one file is one file", () => {
+    const words = describeMissing(ask(1, 30), "computer");
+    expect(words.body).toContain("It was here at the last sync, and GitHub still has it.");
+    expect([words.restore.label, words.remove.label]).toEqual(["Bring it back", "Delete it everywhere"]);
+    expect(words.remove.confirm?.ok).toBe("Delete 1 file");
+  });
+
+  it("why it still asks after an answer", () => {
+    expect(describeUnanswered(result({ status: "missing", message: "3 of 4 files are missing here" }))).toBe(
+      "More has changed since then. Look at the numbers again, and choose once more.",
+    );
+    expect(describeUnanswered(result({ status: "offline", message: "Could not reach GitHub." }))).toBe(
+      "That could not be finished. (Could not reach GitHub.) Choose again to have another try.",
+    );
+    expect(describeUnanswered(null)).toBe("That could not be finished. Choose again to have another try.");
   });
 });

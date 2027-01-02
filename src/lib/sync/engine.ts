@@ -16,6 +16,8 @@
  * - Without a base entry a file on one side only is new, never a delete.
  * - The branch is only moved forward (no force). If another device pushed
  *   first, the pass starts over.
+ * - If a large part of the files is missing here, nothing is changed anywhere
+ *   until the user has said whether they were deleted (`missing.ts`).
  */
 import { decodeUtf8, gitBlobSha } from "./gitBlob";
 import {
@@ -40,6 +42,7 @@ import {
   type TreeChange,
 } from "./github";
 import { merge3 } from "./merge3";
+import { agreedTo, countMissing, mustAsk, type MissingCount } from "./missing";
 import {
   MAX_FILE_BYTES,
   caseClashes,
@@ -687,7 +690,8 @@ async function runAttempt(
     (state.waiting ?? []).every((path) => cannotSync(local, path)) &&
     sameManifest(without(local.manifest, local.excluded), baseHere)
   ) {
-    await host.saveState({ ...state, refEtag, hashes: local.hashes, ...local.remember });
+    await host.saveState({ ...state, refEtag, hashes: local.hashes, ...local.remember, asked: undefined });
+    result.missing = null;
     result.excluded = toReport(new Map([...Object.entries(state.cannotHold ?? {}), ...local.excluded]), local);
     return "done";
   }
@@ -703,14 +707,38 @@ async function runAttempt(
 
   // --- what the repo has
   const remote = await readRemote(host, head, config);
+
+  // Before anything is changed, here or there
+  const count = missingHere(host, config, state, local, remote);
+  const { answer } = config;
+  if (mustAsk(count, state.asked === true, answer)) {
+    const { missing, of, onlyHere } = count;
+    result.status = "missing";
+    result.missing = { missing, of, onlyHere };
+    result.message = `${missing.length} of ${of} files are missing here, ${onlyHere.length} are only here`;
+    result.excluded = toReport(exclusions(local, remote, config), local);
+    // It looks again at every pass: the files that are only here need not be
+    // read each time. The others stay unknown to the cache (see `written`)
+    const others = Object.entries(local.hashes).filter(([path]) => !(path in state.base));
+    await host.saveState({ ...state, hashes: { ...state.hashes, ...Object.fromEntries(others) }, asked: true });
+    return "done";
+  }
+  // An answer is carried out further down: until then, the question stands
+  if (!answer || count.missing.length === 0) result.missing = null;
+
   if (await spellAlike(host, config, state, local, remote, head, result)) return "moved";
-  if (local.lostSight.length > 0) {
+  const forget = toForget(state, local, count, answer);
+  if (forget.length > 0) {
     // Nobody knows whether these were deleted. Forgotten, they count as new
     // in the repository, and come back from there. Not before here: a pass
     // that starts over has to find, and say, the same again
     const base = { ...state.base };
-    for (const path of local.lostSight) delete base[path];
-    state = { ...state, base, settled: false };
+    for (const path of forget) delete base[path];
+    state = { ...state, base, settled: false, asked: undefined };
+    // And on the disk, before the first of them is back: if the app ends in the
+    // middle, the next pass would take the others for deleted (#292)
+    await host.saveState(state);
+    if (answer?.kind === "restore") result.missing = null;
   }
   const excluded = exclusions(local, remote, config);
   result.excluded = toReport(excluded, local);
@@ -754,6 +782,7 @@ async function runAttempt(
   if (outcome === "moved") return "moved";
 
   await saveProgress(at, base);
+  result.missing = null;
   // One by one, and only what was compared: a note that could not be read, or
   // that is left for the next pass, still has its old base
   if (config.putBack?.size) {
@@ -764,6 +793,44 @@ async function runAttempt(
     result.putBackSettled = [...config.putBack].filter((key) => !open.has(key));
   }
   return "done";
+}
+
+/** The synced files that are not here, as far as this pass can look at them. */
+function missingHere(
+  host: SyncHost,
+  config: SyncConfig,
+  state: SyncState,
+  local: LocalSide,
+  remote: RemoteSide,
+): MissingCount {
+  const base = new Map(Object.entries(state.base).filter(([path]) => !cannotSync(local, path)));
+  const taken = host.takenAway();
+  const meant = (path: RelPath) =>
+    !config.putBack?.has(looseKey(path)) && [...upTo(path)].some((part) => taken.has(looseKey(part)));
+  return countMissing(base, local.seen, local.manifest, remote.manifest, meant);
+}
+
+/**
+ * The entries of the last sync that this pass must not go by: what is out of
+ * sight, unless the user has said that it is deleted. And if the missing files
+ * are to be brought back, every file that is not here as it was: so nothing at
+ * all is deleted, and a file that only has the name of a synced one replaces
+ * nothing (both versions are kept).
+ */
+function toForget(
+  state: SyncState,
+  local: LocalSide,
+  { missing }: MissingCount,
+  answer: SyncConfig["answer"],
+): RelPath[] {
+  const agreed = agreedTo(answer);
+  local.lostSight = local.lostSight.filter((path) => !agreed(path));
+  if (answer?.kind !== "restore" || missing.length === 0) return local.lostSight;
+  const changed = Object.entries(state.base)
+    .filter(([path, sha]) => local.manifest.get(path) !== sha && !cannotSync(local, path))
+    .map(([path]) => path);
+  local.lostSight = [...new Set([...local.lostSight, ...changed])];
+  return local.lostSight;
 }
 
 /**

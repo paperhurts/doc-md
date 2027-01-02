@@ -2,7 +2,7 @@
  * Words for the sync status row (phone and desktop). Pure, so every state is
  * tested: this is the only place the user learns what sync is doing.
  */
-import type { PassResult, SyncPreview } from "./types";
+import type { MissingAnswer, MissingQuestion, PassResult, SyncPreview } from "./types";
 
 /** The ways a vault's connection can be unknown (`SyncStatusInfo.keychain`, without "ok"). */
 export type Unread = "failed" | "refused" | "waiting" | "unasked";
@@ -42,6 +42,10 @@ export interface SyncSnapshot {
    * will keep failing until something is done about them.
    */
   writeProblems?: string[];
+  /** Many files are missing here, and nothing syncs until the user has said what about them (#188). */
+  question?: MissingQuestion | null;
+  /** The answer to that which is being carried out. */
+  answering?: MissingAnswer["kind"] | null;
   now: number;
 }
 
@@ -100,6 +104,18 @@ export function describeSync(snapshot: SyncSnapshot): SyncSummary {
     return { label: "Not connected", tone: "off" };
   }
 
+  if (snapshot.answering) {
+    return { label: snapshot.answering === "restore" ? "Bringing files back…" : "Deleting files…", tone: "busy" };
+  }
+  // Before "Syncing…": passes go on looking, and it stays true meanwhile. Not
+  // before a refused token: without one, no answer can be carried out
+  if (snapshot.question && lastResult?.status !== "auth") {
+    return {
+      label: "Sync needs an answer",
+      tone: "error",
+      detail: `${missingOf(snapshot.question)} missing here. Nothing syncs until you choose what to do.`,
+    };
+  }
   if (snapshot.syncing) return { label: "Syncing…", tone: "busy" };
 
   if (lastResult) {
@@ -128,6 +144,7 @@ export function describeSync(snapshot: SyncSnapshot): SyncSummary {
           tone: "error",
           detail: lastResult.message ?? "Something went wrong. It will try again.",
         };
+      case "missing": // `question`, above
       case "ok":
         break;
     }
@@ -194,6 +211,90 @@ export function describeUnread(
 /** What both Sync screens say while a disconnected vault's token could not be removed (`syncStore.tokenLeft`). */
 export function describeTokenLeft(reason: string, place: "computer" | "phone"): string {
   return `Nothing syncs any more, but the token is still on this ${place}. doc-md tries to remove it again the next time it starts. (${reason})`;
+}
+
+/** "412 of 757 files are", "All 30 files are", "1 of 30 files is": what goes before "missing". */
+function missingOf({ missing, of }: MissingQuestion): string {
+  const n = missing.length;
+  if (of === 1) return "The only synced file is";
+  if (n === of) return n === 2 ? "Both files are" : `All ${n} files are`;
+  return `${n} of ${of} files ${n === 1 ? "is" : "are"}`;
+}
+
+/** One of the two answers to `MissingText`. */
+export interface MissingChoice {
+  label: string;
+  /** What it does, under the button. */
+  note: string;
+  /** What to ask before it is done; null: it does nothing that needs asking. */
+  confirm: { text: string; ok: string } | null;
+}
+
+/** The words of the question about missing files (#188). */
+export interface MissingText {
+  headline: string;
+  body: string;
+  /** What to do when neither answer is right; "" on a phone, whose folder cannot be another one. */
+  hint: string;
+  restore: MissingChoice;
+  remove: MissingChoice;
+}
+
+/**
+ * The question that both Sync screens ask when many files are missing. Nobody
+ * has to know what sync would do: each answer says what happens to the files
+ * here, on GitHub and on the other devices, and how many that are.
+ */
+export function describeMissing(question: MissingQuestion, place: "computer" | "phone"): MissingText {
+  const n = question.missing.length;
+  const extra = question.onlyHere.length;
+  const where = place === "phone" ? "this phone" : "this folder";
+  const files = count(n, "file");
+  const [they, were, them] = n === 1 ? ["It", "was", "it"] : ["They", "were", "them"];
+  const sent =
+    extra === 0
+      ? ""
+      : ` ${count(extra, "file")} here that GitHub does not have ${extra === 1 ? "is uploaded, and comes" : "are uploaded, and come"} to your other devices.`;
+  return {
+    headline: `${missingOf(question)} missing from ${where}`,
+    body: `${they} ${were} here at the last sync, and GitHub still has ${them}. Until you choose, nothing syncs on this ${place}.`,
+    hint:
+      place === "phone"
+        ? ""
+        : "Wrong drive or folder? Then choose nothing: connect the right drive, or put the folder back, and press Sync now.",
+    restore: {
+      label: n === 1 ? "Bring it back" : "Bring them back",
+      note: `Downloads ${them} from GitHub again. Nothing is deleted or overwritten.${sent}`,
+      confirm:
+        extra === 0
+          ? null
+          : {
+              text:
+                `Bring ${files} back to ${where}, and upload ${count(extra, "file")} from it to GitHub and your other devices?` +
+                (place === "phone" ? "" : " If this is the wrong drive or folder, press Cancel."),
+              ok: "Bring back and upload",
+            },
+    },
+    remove: {
+      label: n === 1 ? "Delete it everywhere" : "Delete them everywhere",
+      note: `Only if you deleted ${them} yourself. ${n === 1 ? "It is" : "They are"} deleted from GitHub and from your other devices too.${sent}`,
+      confirm: {
+        text:
+          `Delete ${files} from GitHub and from all your devices? Your other devices keep deleted notes in ` +
+          "Recently deleted for 30 days, but not pictures and other files.",
+        ok: `Delete ${files}`,
+      },
+    },
+  };
+}
+
+/** Why the question is still there after an answer (`syncStore.answerProblem`). `result`: the pass that had it. */
+export function describeUnanswered(result: PassResult | null): string {
+  if (result?.status === "missing") {
+    return "More has changed since then. Look at the numbers again, and choose once more.";
+  }
+  const why = result?.message ? ` (${result.message})` : "";
+  return `That could not be finished.${why} Choose again to have another try.`;
 }
 
 /** One line for the log about a finished pass. File counts only, never names or text. */
