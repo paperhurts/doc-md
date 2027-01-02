@@ -6,7 +6,8 @@ import { vaultKey } from "./session";
 
 export interface VaultList<T> {
   get(vaultPath: string): T[];
-  set(vaultPath: string, items: T[]): void;
+  /** False if it could not be saved: then the list is as it was. */
+  set(vaultPath: string, items: T[]): boolean;
 }
 
 /** `isItem` keeps out what cannot be an entry: the storage may be damaged. */
@@ -30,8 +31,10 @@ export function vaultList<T>(storageKey: string, isItem: (item: unknown) => item
       const all = items.length > 0 ? { ...others, [vaultKey(vaultPath)]: items } : others;
       try {
         localStorage.setItem(storageKey, JSON.stringify(all));
+        return true;
       } catch (e) {
         console.error(`[sync] ${storageKey} could not be saved:`, e);
+        return false;
       }
     },
   };

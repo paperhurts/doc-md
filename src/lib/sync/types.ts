@@ -294,6 +294,12 @@ export interface PassResult {
   /** Of `SyncConfig.putBack`: the paths on which both sides agree now, and the state says so. */
   putBackSettled: string[];
   /**
+   * Files that took no part in this pass, though doc-md itself has deleted or
+   * moved them: a later one deals with them, and has to know that until then
+   * (`SyncHost.ownChanges`).
+   */
+  ownChangesLeft: RelPath[];
+  /**
    * For "missing": what to ask. null: there is nothing to ask, or the answer
    * has been carried out. Not there: the pass ended before it could tell, or
    * before it had done so; whatever was asked before still is.

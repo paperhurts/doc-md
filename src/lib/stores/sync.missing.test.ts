@@ -7,9 +7,10 @@ import { syncStore } from "./sync.svelte";
 import { vaultStore } from "./vault.svelte";
 import { settingsStore } from "./settings.svelte";
 import { mockBackend, resetMock, MOCK_VAULT_PATH } from "../services/mock";
-import { mockSync } from "../services/mockSync";
+import { mockKeychain, mockSync } from "../services/mockSync";
 import { ownChanges } from "../services/ownChanges";
 import { NetworkError } from "../sync/github";
+import { looseKey } from "../sync/plan";
 
 const V = MOCK_VAULT_PATH;
 const remote = () => mockSync.github;
@@ -284,6 +285,42 @@ describe("the answers (#188)", () => {
     expect(syncStore.answering).toBeNull();
     expect(syncStore.answerProblem).toBeNull();
   });
+
+  it("the reason stays as long as its question does, and goes while the next answer is carried out", async () => {
+    lose();
+    await pass();
+    remote().intercept = () => {
+      throw new NetworkError();
+    };
+    await syncStore.answerMissing("delete", syncStore.question!);
+    const why = syncStore.answerProblem;
+    expect(why).toContain("Could not reach GitHub");
+    await pass(); // no network still
+    expect(syncStore.answerProblem).toBe(why);
+    remote().intercept = null;
+    await pass(); // finds the same again
+    expect(syncStore.question).not.toBeNull();
+    expect(syncStore.answerProblem).toBe(why);
+
+    const answered = syncStore.answerMissing("restore", syncStore.question!);
+    expect(syncStore.answerProblem).toBeNull();
+    await answered;
+    expect(syncStore.question).toBeNull();
+  });
+
+  it("an answer that no pass got to does not get the reason of the one before", async () => {
+    lose();
+    await pass();
+    remote().intercept = () => {
+      throw new NetworkError();
+    };
+    await syncStore.answerMissing("delete", syncStore.question!);
+    expect(syncStore.answerProblem).toContain("Could not reach GitHub");
+    remote().intercept = null;
+    vi.spyOn(vaultStore, "flushAll").mockRejectedValueOnce(new Error("the disk is full"));
+    await syncStore.answerMissing("delete", syncStore.question!).catch(() => {});
+    expect(syncStore.answerProblem).not.toContain("Could not reach GitHub");
+  });
 });
 
 describe("deleted in doc-md itself (#188)", () => {
@@ -459,5 +496,244 @@ describe("deleted in doc-md itself (#188)", () => {
     await vaultStore.deleteNotes([`${V}\\Ideas.md`]);
     await restarted();
     expect(ownChanges.get(V)).toEqual([]);
+  });
+
+  it("nor what another program had taken out of a folder that was deleted together with a note", async () => {
+    const notes = await folder("Work", 30);
+    const files = inRepo();
+    lose(notes);
+    await vaultStore.deleteNotes([`${V}\\Ideas.md`, `${V}\\Work`]);
+    await pass();
+    expect(syncStore.question?.missing).toHaveLength(30);
+    expect(inRepo()).toEqual(files);
+  });
+
+  it("nor what was in a folder that could not be read: it is deleted all the same, and sync asks", async () => {
+    const notes = await folder("Work", 30);
+    lose(notes);
+    const files = inRepo();
+    vi.spyOn(mockBackend, "listFiles").mockRejectedValueOnce(new Error("in use"));
+    expect((await vaultStore.deleteNotes([`${V}\\Work`])).failed).toEqual([]);
+    await pass();
+    expect(syncStore.question?.missing).toHaveLength(30);
+    expect(inRepo()).toEqual(files);
+  });
+
+  it("nor notes that could not be moved, and then went with most of the vault", async () => {
+    const notes = await folder("Work", 30);
+    await folder("Bin", 30);
+    expect(await vaultStore.moveEntries(notes, `${V}\\Bin`)).toMatchObject({ moved: 0 }); // each name is taken
+    const files = inRepo();
+    const gone = here().filter((path) => !path.startsWith(`${V}\\Bin\\`));
+    lose(gone);
+    await pass();
+    expect(syncStore.question?.missing).toHaveLength(gone.length);
+    expect(inRepo()).toEqual(files);
+  });
+
+  it("notes whose delete was not over when a pass began", async () => {
+    const notes = await folder("Work", 30);
+    const put = mockBackend.deletedPut.bind(mockBackend);
+    let open = () => {};
+    const opened = new Promise<void>((resolve) => (open = resolve));
+    let calls = 0;
+    vi.spyOn(mockBackend, "deletedPut").mockImplementation(async (paths) => {
+      if (calls++ > 0) await opened;
+      return put(paths);
+    });
+    const first = vaultStore.deleteNotes([`${V}\\Ideas.md`]);
+    const running = syncStore.request(); // waits for the first
+    const second = vaultStore.deleteNotes(notes);
+    await first;
+    await running;
+    expect(syncStore.lastResult?.status).toBe("ok");
+    expect(here()).toEqual(expect.arrayContaining(notes));
+    open();
+    await second;
+    await pass();
+    expect(syncStore.question).toBeNull();
+    expect(inRepo().filter((path) => path.startsWith("Work/"))).toEqual([]);
+  });
+
+  it("notes that were deleted while a pass was under way, which had looked before", async () => {
+    const notes = await folder("Work", 30);
+    await mockBackend.writeFile(`${V}\\New.md`, "new\n");
+    let deleting: Promise<unknown> | undefined;
+    remote().intercept = (method, path) => {
+      if (method === "GET" && path.startsWith("git/trees")) deleting ??= vaultStore.deleteNotes(notes);
+    };
+    await pass();
+    await deleting;
+    remote().intercept = null;
+    expect(deleting).toBeDefined();
+    await pass();
+    expect(syncStore.question).toBeNull();
+    expect(inRepo().filter((path) => path.startsWith("Work/"))).toEqual([]);
+  });
+
+  it("notes whose delete a pass could not send: the next one knows it still", async () => {
+    remote().intercept = (method) => {
+      if (method !== "GET") throw new NetworkError();
+    };
+    await vaultStore.deleteNotes(here().filter((path) => path !== `${V}\\Ideas.md`));
+    await pass();
+    expect(syncStore.lastResult?.status).toBe("offline");
+    remote().intercept = null;
+    await pass();
+    expect(syncStore.question).toBeNull();
+    expect(inRepo().filter((path) => path !== ".gitattributes")).toEqual(["Ideas.md"]);
+  });
+
+  it("notes, while the question is open about others: they are never counted, and do not come back", async () => {
+    const notes = await folder("Work", 30);
+    const mine = await folder("Mine", 6);
+    lose(notes);
+    await pass();
+    await vaultStore.deleteNotes(mine);
+    for (let i = 0; i < 2; i++) {
+      await pass();
+      expect(syncStore.question?.missing).toHaveLength(30);
+    }
+    await syncStore.answerMissing("restore", syncStore.question!);
+    expect(inRepo().filter((path) => path.startsWith("Mine/"))).toEqual([]);
+  });
+
+  it("notes, and at the next start the keychain could not be read", async () => {
+    remote().intercept = () => {
+      throw new NetworkError();
+    };
+    await vaultStore.deleteNotes(here().filter((path) => path !== `${V}\\Ideas.md`));
+    await pass();
+    mockKeychain.fails();
+    await restarted();
+    expect(syncStore.active).toBe(false);
+    mockKeychain.answers();
+    await restarted();
+    remote().intercept = null;
+    await pass();
+    expect(syncStore.question).toBeNull();
+    expect(inRepo().filter((path) => path !== ".gitattributes")).toEqual(["Ideas.md"]);
+  });
+
+  it("is noted down before the files go: the app may end in the middle", async () => {
+    const notes = await folder("Work", 30);
+    const put = mockBackend.deletedPut.bind(mockBackend);
+    let noted: unknown;
+    vi.spyOn(mockBackend, "deletedPut").mockImplementation(async (paths) => {
+      noted = ownChanges.get(V);
+      return put(paths);
+    });
+    await vaultStore.deleteNotes([`${V}\\Work`]);
+    const files = notes.map((path) => [looseKey(path.slice(V.length + 1).replace(/\\/g, "/")), expect.any(String), null]);
+    expect(noted).toMatchObject([{ kind: "deleted", files: expect.arrayContaining(files) }]);
+  });
+
+  it("a folder with folders in it", async () => {
+    await folder("Work", 1);
+    await folder("Work\\Deep", 30);
+    await vaultStore.deleteNotes([`${V}\\Work`]);
+    await pass();
+    expect(syncStore.question).toBeNull();
+    expect(inRepo().filter((path) => path.startsWith("Work/"))).toEqual([]);
+  });
+
+  it("notes that were chosen one by one, and were gone already: nobody knows what was in them, so it asks", async () => {
+    const notes = await folder("Work", 30);
+    await folder("Bin", 1);
+    lose(notes);
+    await vaultStore.deleteNotes([...notes, `${V}\\Bin`]);
+    await pass();
+    expect(syncStore.question?.missing).toHaveLength(30);
+    expect(inRepo().filter((path) => path.startsWith("Bin/"))).toHaveLength(1);
+  });
+
+  it("only the link that is in the place of a folder: that says nothing about the notes", async () => {
+    // Another program moved the folder to another drive, and left a link. No pass has seen it yet
+    const notes = await folder("Work", 30);
+    const { children } = (await mockBackend.listFiles(V)).find(({ name }) => name === "Work")!;
+    lose(notes);
+    const list = mockBackend.listFiles.bind(mockBackend);
+    const shown = vi.spyOn(mockBackend, "listFiles").mockImplementation(async (root) =>
+      (await list(root)).map((entry) => (entry.name === "Work" ? { ...entry, is_link: true, children } : entry)),
+    );
+    await vaultStore.refreshTree();
+    await vaultStore.deleteNotes([`${V}\\Work`]);
+    shown.mockRestore();
+    await pass();
+    expect(syncStore.question?.missing).toHaveLength(30);
+    expect(inRepo().filter((path) => path.startsWith("Work/"))).toHaveLength(30);
+  });
+
+  it("put back under another name, and then gone with the vault", async () => {
+    await folder("Work", 30);
+    remote().intercept = () => {
+      throw new NetworkError();
+    };
+    const { ids } = await vaultStore.deleteNotes([`${V}\\Work`]);
+    await mockBackend.writeFile(`${V}\\Work\\New.md`, "the folder is there again\n");
+    await vaultStore.restoreNotes(ids);
+    expect(here().filter((path) => path.startsWith(`${V}\\Work 2\\`))).toHaveLength(30);
+    lose();
+    remote().intercept = null;
+    await pass();
+    expect(syncStore.question?.missing.filter((path) => path.startsWith("Work/"))).toHaveLength(30);
+    await syncStore.answerMissing("restore", syncStore.question!);
+    expect(inRepo().filter((path) => path.startsWith("Work/"))).toHaveLength(30);
+  });
+
+  it("brought back by an edit on another device, and then gone with the vault", async () => {
+    const notes = await folder("Work", 30);
+    await vaultStore.deleteNotes([`${V}\\Work`]);
+    remote().commitFiles({ "Work/Note 1.md": "written on the phone\n" }, "Sync from iPhone");
+    remote().intercept = (method) => {
+      if (method !== "GET") throw new NetworkError();
+    };
+    await pass(); // brings it back, and breaks off before the deletes are sent
+    expect(here()).toContain(notes[0]);
+    lose();
+    remote().intercept = null;
+    await pass();
+    expect(syncStore.question?.missing).toContain("Work/Note 1.md");
+    await syncStore.answerMissing("restore", syncStore.question!);
+    expect(inRepo()).toContain("Work/Note 1.md");
+  });
+
+  it("put back with Undo while a pass waits for GitHub: nothing is missing", async () => {
+    await folder("Work", 30);
+    const { ids } = await vaultStore.deleteNotes([`${V}\\Work`]);
+    const api = mockSync.api.bind(mockSync);
+    let undone: Promise<unknown> | null = null;
+    vi.spyOn(mockSync, "api").mockImplementation(async (...request) => {
+      // The pass has looked at the folder, and asks now what GitHub has
+      if (request[1].startsWith("git/trees")) await (undone ??= vaultStore.restoreNotes(ids));
+      return api(...request);
+    });
+    await syncStore.request();
+    expect(undone).not.toBeNull();
+    expect(here().filter((path) => path.startsWith(`${V}\\Work\\`))).toHaveLength(30);
+    expect(syncStore.question).toBeNull();
+  });
+
+  it("many at once: the vault is looked through once, not once for each of them", async () => {
+    const notes = await folder("Work", 30);
+    await mockBackend.createDirectory(`${V}\\Old`);
+    const scan = vi.spyOn(mockSync, "scan");
+    await vaultStore.moveEntries(notes, `${V}\\Old`);
+    expect(scan).toHaveBeenCalledTimes(1);
+    await vaultStore.deleteNotes(notes.map((path) => path.replace("Work", "Old")));
+    expect(scan).toHaveBeenCalledTimes(2);
+    await pass();
+    expect(syncStore.question).toBeNull();
+    expect(inRepo().filter((path) => /^(Work|Old)/.test(path))).toEqual([]);
+  });
+
+  it("a vault that never synced keeps no list either where the keychain cannot be read", async () => {
+    await syncStore.disconnect();
+    mockKeychain.fails("There is no keychain on this computer.");
+    await restarted();
+    expect(syncStore.status).toMatchObject({ keychain: "failed", hasState: false });
+    await vaultStore.deleteNotes(here());
+    expect(ownChanges.get(V)).toEqual([]);
+    mockKeychain.answers();
   });
 });

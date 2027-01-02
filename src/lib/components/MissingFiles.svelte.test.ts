@@ -239,6 +239,34 @@ describe.each(SCREENS)("on the %s's Sync screen", (place, screen, props) => {
     expect(document.activeElement).toBe(target.querySelector('[data-testid="sync-status"]'));
   });
 
+  it("nor if only the button goes, because GitHub has none of the missing files any more", async () => {
+    const target = render(screen, props);
+    await lose(["Tax.md"]);
+    [...card(target)!.querySelectorAll("button")].find((button) => textOf(button) === "Delete them everywhere")!.focus();
+    mockSync.github.commitFiles(Object.fromEntries(inRepo().map((path) => [path, null])), "Sync from another device");
+    await syncStore.request();
+    await settle();
+    expect(syncStore.question).toMatchObject({ missing: [], onlyHere: ["Tax.md"] });
+    expect(card(target)).not.toBeNull();
+    expect(document.activeElement).toBe(target.querySelector('[data-testid="sync-status"]'));
+  });
+
+  it("a message was waiting behind the question: it has the focus first, and the status line after it", async () => {
+    render(DialogHost);
+    const target = render(screen, props);
+    await lose(["Tax.md"]);
+    press(target, "Bring them back");
+    await settle();
+    void dialogStore.alert("Plan.md could not be saved: the disk is full.");
+    dialogStore.submit("");
+    await settle();
+    expect(dialogStore.current?.kind).toBe("alert");
+    expect(document.activeElement?.closest('[role="dialog"]')).not.toBeNull();
+    dialogStore.submit("");
+    await settle();
+    expect(document.activeElement).toBe(target.querySelector('[data-testid="sync-status"]'));
+  });
+
   it("another device has renamed what is missing: one answer, and it asks once more", async () => {
     const target = render(screen, props);
     syncStore.question = { missing: [], of: 1, onlyHere: ["Diary.md"], changed: ["README.md"] };

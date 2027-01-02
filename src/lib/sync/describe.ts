@@ -264,10 +264,14 @@ export function describeMissing(question: MissingQuestion, place: "computer" | "
       : ` ${count(extra, "file")} here that GitHub does not have ${extra === 1 ? "is uploaded, and comes" : "are uploaded, and come"} to your other devices.`;
   const different = `${count(changed, "file")} that ${changed === 1 ? "is" : "are"} different here`;
   const kept = changed === 0 ? "" : ` Of ${different}, both versions are kept.`;
-  const replace = changed === 1 ? "replaces the one on GitHub." : "replace those on GitHub.";
-  const replaced = changed === 0 ? "" : ` ${different} ${replace}`;
+  const replace =
+    changed === 1
+      ? "replaces the one on GitHub, unless it was changed there too"
+      : "replace those on GitHub, unless they were changed there too";
+  const replaced = changed === 0 ? "" : ` ${different} ${replace}: then both versions are kept.`;
   const ofThem = extra > 0 ? `${changed} of them` : changed === 1 ? "It" : "They";
 
+  const asUsual = "Nothing that you changed here is overwritten. Then sync goes on as usual.";
   const upload = extra + changed === 0 ? "" : `, and upload ${uploads} from it to GitHub and your other devices`;
   // On a computer always: files that are brought back to the place of a drive
   // that is not connected make an older copy of the ones on the drive (#293)
@@ -283,7 +287,7 @@ export function describeMissing(question: MissingQuestion, place: "computer" | "
       hint,
       restore: {
         label: `Sync ${where}`,
-        note: `Downloads what is on GitHub now. Nothing is deleted or overwritten.${added}${kept}`,
+        note: `Downloads what is on GitHub now, and deletes nothing there. ${asUsual}${added}${kept}`,
         confirm: { text: `Download what is on GitHub to ${where}${upload}?${caution}`, ok: "Download and upload" },
       },
       remove: null,
@@ -295,7 +299,7 @@ export function describeMissing(question: MissingQuestion, place: "computer" | "
     hint,
     restore: {
       label: n === 1 ? "Bring it back" : "Bring them back",
-      note: `Downloads ${them} from GitHub again. Nothing is deleted or overwritten.${added}${kept}`,
+      note: `Downloads ${them} from GitHub again, and deletes ${them} nowhere. ${asUsual}${added}${kept}`,
       confirm:
         isPhone && !upload
           ? null
@@ -307,7 +311,7 @@ export function describeMissing(question: MissingQuestion, place: "computer" | "
       confirm: {
         text:
           `Delete ${files} from GitHub and from all your devices${upload && `, and upload ${uploads} from ${where}`}?` +
-          `${changed === 0 ? "" : ` ${ofThem} ${replace}`} ` +
+          `${changed === 0 ? "" : ` ${ofThem} ${replace}.`} ` +
           "Your other devices keep deleted notes in Recently deleted for 30 days, but not pictures and other files.",
         ok: `Delete ${files}`,
       },
@@ -322,7 +326,9 @@ export function describeUnanswered(result: PassResult | null): string {
   }
   // Sync tries again, but without the answer: that was for one pass only
   const why = result?.message?.replace(/ It will try again\.$/, "");
-  return `That could not be finished.${why ? ` (${why})` : ""} Choose again to have another try.`;
+  // No other answer helps against a token that GitHub does not take
+  const next = result?.status === "auth" ? "" : " Choose again to have another try.";
+  return `That could not be finished.${why ? ` (${why})` : ""}${next}`;
 }
 
 /** One line for the log about a finished pass. File counts only, never names or text. */

@@ -30,6 +30,7 @@ const result = (extra: Partial<PassResult> = {}): PassResult => ({
   written: [],
   removed: [],
   putBackSettled: [],
+  ownChangesLeft: [],
   ...extra,
 });
 
@@ -440,7 +441,9 @@ describe("describeMissing (#188)", () => {
     expect(hint).toContain("Wrong drive or folder?");
     expect(restore).toEqual({
       label: "Bring them back",
-      note: "Downloads them from GitHub again. Nothing is deleted or overwritten.",
+      note:
+        "Downloads them from GitHub again, and deletes them nowhere. " +
+        "Nothing that you changed here is overwritten. Then sync goes on as usual.",
       confirm: {
         text:
           "Bring 412 files back to this folder? " +
@@ -479,15 +482,18 @@ describe("describeMissing (#188)", () => {
     const { restore, remove } = describeMissing(ask(12, 20, 1, 2), "computer");
     expect(restore.note).toContain("Of 2 files that are different here, both versions are kept.");
     expect(restore.confirm?.text).toContain("upload 3 files from it");
-    expect(remove?.note).toContain("2 files that are different here replace those on GitHub.");
+    expect(remove?.note).toContain(
+      "2 files that are different here replace those on GitHub, unless they were changed there too: then both versions are kept.",
+    );
     expect(remove?.confirm?.text).toContain(
-      "upload 3 files from this folder? 2 of them replace those on GitHub. Your other devices",
+      "upload 3 files from this folder? 2 of them replace those on GitHub, unless they were changed there too. Your other devices",
     );
     const one = describeMissing(ask(12, 20, 0, 1), "phone");
     expect(one.restore.note).toContain("Of 1 file that is different here, both versions are kept.");
     expect(one.restore.note).not.toContain("GitHub does not have");
-    expect(one.remove?.note).toContain("1 file that is different here replaces the one on GitHub.");
-    expect(one.remove?.confirm?.text).toContain("upload 1 file from this phone? It replaces the one on GitHub. Your");
+    const unless = "replaces the one on GitHub, unless it was changed there too";
+    expect(one.remove?.note).toContain(`1 file that is different here ${unless}: then both versions are kept.`);
+    expect(one.remove?.confirm?.text).toContain(`upload 1 file from this phone? It ${unless}. Your`);
   });
 
   it("another device has renamed what is missing: nothing to delete, but still another folder", () => {
@@ -527,6 +533,10 @@ describe("describeMissing (#188)", () => {
       "That could not be finished. (Could not reach GitHub.) Choose again to have another try.",
     );
     expect(describeUnanswered(null)).toBe("That could not be finished. Choose again to have another try.");
+    const refused = "GitHub rejected the token. Connect again with a new one.";
+    expect(describeUnanswered(result({ status: "auth", message: refused }))).toBe(
+      `That could not be finished. (${refused})`,
+    );
     // It will not: the answer is used up
     const busy = "Other devices kept syncing at the same moment. It will try again.";
     expect(describeUnanswered(result({ status: "busy", message: busy }))).toBe(

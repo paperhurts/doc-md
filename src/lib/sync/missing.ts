@@ -19,6 +19,9 @@ const MANY = 100;
 /** A file with nothing in it is in many a folder: under another name, it is no sign that this is the right one. */
 const EMPTY = gitBlobSha("");
 
+/** The last name in a path. */
+const nameIn = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
 export interface MissingCount extends MissingQuestion {
   /** How many files the last sync had, also those that the repository has no longer; without what was deleted in doc-md. */
   had: number;
@@ -37,6 +40,7 @@ export interface MissingCount extends MissingQuestion {
  * here, `here` the ones that sync handles.
  *
  * Names are compared loosely: a folder that got other capitals is not missing.
+ * (Unless the last sync had both spellings, as a phone can: then it is.)
  * What the repository does not have any more was deleted elsewhere. It is
  * `lost`, but there is nothing to decide about it, so it is not in `missing`.
  * What was deleted in doc-md itself (`whereNow`) has been asked about already.
@@ -46,21 +50,27 @@ export function countMissing(
   seen: Iterable<RelPath>,
   here: Manifest,
   repo: Manifest,
-  whereNow: (path: RelPath) => string | null,
+  whereNow: (path: RelPath, text: Sha) => string | null,
 ): MissingCount {
-  const there = new Set([...seen].map(looseKey));
-  const texts = new Map([...here].map(([path, sha]) => [looseKey(path), sha]));
-  const inRepo = new Set([...repo.keys()].map(looseKey));
-  const before = new Map([...base].map(([path, sha]) => [looseKey(path), sha]));
+  const names = [...base.keys()].map(looseKey);
+  const twins = names.length === new Set(names).size ? [] : names.filter((name, i) => names.indexOf(name) !== i);
+  const keyOf = (path: RelPath) => (twins.includes(looseKey(path)) ? path : looseKey(path));
+  const there = new Set([...seen].map(keyOf));
+  const texts = new Map([...here].map(([path, sha]) => [keyOf(path), sha]));
+  const inRepo = new Set([...repo.keys()].map(keyOf));
+  const before = new Map([...base].map(([path, sha]) => [keyOf(path), sha]));
   const question: MissingQuestion = { missing: [], of: 0, onlyHere: [], changed: [] };
   const count: MissingCount = { ...question, had: 0, lost: 0, intact: 0, explained: new Set() };
 
-  /** The new names of files that were moved or renamed. Each accounts for one that is not here. */
-  const taken = new Set<string>();
-  const gone: { path: RelPath; sha: Sha; isInRepo: boolean }[] = [];
+  /** The new names of files that were moved or renamed in doc-md. Each accounts for one that is not here. */
+  const moved = new Set<string>();
+  /** The new names of files that the repository has under the old one: nothing new comes to it with these. */
+  const known = new Set<string>();
+  const gone: { path: RelPath; sha: Sha; isInRepo: boolean; to?: string }[] = [];
   for (const [path, sha] of base) {
-    const key = looseKey(path);
-    const now = there.has(key) ? key : whereNow(path);
+    const key = keyOf(path);
+    const to = whereNow(path, sha);
+    const now = there.has(key) || to === looseKey(path) ? key : to;
     if (now === null) {
       count.explained.add(path);
       continue;
@@ -75,7 +85,8 @@ export function countMissing(
     if (now !== key) {
       // By doc-md itself: it is the same file, whatever was written into it since
       count.explained.add(path);
-      taken.add(now);
+      moved.add(now);
+      if (isInRepo) known.add(now);
     }
     if (texts.get(now) === sha) count.intact++;
   }
@@ -84,27 +95,33 @@ export function countMissing(
   // Of thirty equal notes that were moved, one may be missing all the same
   const arrived = new Map<Sha, string[]>();
   for (const [key, sha] of texts) {
-    if (before.get(key) === sha || taken.has(key)) continue;
+    if (before.get(key) === sha || moved.has(key)) continue;
     if (!arrived.has(sha)) arrived.set(sha, []);
     arrived.get(sha)?.push(key);
   }
   gone.sort((a, b) => Number(b.isInRepo) - Number(a.isInRepo));
-  for (const { path, sha, isInRepo } of gone) {
-    const to = arrived.get(sha)?.pop();
+  // Which one matters, for its name: so first those that still have theirs, in another folder
+  for (const hasItsName of [true, false]) {
+    for (const file of gone) {
+      const same = file.to === undefined ? (arrived.get(file.sha) ?? []) : [];
+      const i = hasItsName ? same.findIndex((key) => nameIn(key) === looseKey(nameIn(file.path))) : same.length - 1;
+      if (i >= 0) [file.to] = same.splice(i, 1);
+    }
+  }
+  for (const { path, sha, isInRepo, to } of gone) {
     if (to === undefined) {
       count.lost++;
       if (isInRepo) count.missing.push(path);
-      continue;
+    } else if (sha !== EMPTY) {
+      count.intact++;
+      count.explained.add(path);
+      if (isInRepo) known.add(to);
     }
-    taken.add(to);
-    if (sha === EMPTY) continue;
-    count.intact++;
-    count.explained.add(path);
   }
 
   for (const [path, sha] of here) {
-    const key = looseKey(path);
-    if (taken.has(key) || before.get(key) === sha || repo.get(path) === sha) continue;
+    const key = keyOf(path);
+    if (known.has(key) || before.get(key) === sha || repo.get(path) === sha) continue;
     (inRepo.has(key) ? count.changed : count.onlyHere).push(path);
   }
   return count;
@@ -127,10 +144,15 @@ const sent = ({ onlyHere, changed }: MissingQuestion): string[] => [...onlyHere,
  * was, most of what there was is gone, and something else is here, which would
  * go to the repository. That is so also when nothing is `missing`, because
  * another device has renamed or deleted those files in the meantime.
+ *
+ * Once `asked`, it has to show that it is the right one: every file is there,
+ * and not in name only. A third folder can have files of all those names.
  */
 function isAnotherFolder(count: MissingCount, asked: boolean): boolean {
-  if (count.intact > 0 || sent(count).length === 0) return false;
-  return asked ? count.lost > 0 : tooMany(count.lost, count.had, 0);
+  const { had, lost, intact } = count;
+  if (sent(count).length === 0) return false;
+  if (asked) return lost > 0 || (had > 0 && intact === 0);
+  return intact === 0 && tooMany(lost, had, 0);
 }
 
 /**

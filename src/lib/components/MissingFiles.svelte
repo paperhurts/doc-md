@@ -30,10 +30,20 @@
   const id = $props.id();
   let card = $state<HTMLElement>();
 
-  // The files can be back by themselves while the user is on a button here. Before
-  // the card goes: afterwards, nothing tells where the focus was
+  // The button that the user is on can go by itself: the files are back, or GitHub
+  // has none of them any more. Before it goes: afterwards, nothing tells where the focus was
   $effect.pre(() => {
-    if (!question && card?.contains(document.activeElement)) void tick().then(onfocuslost);
+    if ((!question || !text?.remove) && card?.contains(document.activeElement)) {
+      void tick().then(() => card?.contains(document.activeElement) || onfocuslost());
+    }
+  });
+
+  /** The button has done its work, but another message may have come up behind the question: that one comes first. */
+  let isFocusLost = $state(false);
+  $effect(() => {
+    if (!isFocusLost || dialogStore.current) return;
+    isFocusLost = false;
+    onfocuslost();
   });
 
   async function choose(kind: MissingAnswer["kind"], { confirm }: MissingChoice) {
@@ -46,7 +56,7 @@
     const isChosen = isSure && syncStore.status.vaultId === vault;
     const done = isChosen && syncStore.answerMissing(kind, asked);
     await tick(); // the dialog has given the focus back by then, if the button is still there
-    if (isChosen || !syncStore.question) onfocuslost();
+    if (isChosen || !syncStore.question) isFocusLost = true;
     await done;
   }
 </script>

@@ -46,7 +46,7 @@ export class MemoryVault implements SyncHost {
   oneSpelling = false;
   /** Sizes to report from the scan instead of the real ones (a "60 MB" file without 60 MB). */
   reportedSize = new Map<RelPath, number>();
-  /** What was done in doc-md itself (`take`, `move`, `putBack`). */
+  /** What was done in doc-md itself (`take`, `move`). */
   own: OwnChange[] = [];
   /** Every change made to the vault by sync, in order. */
   applied: LocalChange[] = [];
@@ -71,18 +71,21 @@ export class MemoryVault implements SyncHost {
   /** Delete a file, or a folder with everything in it, as the user does in doc-md. */
   take(path: RelPath): void {
     const files = this.paths().filter((file) => file === path || file.startsWith(`${path}/`));
+    this.own.push({ kind: "deleted", files: files.map((file) => [looseKey(file), this.shaOf(file) as Sha, null]) });
     for (const file of files) this.remove(file);
-    this.own.push({ kind: "deleted", paths: files.map(looseKey) });
   }
 
   /** Rename or move a file, or a folder with everything in it, as the user does in doc-md. */
   move(from: RelPath, to: RelPath): void {
+    const files: [string, Sha, string][] = [];
     for (const path of this.paths()) {
       if (path !== from && !path.startsWith(`${from}/`)) continue;
-      this.files.set(to + path.slice(from.length), this.files.get(path) as MemoryFile);
+      const target = to + path.slice(from.length);
+      files.push([looseKey(path), this.shaOf(path) as Sha, looseKey(target)]);
+      this.files.set(target, this.files.get(path) as MemoryFile);
       this.remove(path);
     }
-    this.own.push({ kind: "moved", paths: [[looseKey(from), looseKey(to)]] });
+    this.own.push({ kind: "moved", files });
   }
 
   text(path: RelPath): string | null {

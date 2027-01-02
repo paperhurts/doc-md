@@ -981,7 +981,7 @@ class SyncStore {
     // Also after a Disconnect on the way: these are notes the pass has seen on
     // both sides and has recorded; a pass that was stopped before that names none
     putBack.remove(vaultPath, result.putBackSettled);
-    if (result.status === "ok") ownChanges.forget(vaultPath, before);
+    if (result.status === "ok") ownChanges.forget(vaultPath, before, result.ownChangesLeft);
     try {
       await vaultStore.refreshAfterSync(result.written, result.removed);
     } catch (e) {

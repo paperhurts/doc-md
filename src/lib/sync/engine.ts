@@ -184,6 +184,8 @@ interface LocalSide {
   remember: Pick<SyncState, "leftOut" | "unsure">;
   /** Paths of the last sync that are missing, which may not mean that they were deleted (`outOfSight`). */
   lostSight: RelPath[];
+  /** Where a file of the last sync went, as far as doc-md itself moved or deleted it until this scan. */
+  whereNow: ReturnType<typeof whereNow>;
 }
 
 const cannotSync = (local: LocalSide, path: RelPath) => local.excluded.has(path) || local.leftOut(path) !== undefined;
@@ -338,6 +340,8 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
   const toHash: RelPath[] = [];
 
   const found = await host.scan();
+  // At once: what is put back from here on is not in the scan, and has to be on the list as deleted
+  const went = whereNow(host.ownChanges());
   // What has a hidden name does not sync on any side (`isIgnoredPath`), and nobody needs to be told
   const left = found.leftOut.filter(({ why }) => why !== "hidden");
   // But where capitals do not count, a hidden `target` is where `Target` would have to be (#235)
@@ -403,7 +407,7 @@ async function readLocal(host: SyncHost, state: SyncState, config: SyncConfig): 
   const seen = found.files.map((file) => file.path).filter((path) => !isIgnoredPath(path));
   const folders = [...new Set(found.leftOut.map(({ path }) => folderOf(path)))];
   const remember = toRemember(found, vanished, state);
-  return { seen, folders, files, manifest, hashes, excluded, leftOut, remember, lostSight };
+  return { seen, folders, files, manifest, hashes, excluded, leftOut, remember, lostSight, whereNow: went };
 }
 
 interface RemoteSide {
@@ -561,6 +565,7 @@ function blankResult(): PassResult {
     written: [],
     removed: [],
     putBackSettled: [],
+    ownChangesLeft: [],
   };
 }
 
@@ -671,14 +676,9 @@ async function runAttempt(
         "Nothing was changed here. Disconnect and connect again to start over.",
     );
   }
-  if (state.lastCommitSha && head && head !== state.lastCommitSha) {
-    if (!(await descendsFrom(host, state.lastCommitSha, head))) {
-      // The branch was rewritten, moved back, or the repository recreated.
-      // Forget the base: this pass runs as a first connect, where a file on
-      // one side only is new and nothing is deleted.
-      state = { ...state, base: {}, lastCommitSha: null, refEtag: null, settled: false };
-    }
-  }
+  // The branch was rewritten, moved back, or the repository recreated
+  const isOtherHistory =
+    !!state.lastCommitSha && !!head && head !== state.lastCommitSha && !(await descendsFrom(host, state.lastCommitSha, head));
 
   // An older doc-md called a pass settled although it had left out a note
   // renamed only in its capitals: look once at what the repository has (#262)
@@ -720,7 +720,11 @@ async function runAttempt(
   const inRepo = remote.files.map((file) => file.path);
   const spell = oneSpelling(Object.keys(state.base), local.seen, inRepo, config.caseInsensitive, local.folders);
   const noPart = exclusions(local, remote, config, spell);
-  const count = missingHere(host, state, local, remote, (path) => noPart.has(path) || noPart.has(spell(path)));
+  const takesNoPart = (path: RelPath) => noPart.has(path) || noPart.has(spell(path));
+  const count = missingHere(state, local, remote, takesNoPart);
+  result.ownChangesLeft = Object.keys(state.base).filter(
+    (path) => takesNoPart(path) && local.whereNow(path, state.base[path]) !== looseKey(path),
+  );
   const { answer } = config;
   if (mustAsk(count, state.asked === true, answer)) {
     const { missing, of, onlyHere, changed } = count;
@@ -738,6 +742,14 @@ async function runAttempt(
   }
   // An answer is carried out further down: until then, the question stands
   if (!answer || (answer.kind === "delete" && count.missing.length === 0)) result.missing = null;
+
+  if (isOtherHistory) {
+    // Forget the base: this pass runs as a first connect, where a file on one
+    // side only is new and nothing is deleted, except what the user has said
+    const agreed = agreedTo(answer);
+    const base = Object.fromEntries(Object.entries(state.base).filter(([path]) => agreed(path)));
+    state = { ...state, base, lastCommitSha: null, refEtag: null, settled: false };
+  }
 
   if (await spellAlike(host, config, state, local, remote, head, result, spell)) return "moved";
   const forget = toForget(state, local, count, answer);
@@ -810,37 +822,39 @@ async function runAttempt(
 
 /** The synced files that are not here. Not those that take no part in the pass: it does not delete them either. */
 function missingHere(
-  host: SyncHost,
   state: SyncState,
   local: LocalSide,
   remote: RemoteSide,
   takesNoPart: (path: RelPath) => boolean,
 ): MissingCount {
   const base = new Map(Object.entries(state.base).filter(([path]) => !takesNoPart(path)));
-  return countMissing(base, local.seen, local.manifest, remote.manifest, whereNow(host.ownChanges()));
+  return countMissing(base, local.seen, local.manifest, remote.manifest, local.whereNow);
 }
 
 /**
  * The entries of the last sync that this pass must not go by: what is out of
- * sight, unless the user has said that it is deleted. And if the missing files
- * are to be brought back, every file that is not known to be here as it was: so
- * none of them is deleted, and a file that only has the name of a synced one
- * replaces nothing (both versions are kept), also when it can be read only
- * later. What was deleted or moved on purpose is not undone by that answer.
+ * sight, unless it is known to have been deleted or moved. And if the missing
+ * files are to be brought back, every file that is not known to be here as it
+ * was: so none of them is deleted, and a file that only has the name of a synced
+ * one replaces nothing (both versions are kept), also when it can be read only
+ * later. What was deleted or moved on purpose is not undone by that answer. And
+ * what waits for its new name keeps its entry: nothing else says that it was
+ * renamed (#251).
  */
 function toForget(
   state: SyncState,
   local: LocalSide,
-  { lost, explained }: MissingCount,
+  { lost, intact, explained }: MissingCount,
   answer: SyncConfig["answer"],
 ): RelPath[] {
   const agreed = agreedTo(answer);
-  local.lostSight = local.lostSight.filter((path) => !agreed(path));
+  local.lostSight = local.lostSight.filter((path) => !agreed(path) && !explained.has(path));
   // None is gone any more: the folder is back, and what differs in it was edited here
-  if (answer?.kind !== "restore" || lost === 0) return local.lostSight;
+  if (answer?.kind !== "restore" || (lost === 0 && intact > 0)) return local.lostSight;
   const changed = Object.entries(state.base)
     .filter(([path, sha]) => local.manifest.get(path) !== sha && !explained.has(path))
-    .map(([path]) => path);
+    .map(([path]) => path)
+    .filter((path) => local.excluded.get(path) !== LEFT_OUT.renamed);
   local.lostSight = [...new Set([...local.lostSight, ...changed])];
   return local.lostSight;
 }
