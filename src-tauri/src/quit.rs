@@ -1,5 +1,6 @@
-//! How doc-md ends (#190, #191): with Quit in the tray menu, or with the
-//! main window's X when "Close to tray" is off.
+//! How doc-md ends (#190, #191): with Quit in the tray menu, with the main
+//! window's X when "Close to tray" is off, or because macOS asks it to (#196,
+//! `quit_mac.rs`): ⌘Q, Quit in the Dock, signing out.
 //!
 //! What was typed last is still in the pages: the main window's, and each
 //! sticky note's. So nobody ends doc-md over their heads: every window is
@@ -38,7 +39,7 @@ struct Attempt {
 #[derive(Debug, PartialEq)]
 enum Next {
     Wait,
-    End,
+    End(EndsBy),
     Ask { attempt: u64, question: String },
     /// "Quit anyway", to a question that is out of date.
     StartOver,
@@ -72,6 +73,49 @@ struct Attempts {
     /// A question is on the screen. It may be one of an attempt that is over:
     /// the main window can be brought back without answering it.
     question: bool,
+    /// Somebody signs out, or another program asks doc-md to quit, and the
+    /// system waits for a yes or no.
+    system_waits: bool,
+    /// It is settled that doc-md ends, and nobody can take that back.
+    ended: bool,
+}
+
+/// How doc-md ends, once that is settled.
+#[derive(Debug, PartialEq)]
+enum EndsBy {
+    Itself,
+    /// With a yes to the system, which then ends it.
+    System,
+}
+
+/// What was under way when doc-md was told to go on.
+#[derive(Debug, PartialEq)]
+struct Stays {
+    /// The pages were told that doc-md ends, and are locked.
+    was_ending: bool,
+    /// The system waits, and has to hear a no.
+    system_waits: bool,
+}
+
+impl Attempts {
+    fn begin(&mut self, windows: HashSet<String>) -> Option<u64> {
+        if self.open.is_some() {
+            return None;
+        }
+        self.count += 1;
+        let number = self.count;
+        self.open = Some(Attempt { number, waiting: windows, unsaved: Vec::new(), asked: None, due: false });
+        Some(number)
+    }
+
+    /// It is settled that doc-md ends. Noted in the same moment: after it, a
+    /// "Go back" would tell the pages to go on, and doc-md would still end.
+    fn end(&mut self) -> Next {
+        if std::mem::replace(&mut self.ended, true) {
+            return Next::Wait;
+        }
+        Next::End(if std::mem::take(&mut self.system_waits) { EndsBy::System } else { EndsBy::Itself })
+    }
 }
 
 #[derive(Default)]
@@ -89,19 +133,31 @@ impl QuitState {
     /// Start waiting for these windows. Not if a click before this one is still
     /// being seen to: every click starting over would put the end off.
     fn begin(&self, windows: HashSet<String>) -> Option<u64> {
+        self.lock().begin(windows)
+    }
+
+    /// The same when the system asks, and waits for a yes or no: also for that
+    /// of an attempt that is under way.
+    #[cfg(any(target_os = "macos", test))]
+    fn system_asks(&self, windows: HashSet<String>) -> Option<u64> {
         let mut attempts = self.lock();
-        if attempts.open.is_some() {
-            return None;
-        }
-        attempts.count += 1;
-        let number = attempts.count;
-        attempts.open = Some(Attempt { number, waiting: windows, unsaved: Vec::new(), asked: None, due: false });
-        Some(number)
+        attempts.system_waits = !attempts.ended;
+        attempts.begin(windows)
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    fn ended(&self) -> bool {
+        self.lock().ended
+    }
+
+    fn end(&self) -> Next {
+        self.lock().end()
     }
 
     /// A window has saved what it could, or is gone.
     fn answer(&self, window: &str, unsaved: Vec<String>) -> Next {
-        let Attempts { open, question, .. } = &mut *self.lock();
+        let mut attempts = self.lock();
+        let Attempts { open, question, .. } = &mut *attempts;
         let Some(open) = open else { return Next::Wait };
         if !open.waiting.remove(window) {
             return Next::Wait;
@@ -111,7 +167,7 @@ impl QuitState {
             Next::Wait
         } else if open.unsaved.is_empty() {
             // Also when the question is on the screen: there is nothing left to ask
-            Next::End
+            attempts.end()
         } else if open.asked.is_some() {
             // Said when the person answers it: see `insist`
             Next::Wait
@@ -122,9 +178,9 @@ impl QuitState {
 
     /// Patience has run out for that click.
     fn give_up(&self, number: u64) -> Next {
-        let Attempts { open, question, .. } = &mut *self.lock();
+        let Attempts { open, question, ended, .. } = &mut *self.lock();
         match open {
-            Some(open) if open.number == number && open.asked.is_none() => open.ask(question),
+            Some(open) if open.number == number && open.asked.is_none() && !*ended => open.ask(question),
             _ => Next::Wait,
         }
     }
@@ -133,14 +189,15 @@ impl QuitState {
     /// good for what the question said: more may have turned out not to be
     /// saved since, or doc-md went on and more was typed.
     fn insist(&self, number: u64) -> Next {
-        let Attempts { open, question, .. } = &mut *self.lock();
+        let mut attempts = self.lock();
+        let Attempts { open, question, .. } = &mut *attempts;
         *question = false;
         match open {
             Some(open) if open.number != number && open.due => open.ask(question),
             // A newer click, which has not come to its question yet
             Some(open) if open.number != number => Next::Wait,
             Some(open) if open.asked.is_some_and(|named| open.unsaved.len() > named) => open.ask(question),
-            Some(_) => Next::End,
+            Some(_) => attempts.end(),
             None => Next::StartOver,
         }
     }
@@ -150,10 +207,14 @@ impl QuitState {
         self.lock().question = false;
     }
 
-    /// True if doc-md was about to end.
-    fn stay(&self) -> bool {
+    /// doc-md goes on, unless it is too late for that.
+    fn stay(&self) -> Stays {
         self.leaving.store(false, Ordering::SeqCst);
-        self.lock().open.take().is_some()
+        let mut attempts = self.lock();
+        if attempts.ended {
+            return Stays { was_ending: false, system_waits: false };
+        }
+        Stays { was_ending: attempts.open.take().is_some(), system_waits: std::mem::take(&mut attempts.system_waits) }
     }
 }
 
@@ -178,10 +239,16 @@ pub fn close_main_window(app: AppHandle, state: tauri::State<'_, QuitState>) -> 
     false
 }
 
-/// The main window is wanted again, so doc-md does not end now.
+/// The main window is wanted again, so doc-md does not end now, unless that is
+/// settled already.
 pub fn stay(app: &AppHandle) {
-    if app.state::<QuitState>().stay() {
+    let stays = app.state::<QuitState>().stay();
+    if stays.was_ending {
         let _ = app.emit("staying", ());
+    }
+    #[cfg(target_os = "macos")]
+    if stays.system_waits {
+        crate::quit_mac::answer(app, false);
     }
 }
 
@@ -197,15 +264,42 @@ pub fn window_gone(app: &AppHandle, label: &str) {
     go_on(app, state.answer(label, Vec::new()));
 }
 
+/// The windows that may have something to save. The capture overlay has not.
+fn windows_to_ask(app: &AppHandle) -> HashSet<String> {
+    app.webview_windows().into_keys().filter(|label| label == "main" || is_sticky(label)).collect()
+}
+
+/// macOS asks whether doc-md may quit. False: it may, there is nothing to save
+/// any more. True: every window saves first. With `waits`, macOS then hears yes
+/// or no; without, doc-md ends by itself.
+#[cfg(target_os = "macos")]
+pub fn system_asks(app: &AppHandle, waits: bool) -> bool {
+    let windows = windows_to_ask(app);
+    if windows.is_empty() {
+        return false;
+    }
+    let state = app.state::<QuitState>();
+    let started = if waits { state.system_asks(windows) } else { state.begin(windows) };
+    if let Some(number) = started {
+        tell_windows(app, number);
+    }
+    !state.ended()
+}
+
 /// Have every window save, then end doc-md.
 pub fn quit(app: &AppHandle) {
-    // The capture overlay holds nothing to save
-    let windows: HashSet<String> =
-        app.webview_windows().into_keys().filter(|label| label == "main" || is_sticky(label)).collect();
+    let state = app.state::<QuitState>();
+    let windows = windows_to_ask(app);
     if windows.is_empty() {
-        return app.exit(0);
+        return go_on(app, state.end());
     }
-    let Some(number) = app.state::<QuitState>().begin(windows) else { return };
+    if let Some(number) = state.begin(windows) {
+        tell_windows(app, number);
+    }
+}
+
+/// Tell the windows of that attempt to save, and lose patience after a while.
+fn tell_windows(app: &AppHandle, number: u64) {
     let _ = app.emit("quitting", ());
     let app = app.clone();
     std::thread::spawn(move || {
@@ -217,7 +311,9 @@ pub fn quit(app: &AppHandle) {
 fn go_on(app: &AppHandle, next: Next) {
     let (attempt, question) = match next {
         Next::Wait => return,
-        Next::End => return app.exit(0),
+        #[cfg(target_os = "macos")]
+        Next::End(EndsBy::System) => return crate::quit_mac::answer(app, true),
+        Next::End(_) => return app.exit(0),
         Next::StartOver => return quit(app),
         Next::Ask { attempt, question } => (attempt, question),
     };
@@ -279,12 +375,14 @@ mod tests {
     fn ends_with_the_last_answer_and_not_before() {
         let state = QuitState::default();
         assert_eq!(state.answer("main", vec![]), Next::Wait);
-        state.begin(windows(&["main", "sticky-1"])).unwrap();
+        let click = state.begin(windows(&["main", "sticky-1"])).unwrap();
         assert_eq!(state.answer("sticky-1", vec![]), Next::Wait);
         // Twice, or from a window nobody asked: counts once, or not at all
         assert_eq!(state.answer("sticky-1", vec![]), Next::Wait);
         assert_eq!(state.answer("capture", vec![]), Next::Wait);
-        assert_eq!(state.answer("main", vec![]), Next::End);
+        assert_eq!(state.answer("main", vec![]), Next::End(EndsBy::Itself));
+        // No question to somebody who sees doc-md end, or the Mac shut down
+        assert_eq!(state.give_up(click), Next::Wait);
     }
 
     #[test]
@@ -299,8 +397,8 @@ mod tests {
 
         // "Go back". A late answer does not end doc-md after that, and Quit works again
         state.go_back();
-        assert!(state.stay());
-        assert!(!state.stay());
+        assert!(state.stay().was_ending);
+        assert!(!state.stay().was_ending);
         assert_eq!(state.answer("main", vec![]), Next::Wait);
         assert_eq!(state.give_up(click), Next::Wait);
         assert!(state.begin(windows(&["main"])).is_some());
@@ -325,7 +423,7 @@ mod tests {
         state.stay();
         let slow = state.begin(windows(&["main"])).unwrap();
         asks(state.give_up(slow), "ends by itself");
-        assert_eq!(state.answer("main", vec![]), Next::End);
+        assert_eq!(state.answer("main", vec![]), Next::End(EndsBy::Itself));
     }
 
     #[test]
@@ -337,14 +435,17 @@ mod tests {
         assert_eq!(state.answer("main", names(&["Plan.md"])), Next::Wait);
         asks(state.insist(click), "Plan.md");
         // Now they know. The other window may go on trying
-        assert_eq!(state.insist(click), Next::End);
+        assert_eq!(state.insist(click), Next::End(EndsBy::Itself));
 
         // The main window was brought back meanwhile, and more was typed
+        let state = QuitState::default();
+        let click = state.begin(windows(&["main"])).unwrap();
+        asks(state.give_up(click), "still busy saving");
         state.stay();
         assert_eq!(state.insist(click), Next::StartOver);
         let next = state.begin(windows(&["main"])).unwrap();
         asks(state.give_up(next), "still busy saving");
-        assert_eq!(state.insist(next), Next::End);
+        assert_eq!(state.insist(next), Next::End(EndsBy::Itself));
     }
 
     #[test]
@@ -359,10 +460,10 @@ mod tests {
         assert_eq!(state.give_up(next), Next::Wait);
         // "Quit anyway" to the old one: it did not say what is lost now
         asks(state.insist(click), "Plan.md");
-        assert_eq!(state.insist(next), Next::End);
+        assert_eq!(state.insist(next), Next::End(EndsBy::Itself));
 
         // The same, but nothing has turned out yet: the new click asks by itself
-        state.stay();
+        let state = QuitState::default();
         let old = state.begin(windows(&["main"])).unwrap();
         asks(state.give_up(old), "still busy saving");
         state.stay();
@@ -392,5 +493,56 @@ mod tests {
         let second = state.begin(windows(&["main"])).unwrap();
         assert_eq!(state.give_up(first), Next::Wait);
         asks(state.give_up(second), "still busy saving");
+    }
+
+    // The system asks whether doc-md may quit (quit_mac.rs, #196). Signing out
+    // waits for the answer.
+
+    #[test]
+    fn the_system_hears_yes_once_when_everything_is_saved() {
+        let state = QuitState::default();
+        state.system_asks(windows(&["main", "sticky-1"])).unwrap();
+        assert_eq!(state.answer("main", vec![]), Next::Wait);
+        assert!(!state.ended());
+        assert_eq!(state.answer("sticky-1", vec![]), Next::End(EndsBy::System));
+        assert!(state.ended());
+    }
+
+    #[test]
+    fn the_system_joins_a_quit_that_is_under_way() {
+        let state = QuitState::default();
+        state.begin(windows(&["main"])).unwrap();
+        assert_eq!(state.system_asks(windows(&["main"])), None);
+        assert_eq!(state.answer("main", vec![]), Next::End(EndsBy::System));
+    }
+
+    #[test]
+    fn the_system_hears_no_once_when_doc_md_stays() {
+        let state = QuitState::default();
+        state.system_asks(windows(&["main"])).unwrap();
+        asks(state.answer("main", names(&["Plan.md"])), "Plan.md");
+        state.go_back();
+        assert_eq!(state.stay(), Stays { was_ending: true, system_waits: true });
+        assert_eq!(state.stay(), Stays { was_ending: false, system_waits: false });
+        // The next one is from the tray menu, and the system does not wait
+        state.begin(windows(&["main"])).unwrap();
+        assert_eq!(state.answer("main", vec![]), Next::End(EndsBy::Itself));
+    }
+
+    #[test]
+    fn what_was_decided_is_not_taken_back() {
+        let state = QuitState::default();
+        let click = state.begin(windows(&["main"])).unwrap();
+        asks(state.give_up(click), "busy saving");
+        assert_eq!(state.answer("main", vec![]), Next::End(EndsBy::Itself));
+        // In the very next moment somebody clicks "Go back", or on the Dock:
+        // the page must not take typing again
+        assert_eq!(state.stay(), Stays { was_ending: false, system_waits: false });
+        // And nobody starts over, asks again, or ends it twice
+        assert_eq!(state.system_asks(windows(&["main"])), None);
+        assert_eq!(state.begin(windows(&["main"])), None);
+        assert_eq!(state.insist(click), Next::Wait);
+        assert_eq!(state.give_up(click), Next::Wait);
+        assert!(state.ended());
     }
 }

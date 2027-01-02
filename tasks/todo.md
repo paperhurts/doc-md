@@ -1,5 +1,19 @@
 # Session scratchpad
 
+## 2027-01-01: #196, ⌘Q and signing out save what was typed last (the Mac half)
+
+Plan approved by Sid 2027-01-01. Branch `issue-196-save-before-quitting` from `main` at `7a36ef9`. Windows sign-out is a part of its own, for a session on the PC; #196 stays open for it.
+
+- [x] 1. Measured in the real app, in a test copy with made-up notes: the word typed last was lost with a Quit from the Dock and with the signal of a sign-out, in a sticky note and with the window hidden too
+- [x] 2. Failing tests for `QuitState`: macOS is answered once, yes or no
+- [x] 3. The fix: `quit_mac.rs` (`applicationShouldTerminate:`), `quit.rs`, `lib.rs`, `Cargo.toml`
+- [x] 4. The same runs again in the real app, and the harder ones (sticky note, hidden window, a note that cannot be saved, two quits, while starting, "signing out")
+- [x] 5. Independent review: one real gap (a sign-out during the question of a ⌘Q never heard the "no"), seen in the real app and fixed; two moments in which a decision could be taken back, fixed, failing tests first; #288 and #289 filed
+- [x] 6. Docs, `tasks/user.md`, the Windows steps on #196
+- [x] Checked: 1,915 frontend and 269 Rust tests; no warnings for Windows or the iPhone; seven rules undone one by one: six caught, the seventh was not needed and is gone
+- [x] Sid's test, in the test copy with made-up notes ("Test passed", 2027-01-01), the two buttons of the question included; pushed and opened as a pull request on her word
+- [ ] Merged on her word. #196 stays open for signing out of Windows
+
 ## 2026-12-26: #174, part 2: select several files on the computer, with Recently deleted
 
 Plan approved by Sid 2026-12-26. Her choices that day: the computer also keeps notes that were deleted on another device, as the phone does; Recently deleted opens from Commands and from a line at the bottom of the file list. Branch `issue-174-select-files-on-the-computer` from `main` at `e31087c`; baseline `npm test` 1812 in 86 files.
@@ -20,7 +34,7 @@ Plan approved by Sid 2026-12-26. Her choices that day: the computer also keeps n
 - [x] The Windows pass (2026-12-28, a session on Sid's PC, result on the pull request): all passed but two things
 - [x] Fixed, failing tests first: a folder with a file in use on another drive was offered to be deleted for good (`did_not_move`), and a test that held its own file open. `cargo test` 265, the 48 tests of Recently deleted also across two drives, both ways
 - [x] Repeated on Windows at `84dd405`: that case, `cargo test`, and all of it on a FAT32 stick too. All passed. Filed there: #280 (the window freezes while the drive with the notes is busy at the start), older than this
-- [ ] Merged on her word; then #174 and #276 are closed
+- [x] Merged on her word as pull request #279 (2026-12-28); #174 and #276 are closed
 
 ## 2026-12-26: #273, the Labels sheet shows matching labels while you type
 

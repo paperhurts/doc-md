@@ -1,3 +1,32 @@
+# #196: ⌘Q on your Mac saves what you typed last. DONE: your test passed (2027-01-01). It merges on your word
+
+**What changed, if you have been away:** until now ⌘Q, Quit in the Dock, and signing out or shutting down ended doc-md on the spot, and what you typed in the last second was lost. Now doc-md saves first, sticky notes too. Your own notes are not touched by this test.
+
+**Start it.** Tell me "start the quit test", or run this in the project folder. It is a separate copy of the app, "doc-md quit test", with two made-up notes in `~/doc-md-quit-test`.
+
+```bash
+open "src-tauri/target/debug/bundle/macos/doc-md quit test.app"
+```
+
+1. Click **Plan**, click at the end of its last line, type a word and press **⌘Q** at once, within a second. **Expected:** the window closes.
+2. Start it again with the same line. **Expected:** your word is in **Plan**.
+3. Click **Locked**, type a word and press **⌘Q**. This note cannot be saved, on purpose. **Expected:** a question, "Quit doc-md?", that names `Locked.md`. (doc-md may say before that that the note could not be saved. That is right.)
+4. Click **Go back**. **Expected:** doc-md stays, says that `Locked.md` could not be saved, and your word is still there. You can type again.
+5. Press **⌘Q** again and click **Quit anyway**. **Expected:** doc-md ends. The word in Locked is lost, as the question said.
+6. Only if you like, because it closes everything else you have open: start it again, type a word in **Plan**, and choose **Log Out** in the Apple menu at once. **Expected:** you are signed out as usual, and the word is there when you come back.
+
+**If something is different:** stop there and tell me which step and what you saw.
+
+**What I checked myself,** in a test copy, by comparing the files: Quit right after typing in the main window, in a sticky note and with the window hidden; twice in a row; while doc-md starts; the signal that a sign-out sends, and what it hears back; a note that cannot be saved; a save that takes longer than ten seconds. 1,915 frontend and 269 Rust tests pass.
+
+**What I could not check:** the two buttons (macOS lets only a person press them; steps 4 and 5) and a real sign-out (step 6).
+
+**Good to know:** signing out of Windows does not wait for doc-md yet. That part needs your PC and comes next; the steps are on #196. On the PC, use Quit in the tray menu before you shut down, as before.
+
+**Afterwards:** you said "Test passed". The fix is pushed and a pull request is open; it merges on your word. The test copy and its notes (`~/doc-md-quit-test`) can go then; I ask before I delete them.
+
+---
+
 # The new installer for your PC (2026-12-28): `main` at `41df669`. DONE: you installed it, and it works. Nothing left for you
 
 You said "Build it", ran it the same evening and answered "It works". Your PC has `0.3.2-main.554.41df669` now; the steps stay here for the next time. Before, it had `0.3.2-main.477.085caf1` from 2026-12-24. The new one has everything merged since: pictures that show, no frozen window at the start, several files selected at once, and Recently deleted.
