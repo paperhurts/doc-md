@@ -965,6 +965,25 @@ describe("where two rules meet (#188)", () => {
     ok(await sync());
   });
 
+  // Which of two spellings a device leaves out depends on what it has. So what is
+  // counted has to be what would be deleted, or a whole folder goes without a question
+  it.each([
+    ["inbox/", "Inbox/"],
+    ["Inbox/", "inbox/"],
+  ])("unless they can: a new file is in the emptied %s, and GitHub has a %s as well", async (folder, other) => {
+    const { mac, phone, sync, syncPhone, inRepo } = await inStep([...numbered(10, folder), ...numbered(5)], {
+      caseInsensitive: true,
+    });
+    mac.oneSpelling = true;
+    phone.write(`${other}New.md`, "From another device\n", NOON);
+    ok(await syncPhone());
+    const before = inRepo();
+    for (const path of numbered(10, folder)) mac.remove(path);
+    mac.write(`${folder}Fresh.md`, "Only here\n", NOON);
+    expect(asked(await sync()).missing).toHaveLength(10);
+    expect(inRepo()).toEqual(before);
+  });
+
   it("another program has written every note anew, and two are gone: no question in a large vault", async () => {
     const { mac, sync, inRepo } = await inStep(numbered(40));
     for (const path of numbered(40)) mac.write(path, `${textOf(path)}Tidied.\n`, NOON);

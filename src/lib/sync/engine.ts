@@ -454,15 +454,15 @@ async function readRemote(host: SyncHost, head: string | null, config: SyncConfi
 
 /**
  * Every path left out of this pass, on either side. Clashing names count on
- * devices that cannot hold both: those among `names`, which is every name there
- * is. Until `spellAlike` has run, only the repository's own can clash: a
- * folder that merely got other capitals here is about to be the same again.
+ * devices that cannot hold both, and are in here the way `spell` has them:
+ * before `spellAlike` has run, a folder that merely got other capitals on one
+ * side does not clash, and which of two stays is decided by the names to come.
  */
 function exclusions(
   local: LocalSide,
   remote: RemoteSide,
   config: SyncConfig,
-  names: Iterable<RelPath> = new Set([...local.manifest.keys(), ...remote.manifest.keys()]),
+  spell: (path: RelPath) => RelPath = (path) => path,
 ): Map<RelPath, string> {
   const out = new Map([...remote.excluded, ...local.excluded]);
   for (const path of remote.manifest.keys()) {
@@ -470,7 +470,9 @@ function exclusions(
     if (reason) out.set(path, reason);
   }
   if (config.caseInsensitive) {
-    for (const path of caseClashes(names, (p) => local.manifest.has(p))) {
+    const here = new Set([...local.manifest.keys()].map(spell));
+    const all = new Set([...here, ...[...remote.manifest.keys()].map(spell)]);
+    for (const path of caseClashes(all, (p) => here.has(p))) {
       out.set(path, "another file has the same name in different capitals");
     }
   }
@@ -713,9 +715,12 @@ async function runAttempt(
   // --- what the repo has
   const remote = await readRemote(host, head, config);
 
-  // Before anything is changed, here or there
-  const noPart = exclusions(local, remote, config, remote.manifest.keys());
-  const count = missingHere(host, state, local, remote, noPart);
+  // Before anything is changed, here or there. What is counted has to be what
+  // the pass would delete further down, so it goes by the names of then
+  const inRepo = remote.files.map((file) => file.path);
+  const spell = oneSpelling(Object.keys(state.base), local.seen, inRepo, config.caseInsensitive, local.folders);
+  const noPart = exclusions(local, remote, config, spell);
+  const count = missingHere(host, state, local, remote, (path) => noPart.has(path) || noPart.has(spell(path)));
   const { answer } = config;
   if (mustAsk(count, state.asked === true, answer)) {
     const { missing, of, onlyHere, changed } = count;
@@ -734,7 +739,7 @@ async function runAttempt(
   // An answer is carried out further down: until then, the question stands
   if (!answer || (answer.kind === "delete" && count.missing.length === 0)) result.missing = null;
 
-  if (await spellAlike(host, config, state, local, remote, head, result)) return "moved";
+  if (await spellAlike(host, config, state, local, remote, head, result, spell)) return "moved";
   const forget = toForget(state, local, count, answer);
   if (forget.length > 0) {
     // Nobody knows whether these were deleted. Forgotten, they count as new
@@ -803,15 +808,15 @@ async function runAttempt(
   return "done";
 }
 
-/** The synced files that are not here. Not those that take `noPart` in the pass: it does not delete them either. */
+/** The synced files that are not here. Not those that take no part in the pass: it does not delete them either. */
 function missingHere(
   host: SyncHost,
   state: SyncState,
   local: LocalSide,
   remote: RemoteSide,
-  noPart: Map<RelPath, string>,
+  takesNoPart: (path: RelPath) => boolean,
 ): MissingCount {
-  const base = without(new Map(Object.entries(state.base)), noPart);
+  const base = new Map(Object.entries(state.base).filter(([path]) => !takesNoPart(path)));
   return countMissing(base, local.seen, local.manifest, remote.manifest, whereNow(host.ownChanges()));
 }
 
@@ -842,7 +847,7 @@ function toForget(
 
 /**
  * Before anything is compared, both sides have to spell every name alike
- * (`oneSpelling`): one file would count as two otherwise, of which some disks
+ * (`spell`, from `oneSpelling`): one file would count as two otherwise, of which some disks
  * can hold one. So what was renamed on another device, in nothing but capitals,
  * is renamed here, and what was renamed here is in the repository.
  *
@@ -858,10 +863,9 @@ async function spellAlike(
   remote: RemoteSide,
   head: string | null,
   result: PassResult,
+  spell: (path: RelPath) => RelPath,
 ): Promise<boolean> {
   const { caseInsensitive } = config;
-  const inRepo = remote.files.map((file) => file.path);
-  const spell = oneSpelling(Object.keys(state.base), local.seen, inRepo, caseInsensitive, local.folders);
 
   // Here: folders first, so that what is in them is found under the new name
   const done = new Set<RelPath>();
