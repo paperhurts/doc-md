@@ -452,16 +452,25 @@ async function readRemote(host: SyncHost, head: string | null, config: SyncConfi
   return readTree(await getTree(host, head), config);
 }
 
-/** Every path left out of this pass, on either side. Clashing names count on devices that cannot hold both. */
-function exclusions(local: LocalSide, remote: RemoteSide, config: SyncConfig): Map<RelPath, string> {
+/**
+ * Every path left out of this pass, on either side. Clashing names count on
+ * devices that cannot hold both: those among `names`, which is every name there
+ * is. Until `spellAlike` has run, only the repository's own can clash: a
+ * folder that merely got other capitals here is about to be the same again.
+ */
+function exclusions(
+  local: LocalSide,
+  remote: RemoteSide,
+  config: SyncConfig,
+  names: Iterable<RelPath> = new Set([...local.manifest.keys(), ...remote.manifest.keys()]),
+): Map<RelPath, string> {
   const out = new Map([...remote.excluded, ...local.excluded]);
   for (const path of remote.manifest.keys()) {
     const reason = local.leftOut(path);
     if (reason) out.set(path, reason);
   }
   if (config.caseInsensitive) {
-    const all = new Set([...local.manifest.keys(), ...remote.manifest.keys()]);
-    for (const path of caseClashes(all, (p) => local.manifest.has(p))) {
+    for (const path of caseClashes(names, (p) => local.manifest.has(p))) {
       out.set(path, "another file has the same name in different capitals");
     }
   }
@@ -705,7 +714,7 @@ async function runAttempt(
   const remote = await readRemote(host, head, config);
 
   // Before anything is changed, here or there
-  const noPart = exclusions(local, remote, config);
+  const noPart = exclusions(local, remote, config, remote.manifest.keys());
   const count = missingHere(host, state, local, remote, noPart);
   const { answer } = config;
   if (mustAsk(count, state.asked === true, answer)) {

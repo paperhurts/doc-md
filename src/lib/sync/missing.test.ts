@@ -57,6 +57,8 @@ function asked(result: PassResult): MissingQuestion {
 
 const textOf = (path: string) => `# ${path}\n\nOnce.\n`;
 const OTHER = "Somebody else's.md";
+/** The text of many notes: a template. */
+const SAME = "# Daily\n\n- [ ] \n";
 
 /** Another folder is at the vault's path. */
 function replace(vault: MemoryVault, files: string[] = [OTHER]) {
@@ -211,6 +213,118 @@ describe("when it asks (#188)", () => {
     expect(mac.paths()).toEqual(numbered(12, "Inbox/").sort());
     expect(inRepo()).toEqual(numbered(12, "Inbox/").sort());
   });
+
+  it.each(["Daily/", "daily/"])("notes that say the same do not stand for each other (%s)", async (folder) => {
+    const { mac, sync, inRepo } = await inStep([], { caseInsensitive: true });
+    const notes = [...numbered(6, "Daily/"), ...numbered(6, "Work/")];
+    for (const path of notes) mac.write(path, SAME, NOON - HOUR);
+    ok(await sync());
+    mac.files.clear();
+    for (const path of numbered(6, folder)) mac.write(path, SAME, NOON - HOUR);
+    expect(asked(await sync()).missing).toEqual(numbered(6, "Work/"));
+    expect(inRepo()).toEqual(notes.sort());
+  });
+
+  it("one new note accounts for one of many that said the same", async () => {
+    const { mac, sync, inRepo } = await inStep([]);
+    for (const path of numbered(12)) mac.write(path, SAME, NOON - HOUR);
+    ok(await sync());
+    replace(mac, []);
+    mac.write("Today.md", SAME);
+    expect(asked(await sync()).missing).toHaveLength(11);
+    expect(inRepo()).toEqual(numbered(12).sort());
+  });
+
+  it("of equal notes some were moved, and the others stayed: none is missing", async () => {
+    const { mac, sync, inRepo } = await inStep([]);
+    for (const path of [...numbered(6, "Daily/"), ...numbered(6, "Work/")]) mac.write(path, SAME, NOON - HOUR);
+    ok(await sync());
+    for (const path of numbered(6)) {
+      mac.remove(`Work/${path}`);
+      mac.write(`Old/${path}`, SAME, NOON - HOUR);
+    }
+    ok(await sync());
+    expect(inRepo()).toEqual([...numbered(6, "Daily/"), ...numbered(6, "Old/")].sort());
+  });
+
+  it("nor are notes that were numbered anew, each with the text of another one", async () => {
+    const { mac, sync, inRepo } = await inStep(numbered(12));
+    replace(mac, []);
+    for (const [i, path] of numbered(10).entries()) mac.write(path, textOf(`Note ${i + 3}.md`));
+    ok(await sync());
+    expect(inRepo()).toEqual(numbered(10).sort());
+  });
+
+  it("a folder that got other capitals here is as it was, also when two notes were deleted", async () => {
+    const { mac, sync, inRepo } = await inStep([...numbered(10, "inbox/"), ...numbered(2)], { caseInsensitive: true });
+    replace(mac, []);
+    for (const path of numbered(10)) mac.write(`Inbox/${path}`, textOf(`inbox/${path}`), NOON - HOUR);
+    ok(await sync());
+    expect(inRepo()).toEqual(numbered(10, "Inbox/").sort());
+  });
+
+  it("and what is in it is not only here", async () => {
+    const { mac, sync } = await inStep([...numbered(4, "inbox/"), ...numbered(8)], { caseInsensitive: true });
+    replace(mac, []);
+    for (const path of numbered(4)) mac.write(`Inbox/${path}`, textOf(`inbox/${path}`), NOON - HOUR);
+    expect(asked(await sync())).toMatchObject({ of: 12, onlyHere: [] });
+  });
+
+  it("and what is no longer in it is missing: nothing is renamed on GitHub before that is settled", async () => {
+    const { github, mac, sync } = await inStep(numbered(12, "inbox/"), { caseInsensitive: true });
+    const head = github.head();
+    replace(mac, []);
+    for (const path of numbered(2)) mac.write(`Inbox/${path}`, textOf(`inbox/${path}`), NOON - HOUR);
+    expect(asked(await sync())).toMatchObject({ of: 12, onlyHere: [], changed: [] });
+    expect(github.head()).toBe(head);
+  });
+
+  it("nor is it missing while its files cannot be read", async () => {
+    const { mac, sync, inRepo } = await inStep([...numbered(6, "scans/"), ...numbered(6)], { caseInsensitive: true });
+    for (const path of numbered(6)) {
+      mac.remove(`scans/${path}`);
+      mac.write(`Scans/${path}`, textOf(`scans/${path}`));
+      mac.unreadable.add(`Scans/${path}`);
+    }
+    ok(await sync());
+    expect(inRepo()).toHaveLength(12);
+  });
+
+  it("it asks before a name is changed on either side", async () => {
+    const { github, mac, phone, sync, syncPhone } = await inStep(["README.md", ...numbered(12, "inbox/")], {
+      caseInsensitive: true,
+    });
+    for (const path of numbered(12)) {
+      phone.remove(`inbox/${path}`);
+      phone.write(`Inbox/${path}`, textOf(`inbox/${path}`), NOON - HOUR);
+    }
+    ok(await syncPhone());
+    const head = github.head();
+    replace(mac, ["readme.md", "inbox/Note 1.md"]);
+    asked(await sync());
+    expect(github.head()).toBe(head);
+    expect(mac.applied).toEqual([]);
+  });
+
+  it("what was changed on another device, or came here by another way, is not only here", async () => {
+    const { mac, phone, sync, syncPhone } = await inStep(numbered(12));
+    for (const path of numbered(8)) mac.remove(path);
+    phone.write("Note 12.md", "edited on the phone\n");
+    phone.write("New.md", "new on the phone\n");
+    ok(await syncPhone());
+    mac.write("New.md", "new on the phone\n");
+    expect(asked(await sync()).onlyHere).toEqual([]);
+  });
+
+  it("does not count what cannot be read", async () => {
+    const { mac, sync } = await inStep(numbered(13));
+    for (const path of numbered(5)) mac.remove(path);
+    for (const path of numbered(12).slice(5)) {
+      mac.write(path, textOf(path));
+      mac.unreadable.add(path);
+    }
+    expect(asked(await sync())).toMatchObject({ of: 6 });
+  });
 });
 
 describe("what was deleted in doc-md itself has had its yes (#188)", () => {
@@ -243,6 +357,16 @@ describe("what was deleted in doc-md itself has had its yes (#188)", () => {
     for (const path of notes) mac.take(path);
     mac.own.push({ kind: "putBack", paths: notes.map(looseKey) });
     expect(asked(await sync({ putBack: new Set(notes.map(looseKey)) })).missing).toHaveLength(8);
+  });
+
+  it("deleted in doc-md and then put back by another program: here like any other", async () => {
+    const { mac, sync, inRepo } = await inStep([...numbered(30, "Work/"), ...numbered(10)]);
+    const files = [...mac.files];
+    mac.take("Work");
+    mac.files = new Map(files);
+    for (const path of numbered(5)) mac.remove(path);
+    ok(await sync());
+    expect(inRepo()).toHaveLength(35);
   });
 });
 
@@ -332,6 +456,61 @@ describe("while the question is open (#188)", () => {
     const result = await sync();
     asked(result);
     expect(result.excluded).toEqual([{ path: "Note 12.md", reason: "in iCloud only at the moment" }]);
+  });
+
+  it("the right folder is back, and there is news from another device: that is fetched", async () => {
+    const { mac, phone, notes, sync, syncPhone, inRepo } = await inStep(numbered(12));
+    const files = new Map(mac.files);
+    replace(mac);
+    asked(await sync());
+    phone.write("New.md", "new on the phone\n");
+    ok(await syncPhone());
+    asked(await sync());
+    mac.files = files;
+    ok(await sync());
+    expect(mac.paths()).toEqual(["New.md", ...notes]);
+
+    // And the question is forgotten
+    mac.remove("Note 1.md");
+    ok(await sync());
+    expect(inRepo()).not.toContain("Note 1.md");
+  });
+
+  it("what is still here is not read again at every pass", async () => {
+    const { mac, sync } = await inStep(numbered(12));
+    for (const path of numbered(8)) mac.remove(path);
+    asked(await sync());
+    mac.hashed = [];
+    asked(await sync());
+    expect(mac.hashed.flat()).toEqual([]);
+  });
+
+  it.each([undefined, "restore", "delete"] as const)(
+    "the right folder is back, and the connection breaks after that: the question is gone (%s)",
+    async (kind) => {
+      const { github, mac, sync } = await inStep(numbered(12));
+      const files = new Map(mac.files);
+      replace(mac, []);
+      const question = asked(await sync());
+      mac.files = files;
+      mac.write("New.md", "new\n");
+      github.intercept = (method) => {
+        if (method !== "GET") throw new NetworkError();
+      };
+      const result = await sync(kind && { answer: { kind, question } });
+      expect(result.status).toBe("offline");
+      expect(result.missing).toBeNull();
+    },
+  );
+
+  it("says what this device cannot hold", async () => {
+    const { mac, phone, sync, syncPhone } = await inStep(numbered(12), { windowsPaths: true });
+    phone.write("What?.md", "a name that Windows refuses\n");
+    ok(await syncPhone());
+    replace(mac, []);
+    const result = await sync();
+    asked(result);
+    expect(result.excluded.map(({ path }) => path)).toEqual(["What?.md"]);
   });
 });
 
@@ -425,6 +604,50 @@ describe('the answer "Bring them back" (#188)', () => {
     expect(mac.paths()).toEqual(notes);
     expect(inRepo()).toEqual(notes);
   });
+
+  it("the connection breaks on the way: it is answered all the same, and the next pass brings the rest", async () => {
+    const { github, mac, notes, sync, inRepo } = await inStep(numbered(30));
+    replace(mac, []);
+    const question = asked(await sync());
+    let left = 10;
+    github.intercept = (_, path) => {
+      if (path.includes("blobs/") && left-- <= 0) throw new NetworkError();
+    };
+    const result = await sync({ answer: { kind: "restore", question } });
+    expect(result.status).toBe("offline");
+    expect(result.missing).toBeNull();
+    github.intercept = null;
+    ok(await sync());
+    expect(mac.paths()).toEqual(notes);
+    expect(inRepo()).toEqual(notes);
+  });
+
+  it("the notes that are still here sync as ever: no copies, and no deleted one comes back", async () => {
+    const { mac, phone, sync, syncPhone, inRepo } = await inStep(numbered(12));
+    for (const path of numbered(8)) mac.remove(path);
+    const question = asked(await sync());
+    phone.write("Note 11.md", "edited on the phone\n");
+    phone.remove("Note 12.md");
+    ok(await syncPhone());
+    expect(ok(await sync({ answer: { kind: "restore", question } })).conflicts).toEqual([]);
+    expect(mac.text("Note 11.md")).toBe("edited on the phone\n");
+    expect(mac.paths()).toEqual(numbered(11).sort());
+    expect(inRepo()).toEqual(numbered(11).sort());
+  });
+
+  it("a note deleted elsewhere was not moved to one that is brought back with the same text", async () => {
+    const { mac, phone, sync, syncPhone } = await inStep(numbered(12));
+    mac.write("One.md", SAME, NOON - HOUR);
+    mac.write("Two.md", SAME, NOON - HOUR);
+    ok(await sync());
+    ok(await syncPhone());
+    for (const path of [...numbered(11), "One.md"]) mac.remove(path);
+    const question = asked(await sync());
+    phone.remove("Two.md");
+    ok(await syncPhone());
+    ok(await sync({ answer: { kind: "restore", question } }));
+    expect(mac.applied.filter(({ kind }) => kind === "delete")).toMatchObject([{ path: "Two.md", moved: false }]);
+  });
 });
 
 describe('the answer "Delete them everywhere" (#188)', () => {
@@ -517,6 +740,54 @@ describe('the answer "Delete them everywhere" (#188)', () => {
     ok(await sync({ answer: { kind: "delete", question } }));
     expect(inRepo()).toEqual(numbered(12, "Inbox/").slice(8).sort());
   });
+
+  it("others are missing by then: it asks again, and has deleted none of them", async () => {
+    const { mac, notes, sync, inRepo } = await inStep(numbered(40));
+    const files = [...mac.files];
+    mac.files = new Map(files.slice(20));
+    const question = asked(await sync());
+    mac.files = new Map(files.slice(0, 20));
+    asked(await sync({ answer: { kind: "delete", question } }));
+    expect(inRepo()).toEqual(notes);
+  });
+
+  it.each([
+    [40, 24, 32],
+    [12, 8, 12],
+  ])("of %i, %i were shown and %i are gone by then: the rest is measured by itself", async (count, shown, gone) => {
+    const { mac, notes, sync, inRepo } = await inStep(numbered(count));
+    for (const path of numbered(shown)) mac.remove(path);
+    const question = asked(await sync());
+    for (const path of numbered(gone)) mac.remove(path);
+    expect(asked(await sync({ answer: { kind: "delete", question } })).missing).toHaveLength(gone);
+    expect(inRepo()).toEqual(notes);
+  });
+
+  it("a delete that did not reach GitHub still stands as a question, also when other notes were brought back first", async () => {
+    const { github, mac, sync } = await inStep([...numbered(10, "Gone/"), ...numbered(3, "Work/"), ...numbered(7)]);
+    for (const path of numbered(10, "Gone/")) mac.remove(path);
+    const question = asked(await sync());
+    for (const path of numbered(3, "Work/")) mac.remove(path);
+    mac.leftOut.set(".Work", "hidden");
+    github.intercept = (method) => {
+      if (method !== "GET") throw new NetworkError();
+    };
+    const result = await sync({ answer: { kind: "delete", question } });
+    expect(result.status).toBe("offline");
+    expect(result.written.sort()).toEqual(numbered(3, "Work/"));
+    expect(result.missing).toBeUndefined();
+  });
+
+  it("notes that went out of sight while the question was on the screen are not deleted with the others", async () => {
+    const { mac, sync, inRepo } = await inStep([...numbered(10, "Gone/"), ...numbered(3, "Work/"), ...numbered(7)]);
+    for (const path of numbered(10, "Gone/")) mac.remove(path);
+    const question = asked(await sync());
+    for (const path of numbered(3, "Work/")) mac.remove(path);
+    mac.leftOut.set(".Work", "hidden");
+    asked(await sync());
+    ok(await sync({ answer: { kind: "delete", question } }));
+    expect(inRepo()).toEqual([...numbered(7), ...numbered(3, "Work/")]);
+  });
 });
 
 describe("files that the question did not show (#188)", () => {
@@ -536,6 +807,44 @@ describe("files that the question did not show (#188)", () => {
     mac.write("Jotted down.md", "meanwhile\n");
     ok(await sync({ answer: { kind: "restore", question } }));
     expect(inRepo()).toEqual(["Jotted down.md", ...notes]);
+  });
+
+  it.each(["restore", "delete"] as const)("the other folder has many files, and they were shown: the answer is enough (%s)", async (kind) => {
+    const { mac, notes, sync, inRepo } = await inStep(numbered(12));
+    const others = numbered(40, "Other/");
+    replace(mac, others);
+    const question = asked(await sync());
+    expect(question.onlyHere).toHaveLength(40);
+    ok(await sync({ answer: { kind, question } }));
+    expect(inRepo()).toEqual([...(kind === "restore" ? notes : []), ...others].sort());
+  });
+
+  it("a third folder, with as many files as the one that was shown: it asks again", async () => {
+    const { mac, notes, sync, inRepo } = await inStep(numbered(12));
+    replace(mac, numbered(40, "Other/"));
+    const question = asked(await sync());
+    replace(mac, numbered(40, "Private/"));
+    expect(asked(await sync({ answer: { kind: "restore", question } })).onlyHere).toEqual(numbered(40, "Private/"));
+    expect(inRepo()).toEqual(notes);
+  });
+
+  it.each([
+    [4, "ok"],
+    [5, "missing"],
+  ] as const)("%i files that were not shown: %s", async (count, status) => {
+    const { mac, sync } = await inStep(numbered(12));
+    replace(mac, []);
+    const question = asked(await sync());
+    replace(mac, numbered(count, "Private/"));
+    expect((await sync({ answer: { kind: "restore", question } })).status).toBe(status);
+  });
+
+  it("files that were shown are the same ones when their folder gets other capitals", async () => {
+    const { mac, sync } = await inStep(numbered(12), { caseInsensitive: true });
+    replace(mac, numbered(6, "Other/"));
+    const question = asked(await sync());
+    replace(mac, numbered(6, "other/"));
+    ok(await sync({ answer: { kind: "restore", question } }));
   });
 });
 
@@ -592,6 +901,31 @@ describe("the app ends while notes are being brought back (#292)", () => {
     ok(await sync());
     expect(inRepo()).toEqual(notes);
     expect(mac.paths()).toEqual(notes);
+  });
+
+  it("the app ends before the first one is back", async () => {
+    const { mac, notes, sync, inRepo } = await inStep(numbered(12));
+    replace(mac, []);
+    const question = asked(await sync());
+    const start = endsAfter(mac, 0);
+    await sync({ answer: { kind: "restore", question } });
+    expect(mac.paths()).toEqual([]);
+    start();
+    ok(await sync());
+    expect(mac.paths()).toEqual(notes);
+    expect(inRepo()).toEqual(notes);
+  });
+
+  it("after that start, one deleted note is one deleted note", async () => {
+    const { mac, sync, inRepo } = await inStep(numbered(12));
+    for (const path of numbered(8)) mac.remove(path);
+    const question = asked(await sync());
+    const start = endsAfter(mac, 3);
+    await sync({ answer: { kind: "restore", question } });
+    start();
+    mac.remove("Note 12.md");
+    ok(await sync());
+    expect(inRepo()).toEqual(numbered(11).sort());
   });
 });
 
