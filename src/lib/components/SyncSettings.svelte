@@ -164,14 +164,14 @@
         </button>
       </div>
 
-      <MissingFiles place="computer" onchosen={() => statusEl?.focus()} />
+      <MissingFiles place="computer" onfocuslost={() => statusEl?.focus()} />
 
       {#if syncStore.conflictCopies.length}
         <div>
-          <div class="text-sm" style="color: var(--text-primary);">Edited on two devices</div>
+          <div class="text-sm" style="color: var(--text-primary);">Kept in two versions</div>
           <p class="mb-1 text-xs" style="color: var(--text-secondary);">
-            Both versions were kept. Each copy holds the other device's version: compare, keep what
-            you want, then delete the copy.
+            These were different here and on GitHub. Each copy holds the other version: compare, keep
+            what you want, then delete the copy.
           </p>
           <ul class="space-y-1">
             {#each syncStore.conflictCopies as copy (copy.path)}

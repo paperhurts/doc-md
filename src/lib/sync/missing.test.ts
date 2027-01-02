@@ -120,7 +120,7 @@ describe("when it asks (#188)", () => {
   it("a note of the same name in the other folder does not stand for one of this vault", async () => {
     const { github, mac, sync } = await inStep(["README.md", ...numbered(4)]);
     replace(mac, ["README.md"]);
-    expect(asked(await sync())).toMatchObject({ of: 5, onlyHere: ["README.md"] });
+    expect(asked(await sync())).toMatchObject({ of: 5, onlyHere: [], changed: ["README.md"] });
     expect(github.text("README.md")).toBe(textOf("README.md"));
   });
 
@@ -241,6 +241,7 @@ describe("what was deleted in doc-md itself has had its yes (#188)", () => {
   it("put back, and then gone with the folder: that is another matter", async () => {
     const { mac, sync, notes } = await inStep(numbered(8));
     for (const path of notes) mac.take(path);
+    mac.own.push({ kind: "putBack", paths: notes.map(looseKey) });
     expect(asked(await sync({ putBack: new Set(notes.map(looseKey)) })).missing).toHaveLength(8);
   });
 });
@@ -591,5 +592,171 @@ describe("the app ends while notes are being brought back (#292)", () => {
     ok(await sync());
     expect(inRepo()).toEqual(notes);
     expect(mac.paths()).toEqual(notes);
+  });
+});
+
+/**
+ * What the independent review of the first version found: each of these is a
+ * place where two rules meet that were right by themselves.
+ */
+describe("where two rules meet (#188)", () => {
+  /** The phone's text for a file that somebody else's folder has under the same name. */
+  const README = "README.md";
+
+  it("a delete that breaks off while it is sent: it goes on asking until the last file is back", async () => {
+    const { github, mac, phone, notes, sync, inRepo } = await inStep(numbered(30));
+    replace(mac, []);
+    const question = asked(await sync());
+    github.intercept = (method) => {
+      if (method !== "GET") throw new NetworkError();
+    };
+    expect((await sync({ answer: { kind: "delete", question } })).status).toBe("offline");
+    github.intercept = null;
+    mac.files = new Map(phone.files);
+    mac.remove("Note 29.md");
+    mac.remove("Note 30.md");
+    expect(asked(await sync()).missing).toHaveLength(2);
+    expect(inRepo()).toEqual(notes);
+  });
+
+  it("files that cannot be deleted now are not asked about: another folder has that name in other capitals", async () => {
+    const { mac, phone, sync, syncPhone } = await inStep([...numbered(10, "inbox/"), ...numbered(5)], {
+      caseInsensitive: true,
+    });
+    mac.oneSpelling = true;
+    phone.write("Inbox/New.md", "From another device\n", NOON);
+    ok(await syncPhone());
+    for (const path of numbered(10, "inbox/")) mac.remove(path);
+    ok(await sync());
+    ok(await sync());
+  });
+
+  it("another program has written every note anew, and two are gone: no question in a large vault", async () => {
+    const { mac, sync, inRepo } = await inStep(numbered(40));
+    for (const path of numbered(40)) mac.write(path, `${textOf(path)}Tidied.\n`, NOON);
+    mac.remove("Note 1.md");
+    mac.remove("Note 2.md");
+    expect(ok(await sync()).conflicts).toEqual([]);
+    expect(inRepo()).toHaveLength(38);
+  });
+
+  it("files that differ here are not called files that only this folder has", async () => {
+    const { mac, sync } = await inStep([README, ...numbered(12)]);
+    replace(mac, [README, OTHER]);
+    expect(asked(await sync())).toMatchObject({ onlyHere: [OTHER], changed: [README] });
+  });
+
+  it("Bring them back: what was deleted or renamed in doc-md meanwhile stays as it is", async () => {
+    const { mac, sync, inRepo } = await inStep([...numbered(12, "Lost/"), ...numbered(6), ...numbered(4, "Work/")]);
+    for (const path of numbered(12, "Lost/")) mac.remove(path);
+    asked(await sync());
+    mac.take("Note 1.md");
+    mac.move("Note 2.md", "Renamed.md");
+    mac.move("Work", "Jobs");
+    mac.write("Jobs/Note 1.md", "Written in, after that\n", NOON);
+    const question = asked(await sync());
+    expect(question).toMatchObject({ onlyHere: [], changed: [] });
+    expect(question.missing).toHaveLength(12);
+    const result = ok(await sync({ answer: { kind: "restore", question } }));
+    expect(result.pulled).toBe(12);
+    const after = [...numbered(12, "Lost/"), ...numbered(6).slice(2), ...numbered(4, "Jobs/"), "Renamed.md"].sort();
+    expect(mac.paths()).toEqual(after);
+    expect(inRepo()).toEqual(after);
+  });
+
+  it("an empty note that seems to be renamed is brought back: its name is all there is to it", async () => {
+    const { mac, sync, github } = await inStep(numbered(12));
+    mac.write("Buy milk.md", "", NOON - HOUR);
+    ok(await sync());
+    replace(mac, []);
+    mac.write("Untitled.md", "", NOON - HOUR);
+    const question = asked(await sync());
+    ok(await sync({ answer: { kind: "restore", question } }));
+    expect(mac.paths()).toContain("Buy milk.md");
+    expect(github.paths()).toContain("Buy milk.md");
+  });
+
+  describe("the phone renames the missing notes while another folder is in the place of the vault", () => {
+    async function renamedElsewhere() {
+      const vault = await inStep([README, ...numbered(12, "Work/")]);
+      const { mac, phone, syncPhone } = vault;
+      replace(mac, [README, "Private/Diary.md"]);
+      const renameOnPhone = async () => {
+        phone.move("Work", "Jobs");
+        ok(await syncPhone());
+      };
+      const untouched = async () => {
+        ok(await syncPhone());
+        expect(phone.text(README)).toBe(textOf(README));
+        expect(phone.paths()).toEqual([README, ...numbered(12, "Jobs/")].sort());
+      };
+      return { ...vault, renameOnPhone, untouched };
+    }
+
+    it("the question stays, though nothing is missing that GitHub has", async () => {
+      const { sync, renameOnPhone, untouched } = await renamedElsewhere();
+      asked(await sync());
+      await renameOnPhone();
+      expect(asked(await sync())).toMatchObject({ missing: [], onlyHere: ["Private/Diary.md"], changed: [README] });
+      await untouched();
+    });
+
+    it("it comes up, if that was before the first look", async () => {
+      const { sync, renameOnPhone, untouched } = await renamedElsewhere();
+      await renameOnPhone();
+      expect(asked(await sync()).missing).toEqual([]);
+      await untouched();
+    });
+
+    it("the answer then brings what there is now, and replaces nothing", async () => {
+      const { mac, phone, sync, syncPhone, renameOnPhone } = await renamedElsewhere();
+      await renameOnPhone();
+      const question = asked(await sync());
+      ok(await sync({ answer: { kind: "restore", question } }));
+      ok(await syncPhone());
+      for (const vault of [mac, phone]) {
+        const texts = vault.paths().map((path) => vault.text(path));
+        expect(texts).toContain(textOf(README));
+        expect(texts).toContain(`${README}: not for this repository\n`);
+        expect(vault.paths()).toEqual(expect.arrayContaining(numbered(12, "Jobs/")));
+      }
+    });
+
+    it("nothing to send from here: then there is nothing to ask either", async () => {
+      const { mac, sync, renameOnPhone } = await renamedElsewhere();
+      replace(mac, []);
+      asked(await sync());
+      await renameOnPhone();
+      mac.write(README, textOf(README), NOON - HOUR);
+      ok(await sync());
+      expect(mac.paths()).toEqual([README, ...numbered(12, "Jobs/")].sort());
+    });
+  });
+
+  it("the other device has deleted all notes, and the app ended in the middle of that here: no question", async () => {
+    const { mac, phone, sync, syncPhone, inRepo } = await inStep(numbered(12));
+    for (const path of phone.paths()) phone.take(path);
+    ok(await syncPhone());
+    for (const path of numbered(12)) mac.remove(path); // carried out, and not recorded
+    ok(await sync());
+    expect(inRepo()).toEqual([]);
+  });
+
+  const unseen: Record<string, (mac: MemoryVault) => void> = {
+    "only in iCloud": (mac) => mac.leftOut.set(README, "cloud"),
+    "in use by another program": (mac) => mac.unreadable.add(README),
+  };
+  it.each(Object.entries(unseen))("a file of the other folder is %s at that moment: it replaces nothing later", async (_, hide) => {
+    const { mac, phone, sync, syncPhone } = await inStep([README, ...numbered(11)]);
+    replace(mac, [README]);
+    hide(mac);
+    const question = asked(await sync());
+    ok(await sync({ answer: { kind: "restore", question } }));
+    ok(await sync());
+    mac.leftOut.clear();
+    mac.unreadable.clear();
+    expect(ok(await sync()).conflicts).toHaveLength(1);
+    ok(await syncPhone());
+    expect(phone.paths().map((path) => phone.text(path))).toContain(textOf(README));
   });
 });

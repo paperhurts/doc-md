@@ -15,11 +15,11 @@
 
   let {
     place,
-    onchosen,
+    onfocuslost,
   }: {
     place: "computer" | "phone";
-    /** An answer is being carried out. The buttons can no longer hold the keyboard focus: take it. */
-    onchosen: () => void;
+    /** The keyboard focus was in here, and has nothing left to be on: take it. */
+    onfocuslost: () => void;
   } = $props();
 
   /** How many names are listed; the rest is a number. */
@@ -28,6 +28,13 @@
   const question = $derived(syncStore.question);
   const text = $derived(question && describeMissing(question, place));
   const id = $props.id();
+  let card = $state<HTMLElement>();
+
+  // The files can be back by themselves while the user is on a button here. Before
+  // the card goes: afterwards, nothing tells where the focus was
+  $effect.pre(() => {
+    if (!question && card?.contains(document.activeElement)) void tick().then(onfocuslost);
+  });
 
   async function choose(kind: MissingAnswer["kind"], { confirm }: MissingChoice) {
     // What the user has in front of them now, and the vault it is about:
@@ -35,11 +42,11 @@
     const asked = question;
     const vault = syncStore.status.vaultId;
     if (!asked) return;
-    if (confirm && !(await dialogStore.confirm(confirm.text, { ok: confirm.ok, careful: true }))) return;
-    if (syncStore.status.vaultId !== vault) return;
-    const done = syncStore.answerMissing(kind, asked);
-    await tick(); // the dialog has given the focus back by then
-    onchosen();
+    const isSure = !confirm || (await dialogStore.confirm(confirm.text, { ok: confirm.ok, careful: true }));
+    const isChosen = isSure && syncStore.status.vaultId === vault;
+    const done = isChosen && syncStore.answerMissing(kind, asked);
+    await tick(); // the dialog has given the focus back by then, if the button is still there
+    if (isChosen || !syncStore.question) onfocuslost();
     await done;
   }
 </script>
@@ -72,18 +79,26 @@
 {/snippet}
 
 {#if question && text}
-  <div class="missing" class:phone={place === "phone"} role="group" aria-labelledby="{id}-title" data-testid="sync-missing">
+  <div
+    bind:this={card}
+    class="missing"
+    class:phone={place === "phone"}
+    role="group"
+    aria-labelledby="{id}-title"
+    data-testid="sync-missing"
+  >
     <p class="title" id="{id}-title" role="alert">{text.headline}</p>
-    <p>{text.body}</p>
+    {#if !syncStore.answering}<p>{text.body}</p>{/if}
     {#if place === "computer" && vaultStore.vault}
       <p class="folder">This folder: {vaultStore.vault.path}</p>
     {/if}
-    {#if text.hint}<p>{text.hint}</p>{/if}
+    {#if text.hint && !syncStore.answering}<p>{text.hint}</p>{/if}
     {@render names("Missing", question.missing)}
     {@render names(place === "phone" ? "Only on this phone" : "Only in this folder", question.onlyHere)}
+    {@render names("Different here than on GitHub", question.changed)}
     {#if syncStore.answerProblem}<p class="problem" role="alert">{syncStore.answerProblem}</p>{/if}
     {@render choiceButton("restore", text.restore)}
-    {@render choiceButton("delete", text.remove)}
+    {#if text.remove}{@render choiceButton("delete", text.remove)}{/if}
   </div>
 {/if}
 

@@ -100,6 +100,12 @@ export function caseClashes(paths: Iterable<RelPath>, isLocal: (path: RelPath) =
 /** The same for two names that may be one on some disk. */
 export const looseKey = (path: RelPath): string => path.normalize("NFC").toLowerCase();
 
+/** `a/b/c.md`: `a`, `a/b`, `a/b/c.md`. */
+export function* upTo(path: RelPath): Generator<RelPath> {
+  for (let end = path.indexOf("/"); end !== -1; end = path.indexOf("/", end + 1)) yield path.slice(0, end);
+  yield path;
+}
+
 /**
  * The folders on the way to `path` and its own name, each with a key for its
  * place: `Inbox/a.md` is `Inbox/` at `inbox/`, and `a.md` at `inbox/a.md`.

@@ -37,7 +37,7 @@ import { legalPath, sanitizeTitle, timestampName, uniqueFileName } from "../serv
 import { createFree, saveNote } from "../services/noteSave";
 import { compareCards, isBlankNote } from "../services/noteCards";
 import { putBack } from "../services/putBack";
-import { takenAway } from "../services/takenAway";
+import { ownChanges } from "../services/ownChanges";
 import { childNames, collectNotes, dirAsOnDisk, findEntry, type NoteFile } from "../services/vaultTree";
 import { loadSession, saveSession } from "../services/session";
 import { syncDelete, syncDownloadBlob, syncRespell, syncWriteText } from "../services/syncBackend";
@@ -815,7 +815,7 @@ class VaultStore {
 
   /**
    * Delete files or folders that the user has said are to go, and have sync
-   * know that it was the user (`takenAway`). Noted down before they go: if the
+   * know that it was the user (`ownChanges`). Noted down before they go: if the
    * app ends in the middle, the rest is deleted at the next start. What `stays`
    * in spite of it, or all of it after an error, is taken off the list again.
    */
@@ -825,17 +825,48 @@ class VaultStore {
     stays: (answer: T, i: number) => boolean = () => false,
   ): Promise<T> {
     const { vault } = this;
-    const names = paths.map((path) => (vault && toRelative(vault.path, path)) ?? "");
-    const forget = (which: string[]) => vault && takenAway.remove(vault.path, which);
-    if (vault) takenAway.add(vault.path, names.filter((name) => name !== ""));
+    const files = await this.filesAt(paths);
+    const noteWhatWent = vault ? ownChanges.deleting(vault.path, files.flat()) : () => {};
     try {
       const answer = await remove(paths);
-      forget(names.filter((_, i) => stays(answer, i)));
+      noteWhatWent(files.filter((_, i) => !stays(answer, i)).flat());
       return answer;
     } catch (e) {
-      forget(names);
+      noteWhatWent([]);
       throw e;
     }
+  }
+
+  /**
+   * The files at each of these paths, vault-relative: the one itself or, for a
+   * folder, those that are in it at this moment. Read from the disk: the list
+   * on the screen may still show what another program has just taken out of it,
+   * and the user has not said yes to losing that (#188).
+   */
+  private async filesAt(paths: string[]): Promise<string[][]> {
+    const { vault } = this;
+    if (!vault) return paths.map(() => []);
+    const isFile = (path: string) => findEntry(this.tree, path)?.is_dir === false;
+    const tree = paths.every(isFile)
+      ? this.tree
+      : await listFiles(vault.path).catch((e) => {
+          console.error("[vault] what is in the folder could not be read:", e);
+          return [];
+        });
+    const filesIn = (entry: VaultEntry): string[] =>
+      entry.is_dir ? (entry.children ?? []).flatMap(filesIn) : [entry.path];
+    return paths.map((path) => {
+      const entry = findEntry(tree, path);
+      return (entry ? filesIn(entry) : [path]).flatMap((file) => toRelative(vault.path, file) ?? []);
+    });
+  }
+
+  /** On the write queue: rename or move on the disk, and have sync know that it was doc-md (`ownChanges`). */
+  private async moveOnDisk(from: string, to: string) {
+    const { vault } = this;
+    await renameFile(from, to);
+    const [old, now] = [from, to].map((path) => vault && toRelative(vault.path, path));
+    if (vault && old && now) ownChanges.moved(vault.path, old, now);
   }
 
   /**
@@ -968,7 +999,11 @@ class VaultStore {
     const answers = await this.enqueue(async () => {
       const answers = await deletedRestore(ids);
       // In the same step, so no sync pass can act on the notes before it knows
-      if (vault) putBack.add(vault.path, answers.flatMap((answer) => answer.files));
+      const files = answers.flatMap((answer) => answer.files);
+      if (vault) {
+        putBack.add(vault.path, files);
+        ownChanges.putBack(vault.path, files);
+      }
       return answers;
     }).catch((e) => {
       console.error("[vault] putting back failed:", e);
@@ -1003,7 +1038,7 @@ class VaultStore {
         oldPath = openFile?.path ?? oldPath;
         // Not on disk yet: only the name it will be saved under changes
         onDisk = !openFile?.draft;
-        if (onDisk) await renameFile(oldPath, newPath);
+        if (onDisk) await this.moveOnDisk(oldPath, newPath);
         this.followMove(oldPath, newPath);
         if (openFile?.draft) {
           openFile.titled = true;
@@ -1100,7 +1135,7 @@ class VaultStore {
             file.typing?.();
             await this.persist(file);
           }
-          await renameFile(from, to);
+          await this.moveOnDisk(from, to);
         } catch (e) {
           console.error("[vault] not moved:", e);
           failed.push({ path: from, why: reason(e) });

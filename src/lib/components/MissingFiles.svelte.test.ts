@@ -114,12 +114,20 @@ describe.each(SCREENS)("on the %s's Sync screen", (place, screen, props) => {
     }
   });
 
-  it("Bring them back: at once, when nothing else is in the folder; the status line has the focus then", async () => {
+  // On a computer the folder may be that of a drive which is not connected. Brought back into
+  // that one, the files on the drive would be an older copy by the time it is there again (#293)
+  it("Bring them back: a computer asks once more, a phone need not; the status line has the focus then", async () => {
     const before = here().length;
     const target = render(screen, props);
     await lose();
     press(target, "Bring them back");
     await settle();
+    if (place === "computer") {
+      expect(dialogStore.current).toMatchObject({ kind: "confirm", careful: true, ok: "Bring back" });
+      expect(here()).toEqual([]);
+      dialogStore.submit("");
+      await settle();
+    }
     expect(dialogStore.current).toBeNull();
     expect(here()).toHaveLength(before);
     expect(card(target)).toBeNull();
@@ -176,6 +184,73 @@ describe.each(SCREENS)("on the %s's Sync screen", (place, screen, props) => {
     expect(syncStore.answering).toBeNull();
   });
 
+  it("lists the files that differ here by themselves: GitHub has them", async () => {
+    const target = render(screen, props);
+    await lose(["Ideas.md", "Tax.md"]);
+    const lists = [...card(target)!.querySelectorAll(".names")].map(textOf);
+    expect(lists.slice(1)).toEqual([
+      `Only ${place === "phone" ? "on this phone" : "in this folder"}Tax.md`.replace("phoneT", "phone T").replace("folderT", "folder T"),
+      "Different here than on GitHub Ideas.md",
+    ]);
+  });
+
+  it("while an answer is carried out, it does not ask for one", async () => {
+    const target = render(screen, props);
+    await lose();
+    syncStore.answering = "restore";
+    flushSync();
+    const words = textOf(card(target));
+    expect(words).toContain("files are missing");
+    expect(words).not.toContain("Until you choose");
+    expect(words).not.toContain("choose nothing");
+    syncStore.answering = null;
+  });
+
+  it("the files are back by themselves: who was on the card is not left without the keyboard focus", async () => {
+    const files = mockBackend.allFiles().filter(({ path }) => path.endsWith(".md"));
+    const pictures = here().filter((path) => !path.endsWith(".md"));
+    for (const path of pictures) await mockBackend.deleteFile(path);
+    await syncStore.request();
+    await settle();
+    const target = render(screen, props);
+    await lose();
+    press(target, "Delete them everywhere");
+    await settle();
+    dialogStore.cancel();
+    await settle();
+    card(target)!.querySelector("button")!.focus();
+    for (const { path, bytes } of files) await mockBackend.writeFile(path, new TextDecoder().decode(bytes));
+    await syncStore.request();
+    await settle();
+    expect(card(target)).toBeNull();
+    expect(document.activeElement).toBe(target.querySelector('[data-testid="sync-status"]'));
+  });
+
+  it("nor if that was while it asked once more", async () => {
+    render(DialogHost);
+    const target = render(screen, props);
+    await lose();
+    press(target, "Delete them everywhere");
+    await settle();
+    syncStore.question = null;
+    await settle();
+    dialogStore.cancel();
+    await settle();
+    expect(document.activeElement).toBe(target.querySelector('[data-testid="sync-status"]'));
+  });
+
+  it("another device has renamed what is missing: one answer, and it asks once more", async () => {
+    const target = render(screen, props);
+    syncStore.question = { missing: [], of: 1, onlyHere: ["Diary.md"], changed: ["README.md"] };
+    flushSync();
+    const buttons = [...card(target)!.querySelectorAll("button")].map(textOf);
+    expect(buttons).toEqual([`Sync this ${place === "phone" ? "phone" : "folder"}`]);
+    press(target, buttons[0]);
+    await settle();
+    expect(dialogStore.current?.title).toContain("upload 2 files");
+    dialogStore.cancel();
+  });
+
   it("says why an answer was not carried out", async () => {
     const target = render(screen, props);
     await lose();
@@ -205,7 +280,7 @@ it("the notice stays for as long as the question does, and leads to it", async (
   await settle();
   expect(notice()).toBeNull();
   await lose();
-  expect(textOf(notice())).toContain("Nothing syncs until you choose what to do.");
+  expect(textOf(notice())).toContain("Files are missing here. Nothing syncs until you choose what to do.");
   press(target, "Show");
   expect(onshow).toHaveBeenCalledOnce();
   expect(notice()).not.toBeNull();

@@ -4,10 +4,10 @@
    * to Settings → Sync. Used by both shells; it renders nothing when there is
    * nothing to say.
    *
-   * - Many files are missing here, and nothing syncs until the user has said
+   * - Files are missing here, and nothing syncs until the user has said
    *   whether they were deleted (#188). It stays for as long as that is so.
    * - A sync had to keep two versions of a note (#21): the same lines were
-   *   edited on two devices, so neither version was chosen.
+   *   different here and on GitHub, so neither version was chosen.
    */
   import { syncStore } from "../stores/sync.svelte";
   import { conflictNoticeText } from "../sync/describe";
@@ -19,7 +19,7 @@
 
 {#if syncStore.question && !syncStore.answering}
   <div class="sync-notice" role="status" data-testid="sync-question-notice">
-    <span class="sync-notice-text">Many files are missing here. Nothing syncs until you choose what to do.</span>
+    <span class="sync-notice-text">Files are missing here. Nothing syncs until you choose what to do.</span>
     <button type="button" class="sync-notice-btn" onclick={onshow}>Show</button>
   </div>
 {/if}
@@ -74,9 +74,11 @@
     border: none;
     border-radius: var(--radius, 6px);
     background: transparent;
-    color: var(--accent);
+    /* Not in the accent: on this background, not every theme's can be read */
+    color: var(--text-primary);
     font-size: 14px;
     font-weight: 600;
+    text-decoration: underline;
   }
   .sync-notice-close {
     padding: 0 10px;
@@ -84,5 +86,6 @@
     font-size: 20px;
     font-weight: 400;
     line-height: 1;
+    text-decoration: none;
   }
 </style>

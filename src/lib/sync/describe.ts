@@ -113,7 +113,7 @@ export function describeSync(snapshot: SyncSnapshot): SyncSummary {
     return {
       label: "Sync needs an answer",
       tone: "error",
-      detail: `${missingOf(snapshot.question)} missing here. Nothing syncs until you choose what to do.`,
+      detail: `${missingOf(snapshot.question)} here. Nothing syncs until you choose what to do.`,
     };
   }
   if (snapshot.syncing) return { label: "Syncing…", tone: "busy" };
@@ -213,12 +213,13 @@ export function describeTokenLeft(reason: string, place: "computer" | "phone"): 
   return `Nothing syncs any more, but the token is still on this ${place}. doc-md tries to remove it again the next time it starts. (${reason})`;
 }
 
-/** "412 of 757 files are", "All 30 files are", "1 of 30 files is": what goes before "missing". */
+/** "412 of 757 files are missing", "All 30 files are missing", "1 of 30 files is missing". */
 function missingOf({ missing, of }: MissingQuestion): string {
   const n = missing.length;
-  if (of === 1) return "The only synced file is";
-  if (n === of) return n === 2 ? "Both files are" : `All ${n} files are`;
-  return `${n} of ${of} files ${n === 1 ? "is" : "are"}`;
+  if (n === 0) return "The synced files are not";
+  if (of === 1) return "The only synced file is missing";
+  if (n === of) return n === 2 ? "Both files are missing" : `All ${n} files are missing`;
+  return `${n} of ${of} files ${n === 1 ? "is" : "are"} missing`;
 }
 
 /** One of the two answers to `MissingText`. */
@@ -237,7 +238,8 @@ export interface MissingText {
   /** What to do when neither answer is right; "" on a phone, whose folder cannot be another one. */
   hint: string;
   restore: MissingChoice;
-  remove: MissingChoice;
+  /** null: GitHub has none of the missing files any more, so there is nothing to delete. */
+  remove: MissingChoice | null;
 }
 
 /**
@@ -247,41 +249,66 @@ export interface MissingText {
  */
 export function describeMissing(question: MissingQuestion, place: "computer" | "phone"): MissingText {
   const n = question.missing.length;
-  const extra = question.onlyHere.length;
-  const where = place === "phone" ? "this phone" : "this folder";
+  const isPhone = place === "phone";
+  const where = isPhone ? "this phone" : "this folder";
   const files = count(n, "file");
   const [they, were, them] = n === 1 ? ["It", "was", "it"] : ["They", "were", "them"];
-  const sent =
+
+  // Either answer sends what is here. What it does to the files on GitHub is not the same
+  const extra = question.onlyHere.length;
+  const changed = question.changed.length;
+  const uploads = count(extra + changed, "file");
+  const added =
     extra === 0
       ? ""
       : ` ${count(extra, "file")} here that GitHub does not have ${extra === 1 ? "is uploaded, and comes" : "are uploaded, and come"} to your other devices.`;
+  const different = `${count(changed, "file")} that ${changed === 1 ? "is" : "are"} different here`;
+  const kept = changed === 0 ? "" : ` Of ${different}, both versions are kept.`;
+  const replace = changed === 1 ? "replaces the one on GitHub." : "replace those on GitHub.";
+  const replaced = changed === 0 ? "" : ` ${different} ${replace}`;
+  const ofThem = extra > 0 ? `${changed} of them` : changed === 1 ? "It" : "They";
+
+  const upload = extra + changed === 0 ? "" : `, and upload ${uploads} from it to GitHub and your other devices`;
+  // On a computer always: files that are brought back to the place of a drive
+  // that is not connected make an older copy of the ones on the drive (#293)
+  const caution = isPhone ? "" : " If a drive is not connected, or this is the wrong folder, press Cancel.";
+  const hint = isPhone
+    ? ""
+    : "Wrong drive or folder? Then choose nothing: connect the right drive, or put the folder back, and press Sync now.";
+
+  if (n === 0) {
+    return {
+      headline: isPhone ? "The synced files are not on this phone" : "This may not be the folder that was synced",
+      body: `None of the synced files is here as it was, and GitHub does not have the missing ones under those names any more. Until you choose, nothing syncs on this ${place}.`,
+      hint,
+      restore: {
+        label: `Sync ${where}`,
+        note: `Downloads what is on GitHub now. Nothing is deleted or overwritten.${added}${kept}`,
+        confirm: { text: `Download what is on GitHub to ${where}${upload}?${caution}`, ok: "Download and upload" },
+      },
+      remove: null,
+    };
+  }
   return {
-    headline: `${missingOf(question)} missing from ${where}`,
+    headline: `${missingOf(question)} from ${where}`,
     body: `${they} ${were} here at the last sync, and GitHub still has ${them}. Until you choose, nothing syncs on this ${place}.`,
-    hint:
-      place === "phone"
-        ? ""
-        : "Wrong drive or folder? Then choose nothing: connect the right drive, or put the folder back, and press Sync now.",
+    hint,
     restore: {
       label: n === 1 ? "Bring it back" : "Bring them back",
-      note: `Downloads ${them} from GitHub again. Nothing is deleted or overwritten.${sent}`,
+      note: `Downloads ${them} from GitHub again. Nothing is deleted or overwritten.${added}${kept}`,
       confirm:
-        extra === 0
+        isPhone && !upload
           ? null
-          : {
-              text:
-                `Bring ${files} back to ${where}, and upload ${count(extra, "file")} from it to GitHub and your other devices?` +
-                (place === "phone" ? "" : " If this is the wrong drive or folder, press Cancel."),
-              ok: "Bring back and upload",
-            },
+          : { text: `Bring ${files} back to ${where}${upload}?${caution}`, ok: upload ? "Bring back and upload" : "Bring back" },
     },
     remove: {
       label: n === 1 ? "Delete it everywhere" : "Delete them everywhere",
-      note: `Only if you deleted ${them} yourself. ${n === 1 ? "It is" : "They are"} deleted from GitHub and from your other devices too.${sent}`,
+      note: `Only if you deleted ${them} yourself. ${n === 1 ? "It is" : "They are"} deleted from GitHub and from your other devices too.${added}${replaced}`,
       confirm: {
         text:
-          `Delete ${files} from GitHub and from all your devices? Your other devices keep deleted notes in ` +
-          "Recently deleted for 30 days, but not pictures and other files.",
+          `Delete ${files} from GitHub and from all your devices${upload && `, and upload ${uploads} from ${where}`}?` +
+          `${changed === 0 ? "" : ` ${ofThem} ${replace}`} ` +
+          "Your other devices keep deleted notes in Recently deleted for 30 days, but not pictures and other files.",
         ok: `Delete ${files}`,
       },
     },
@@ -293,8 +320,9 @@ export function describeUnanswered(result: PassResult | null): string {
   if (result?.status === "missing") {
     return "More has changed since then. Look at the numbers again, and choose once more.";
   }
-  const why = result?.message ? ` (${result.message})` : "";
-  return `That could not be finished.${why} Choose again to have another try.`;
+  // Sync tries again, but without the answer: that was for one pass only
+  const why = result?.message?.replace(/ It will try again\.$/, "");
+  return `That could not be finished.${why ? ` (${why})` : ""} Choose again to have another try.`;
 }
 
 /** One line for the log about a finished pass. File counts only, never names or text. */
@@ -401,7 +429,7 @@ export function conflictNoticeText(paths: string[]): string {
   const unique = [...new Set(paths)];
   if (unique.length === 0) return "";
   if (unique.length === 1) {
-    return `“${noteTitle(unique[0])}” was edited on two devices. Both versions were kept.`;
+    return `“${noteTitle(unique[0])}” was different here and on GitHub. Both versions were kept.`;
   }
-  return `${unique.length} notes were edited on two devices. Both versions of each were kept.`;
+  return `${unique.length} notes were different here and on GitHub. Both versions of each were kept.`;
 }

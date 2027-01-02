@@ -14,6 +14,27 @@
  * never be synced does not hold the others here. From then on, a delete on
  * another device counts again.
  */
-import { rememberedPaths } from "./rememberedPaths";
+import { looseKey } from "../sync/plan";
+import { vaultList } from "./vaultList";
 
-export const putBack = rememberedPaths("doc-md-put-back");
+/**
+ * Of `looseKey`s. Another device may rename the folder a file is in, in nothing
+ * but capitals, and sync then does the same here before it looks at the files;
+ * it is still the same file.
+ */
+const list = vaultList("doc-md-put-back", (item): item is string => typeof item === "string");
+
+const get = (vaultPath: string): ReadonlySet<string> => new Set(list.get(vaultPath).map(looseKey));
+
+export const putBack = {
+  get,
+  /** Vault-relative, `/`-separated, as sync names them. */
+  add(vaultPath: string, paths: string[]): void {
+    if (paths.length > 0) list.set(vaultPath, [...new Set([...get(vaultPath), ...paths.map(looseKey)])]);
+  },
+  /** Takes paths or `looseKey`s. */
+  remove(vaultPath: string, paths: Iterable<string>): void {
+    const gone = new Set([...paths].map(looseKey));
+    if (gone.size > 0) list.set(vaultPath, [...get(vaultPath)].filter((path) => !gone.has(path)));
+  },
+};

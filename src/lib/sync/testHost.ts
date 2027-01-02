@@ -8,6 +8,7 @@
 import { base64ToBytes, bytesToBase64, decodeUtf8, gitBlobSha, utf8 } from "./gitBlob";
 import type { FakeGitHub } from "./fakeGitHub";
 import { NetworkError } from "./github";
+import type { OwnChange } from "./ownChanges";
 import { looseKey } from "./plan";
 import type {
   ApiResponse,
@@ -45,8 +46,8 @@ export class MemoryVault implements SyncHost {
   oneSpelling = false;
   /** Sizes to report from the scan instead of the real ones (a "60 MB" file without 60 MB). */
   reportedSize = new Map<RelPath, number>();
-  /** What was deleted in doc-md itself (`take`), each as its `looseKey`. */
-  taken = new Set<string>();
+  /** What was done in doc-md itself (`take`, `move`, `putBack`). */
+  own: OwnChange[] = [];
   /** Every change made to the vault by sync, in order. */
   applied: LocalChange[] = [];
   /** Paths given to `hash`, one entry per call. */
@@ -69,8 +70,19 @@ export class MemoryVault implements SyncHost {
 
   /** Delete a file, or a folder with everything in it, as the user does in doc-md. */
   take(path: RelPath): void {
-    for (const file of this.paths()) if (file === path || file.startsWith(`${path}/`)) this.remove(file);
-    this.taken.add(looseKey(path));
+    const files = this.paths().filter((file) => file === path || file.startsWith(`${path}/`));
+    for (const file of files) this.remove(file);
+    this.own.push({ kind: "deleted", paths: files.map(looseKey) });
+  }
+
+  /** Rename or move a file, or a folder with everything in it, as the user does in doc-md. */
+  move(from: RelPath, to: RelPath): void {
+    for (const path of this.paths()) {
+      if (path !== from && !path.startsWith(`${from}/`)) continue;
+      this.files.set(to + path.slice(from.length), this.files.get(path) as MemoryFile);
+      this.remove(path);
+    }
+    this.own.push({ kind: "moved", paths: [[looseKey(from), looseKey(to)]] });
   }
 
   text(path: RelPath): string | null {
@@ -195,8 +207,8 @@ export class MemoryVault implements SyncHost {
     return "applied";
   }
 
-  takenAway(): ReadonlySet<string> {
-    return this.taken;
+  ownChanges(): readonly OwnChange[] {
+    return this.own;
   }
 
   async loadState(): Promise<SyncState | null> {

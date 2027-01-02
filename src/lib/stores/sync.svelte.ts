@@ -13,7 +13,7 @@
  */
 import { GitHubError, NetworkError } from "../sync/github";
 import { putBack } from "../services/putBack";
-import { takenAway } from "../services/takenAway";
+import { ownChanges } from "../services/ownChanges";
 import { previewSync, syncPass } from "../sync/engine";
 import { describeSync, describeUnanswered, passLogLine, type SyncSummary } from "../sync/describe";
 import { conflictSource } from "../sync/plan";
@@ -170,7 +170,7 @@ function createHost(onWriteProblem: (reason: string) => void): SyncHost {
         return "skipped";
       }
     },
-    takenAway: () => takenAway.get(vaultStore.vault?.path ?? ""),
+    ownChanges: () => ownChanges.get(vaultStore.vault?.path ?? ""),
     loadState: async () => {
       const text = await syncLoadState();
       if (!text) return null;
@@ -272,6 +272,8 @@ class SyncStore {
   private permit = {};
   /** What the user has said about the missing files: for the next pass, and for no other. */
   private answer: MissingAnswer | undefined;
+  /** What became of the pass that had it: others may have run since. */
+  private answered: PassResult | null = null;
   /**
    * What is being carried out about a vault's connection (noting down a yes,
    * removing a token), by vault id: one thing at a time, in the order asked.
@@ -496,7 +498,7 @@ class SyncStore {
     if (!connected) {
       // The token this page had to remember is gone
       if (keychain === "ok" && this.prefs().unconfirmed) this.savePrefs(null);
-      if (keychain === "ok") this.forgetTakenAway();
+      if (keychain === "ok") this.forgetOwnChanges();
       return;
     }
     if (unconfirmed) {
@@ -752,6 +754,7 @@ class SyncStore {
     this.pending = null;
     this.status = { ...this.status, unconfirmed: false };
     this.agreed = true;
+    this.forgetOwnChanges();
     await this.request();
   }
 
@@ -848,6 +851,7 @@ class SyncStore {
     if (!this.question || this.answering) return;
     const permit = this.permit;
     this.answer = { kind, question };
+    this.answered = null;
     this.answering = kind;
     this.answerProblem = null;
     try {
@@ -857,15 +861,20 @@ class SyncStore {
       if (this.permit === permit) {
         this.answer = undefined;
         this.answering = null;
-        if (this.question) this.answerProblem = describeUnanswered(this.lastResult);
+        if (this.question) this.answerProblem = describeUnanswered(this.answered);
       }
     }
   }
 
-  /** This vault does not sync: nobody will ask what was deleted in it. */
-  private forgetTakenAway() {
+  /**
+   * What was done in doc-md until now says nothing about what is missing at a
+   * later sync: this vault does not sync, or it has only just been connected.
+   * Left where it was, a delete from before would vouch for files that the
+   * first sync brought back, and that are gone for another reason then.
+   */
+  private forgetOwnChanges() {
     const vaultPath = vaultStore.vault?.path ?? "";
-    takenAway.remove(vaultPath, takenAway.get(vaultPath));
+    ownChanges.forget(vaultPath, ownChanges.upToNow(vaultPath));
   }
 
   /**
@@ -962,8 +971,8 @@ class SyncStore {
     const vaultPath = vaultStore.vault?.path ?? "";
     const { answer } = this;
     this.answer = undefined;
-    // What is deleted from here on is for the next pass: this one may not see it
-    const takenBefore = takenAway.get(vaultPath);
+    // What is done from here on is for the next pass: this one may not see it
+    const before = ownChanges.upToNow(vaultPath);
     const result = await syncPass(whileWanted(this.host, wanted), {
       ...config,
       putBack: putBack.get(vaultPath),
@@ -972,7 +981,7 @@ class SyncStore {
     // Also after a Disconnect on the way: these are notes the pass has seen on
     // both sides and has recorded; a pass that was stopped before that names none
     putBack.remove(vaultPath, result.putBackSettled);
-    if (result.status === "ok") takenAway.remove(vaultPath, takenBefore);
+    if (result.status === "ok") ownChanges.forget(vaultPath, before);
     try {
       await vaultStore.refreshAfterSync(result.written, result.removed);
     } catch (e) {
@@ -986,7 +995,9 @@ class SyncStore {
     }
 
     this.lastResult = result;
+    if (answer) this.answered = result;
     if (result.missing !== undefined) this.question = result.missing;
+    if (result.missing === null) this.answerProblem = null;
     if (result.status === "ok" || result.status === "busy" || result.status === "rate-limited") {
       this.lastOkAt = Date.now();
       this.savePrefs({ lastOkAt: this.lastOkAt });

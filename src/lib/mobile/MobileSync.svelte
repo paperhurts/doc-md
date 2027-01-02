@@ -117,7 +117,7 @@
       </div>
     {:else if connected}
       <h3>GitHub sync</h3>
-      <MissingFiles place="phone" onchosen={() => statusEl?.focus()} />
+      <MissingFiles place="phone" onfocuslost={() => statusEl?.focus()} />
       <div class="group">
         <div class="sheet-row">
           <span class="row-main">
@@ -144,10 +144,10 @@
       </div>
 
       {#if syncStore.conflictCopies.length}
-        <h3>Edited on two devices</h3>
+        <h3>Kept in two versions</h3>
         <p class="hint">
-          Both versions were kept. Each copy below holds the other device's version: compare, keep
-          what you want, then delete the copy.
+          These were different here and on GitHub. Each copy below holds the other version: compare,
+          keep what you want, then delete the copy.
         </p>
         <div class="group">
           {#each syncStore.conflictCopies as copy (copy.path)}

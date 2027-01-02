@@ -178,7 +178,7 @@ The token has to be stored before the preview can run, so a stored token is not 
 - **The first sync after the update from there:** the older record does not say what was left out. So the first pass reads the whole list once, even if the record calls itself settled (#262): a note that the older version had dropped for its capitals comes back. The sign of an older record is that `cannotHold` is missing (`leftOut` is not enough: `fb81e8b` adds it to a record that it otherwise takes over). It does not come back if something new has the old name meanwhile, such as a note put into the folder's old spelling: then the two clash, and Settings → Sync lists what is not here. And if the vault holds a hidden folder (`.obsidian`, `.git`), a folder that was deleted or renamed after the older version's last sync comes back once, because nobody can tell whether it became the hidden one. This is on purpose: the other way round, notes could be deleted. Let the older version sync before updating.
 - **The protection is each device's own.** A folder that is hidden or replaced by a link on a device with an older doc-md is deleted everywhere, on the updated devices too: from the repository, it looks like any other deletion.
 
-Known gap, filed: another folder at the vault's path counts as the same vault (#188). That includes a backup of the vault put back in its place: notes made since are deleted everywhere, and newer texts are replaced. Disconnect first, put it back, connect again. Then nothing is deleted, but the text on this device wins the name: a note changed since the backup has the old text again, on every device, and the newer one is the conflict copy beside it.
+Known gap, filed: **an older copy of the vault put at its path** (a backup, say) counts as the same vault (#293). Most of its files are there, so nothing looks missing: notes made since are deleted everywhere if they are fewer than the limits of the next section, and newer texts are replaced by the old ones. Disconnect first, put it back, connect again. Then nothing is deleted, but the text on this device wins the name: a note changed since the backup has the old text again, on every device, and the newer one is the conflict copy beside it.
 
 On a computer only one copy of doc-md runs at a time (#185): two would both sync the vault, and Disconnect in one would not reach the other. See `docs/TECHNICAL_CONTEXT.md` → "One running copy".
 
@@ -190,6 +190,36 @@ Connecting checks the token, then runs a **preview** (`previewSync`: reads both 
 - **Empty repository:** the Git Database API refuses one (409; confirmed against GitHub on 2026-12-12, as was the Contents API accepting the first commit), so the first commit is made through the Contents API: a `.gitattributes` holding `* -text`. That line stops git from converting line endings in a clone of the notes (on Windows it otherwise could, and every note would look edited). It is a dot-file, so it never appears in a vault. A repository that lacks the file gets it with the first push.
 - **Empty vault:** everything is pulled. **Both have files:** the union; same path with different content keeps both (there is no base to merge against).
 - Desktop adds a warning when the vault folder is itself a git repository.
+
+### When many files are missing, sync asks (`missing.ts`, #188)
+
+A file that both sides had at the last sync and that is not here now was deleted here: that is how a deletion gets to the other devices. But the same is found when another folder is at the vault's path, when the drive with the vault is not connected and its folder is empty, or when a cloud program has emptied it. Until 2027-01-02 a pass then deleted every note from the repository, and every other device followed. Nobody can tell these cases from a clean-up, except the user, so a pass now stops and asks.
+
+**When** (`countMissing`, `mustAsk`). Counted after both sides are read and before anything is changed, over the files of the last sync that the repository still has:
+- none of them is here with the text it had, and at least two are missing (the sign in a small vault: a file that only shares a name, `README.md`, may be anybody's); or
+- at least five are missing, and they are half of them or more; or
+- more than a hundred are missing.
+
+**What is not counted:**
+- What was deleted in doc-md itself (`services/takenAway.ts`). That was asked about already, and it is in Recently deleted. The vault store writes the paths down before the files go, in localStorage, so that it also holds if the app ends in the middle; a pass that ends well takes them off the list. Only deletes: what was renamed or moved in doc-md is known by its text like anything else. Had its old name been on the list, and the folder been lost before the next pass, its notes would have been deleted without a question.
+- What was moved or renamed in any program: its text has arrived under a new name. Each new file accounts for one missing one. An empty file accounts for a missing empty one, but is no sign that this is the right folder.
+- What is left out here (iCloud only, a linked folder): nobody knows whether it is there.
+
+What a pass has lost sight of (`lostSight`, see "What does not sync") does count. Another folder with a `.git` in it would otherwise get no question: the new hidden folder makes every missing note look as if it might be in there.
+
+**While it waits** (`PassStatus` "missing") nothing is sent, fetched or deleted. Passes go on looking, and if the files are there again, sync carries on by itself. The state remembers that it has asked (`asked`), also over a restart: from then on *any* missing file is a reason to go on asking. A folder that is being copied back would otherwise slip under the limit when most of it is there, and the rest would be deleted.
+
+**The answers** (`SyncConfig.answer`) are good for one pass, the next one, and are about the question that was on the screen:
+- *Bring them back* forgets the record of every file that is not here as it was, and saves the shorter record before the first file is written. What has no record is new on the side that has it, so nothing at all can be deleted in that pass, and a note of the same name in the other folder becomes a conflict copy instead of replacing anything.
+- *Delete them everywhere* covers the files that were shown. The rest is measured by the same rule once more. A note that was edited on another device in the meantime comes back: an edit beats a delete.
+- Both send the files that are only here. The card says how many before either button is pressed; if five or more have come that it did not show, this is another folder than the one it was about, and it asks again.
+- An answer that does not get through (no network) is used up. The question stays, and says why.
+
+**On the screens:** the card `MissingFiles.svelte` on both Sync screens, a notice with "Show" for as long as the question is open (`SyncNotice.svelte`), and on the phone the menu's sync row leads to it. On a computer the card also names the folder and says what to do when it is the wrong one: nothing, just put the right one back. It does not offer Disconnect, which would cost the right folder its connection.
+
+**What it does not catch:** a loss below the limits still syncs as a deletion, also several in a row; a vault with one note; a folder whose sync record is lost or whose repository was rewritten (that runs as a first connect, which deletes nothing); an older copy of the vault (#293).
+
+**Files that come back survive an app that ends in the middle (#292).** What a pass has lost sight of is dropped from the record and comes back as if it were new. That was only done in memory: if the app ended after the first few, the next pass found the rest in its record and not on the disk, and deleted them. The shorter record is saved first now.
 
 ### When it runs (`sync.svelte.ts`)
 

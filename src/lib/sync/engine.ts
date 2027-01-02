@@ -43,6 +43,7 @@ import {
 } from "./github";
 import { merge3 } from "./merge3";
 import { agreedTo, countMissing, mustAsk, type MissingCount } from "./missing";
+import { whereNow } from "./ownChanges";
 import {
   MAX_FILE_BYTES,
   caseClashes,
@@ -55,6 +56,7 @@ import {
   pathProblem,
   plan,
   respellBase,
+  upTo,
   type Action,
 } from "./plan";
 import type {
@@ -205,12 +207,6 @@ function insideAny(left: LeftOut, files: LocalFile[]): (path: RelPath) => string
     }
     return undefined;
   };
-}
-
-/** `a/b/c.md`: `a`, `a/b`, `a/b/c.md`. */
-function* upTo(path: RelPath): Generator<RelPath> {
-  for (let end = path.indexOf("/"); end !== -1; end = path.indexOf("/", end + 1)) yield path.slice(0, end);
-  yield path;
 }
 
 /** The last name in a path, for comparing. */
@@ -709,14 +705,17 @@ async function runAttempt(
   const remote = await readRemote(host, head, config);
 
   // Before anything is changed, here or there
-  const count = missingHere(host, config, state, local, remote);
+  const noPart = exclusions(local, remote, config);
+  const count = missingHere(host, state, local, remote, noPart);
   const { answer } = config;
   if (mustAsk(count, state.asked === true, answer)) {
-    const { missing, of, onlyHere } = count;
+    const { missing, of, onlyHere, changed } = count;
     result.status = "missing";
-    result.missing = { missing, of, onlyHere };
-    result.message = `${missing.length} of ${of} files are missing here, ${onlyHere.length} are only here`;
-    result.excluded = toReport(exclusions(local, remote, config), local);
+    result.missing = { missing, of, onlyHere, changed };
+    result.message =
+      `${missing.length} of ${of} files are missing here, ` +
+      `${onlyHere.length} are only here, ${changed.length} are different`;
+    result.excluded = toReport(noPart, local);
     // It looks again at every pass: the files that are only here need not be
     // read each time. The others stay unknown to the cache (see `written`)
     const others = Object.entries(local.hashes).filter(([path]) => !(path in state.base));
@@ -724,7 +723,7 @@ async function runAttempt(
     return "done";
   }
   // An answer is carried out further down: until then, the question stands
-  if (!answer || count.missing.length === 0) result.missing = null;
+  if (!answer || (answer.kind === "delete" && count.missing.length === 0)) result.missing = null;
 
   if (await spellAlike(host, config, state, local, remote, head, result)) return "moved";
   const forget = toForget(state, local, count, answer);
@@ -734,12 +733,12 @@ async function runAttempt(
     // that starts over has to find, and say, the same again
     const base = { ...state.base };
     for (const path of forget) delete base[path];
-    state = { ...state, base, settled: false, asked: undefined };
+    state = { ...state, base, settled: false, asked: answer?.kind === "delete" ? state.asked : undefined };
     // And on the disk, before the first of them is back: if the app ends in the
     // middle, the next pass would take the others for deleted (#292)
     await host.saveState(state);
-    if (answer?.kind === "restore") result.missing = null;
   }
+  if (answer?.kind === "restore") result.missing = null;
   const excluded = exclusions(local, remote, config);
   result.excluded = toReport(excluded, local);
 
@@ -781,8 +780,8 @@ async function runAttempt(
   const outcome = await pushChanges(at);
   if (outcome === "moved") return "moved";
 
-  await saveProgress(at, base);
   result.missing = null;
+  await saveProgress(at, base);
   // One by one, and only what was compared: a note that could not be read, or
   // that is left for the next pass, still has its old base
   if (config.putBack?.size) {
@@ -795,39 +794,38 @@ async function runAttempt(
   return "done";
 }
 
-/** The synced files that are not here, as far as this pass can look at them. */
+/** The synced files that are not here. Not those that take `noPart` in the pass: it does not delete them either. */
 function missingHere(
   host: SyncHost,
-  config: SyncConfig,
   state: SyncState,
   local: LocalSide,
   remote: RemoteSide,
+  noPart: Map<RelPath, string>,
 ): MissingCount {
-  const base = new Map(Object.entries(state.base).filter(([path]) => !cannotSync(local, path)));
-  const taken = host.takenAway();
-  const meant = (path: RelPath) =>
-    !config.putBack?.has(looseKey(path)) && [...upTo(path)].some((part) => taken.has(looseKey(part)));
-  return countMissing(base, local.seen, local.manifest, remote.manifest, meant);
+  const base = without(new Map(Object.entries(state.base)), noPart);
+  return countMissing(base, local.seen, local.manifest, remote.manifest, whereNow(host.ownChanges()));
 }
 
 /**
  * The entries of the last sync that this pass must not go by: what is out of
  * sight, unless the user has said that it is deleted. And if the missing files
- * are to be brought back, every file that is not here as it was: so nothing at
- * all is deleted, and a file that only has the name of a synced one replaces
- * nothing (both versions are kept).
+ * are to be brought back, every file that is not known to be here as it was: so
+ * none of them is deleted, and a file that only has the name of a synced one
+ * replaces nothing (both versions are kept), also when it can be read only
+ * later. What was deleted or moved on purpose is not undone by that answer.
  */
 function toForget(
   state: SyncState,
   local: LocalSide,
-  { missing }: MissingCount,
+  { lost, explained }: MissingCount,
   answer: SyncConfig["answer"],
 ): RelPath[] {
   const agreed = agreedTo(answer);
   local.lostSight = local.lostSight.filter((path) => !agreed(path));
-  if (answer?.kind !== "restore" || missing.length === 0) return local.lostSight;
+  // None is gone any more: the folder is back, and what differs in it was edited here
+  if (answer?.kind !== "restore" || lost === 0) return local.lostSight;
   const changed = Object.entries(state.base)
-    .filter(([path, sha]) => local.manifest.get(path) !== sha && !cannotSync(local, path))
+    .filter(([path, sha]) => local.manifest.get(path) !== sha && !explained.has(path))
     .map(([path]) => path);
   local.lostSight = [...new Set([...local.lostSight, ...changed])];
   return local.lostSight;
@@ -959,6 +957,8 @@ async function saveProgress(at: Attempt, base: Manifest): Promise<void> {
     hashes,
     settled,
     ...(waiting.length > 0 && { waiting }),
+    // As long as the answer "delete" has not got through
+    ...(at.result.missing === undefined && at.state.asked && { asked: true }),
     cannotHold,
     ...at.local.remember,
   };
@@ -1264,6 +1264,8 @@ async function pushChanges(at: Attempt): Promise<AttemptOutcome> {
     );
     if (!(await updateRef(host, config.branch, commit))) return "moved";
 
+    // The deletions are in it, whatever becomes of the rest of the pass
+    at.result.missing = null;
     at.head = commit;
     at.refEtag = null; // The next pass reads the ref once and gets a fresh ETag
     at.remote = after;

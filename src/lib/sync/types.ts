@@ -6,6 +6,7 @@
  * file bytes) plus the vault store (so a pull can never race a save); in
  * tests and in browser mock mode it is an in-memory fake.
  */
+import type { OwnChange } from "./ownChanges";
 
 /** A vault-relative path with `/` separators, e.g. `inbox/Groceries.md`. */
 export type RelPath = string;
@@ -186,11 +187,11 @@ export interface SyncHost {
   applyLocal(change: LocalChange, wanted?: () => boolean): Promise<ApplyResult>;
 
   /**
-   * What the user has deleted in doc-md itself since the last pass that ended
-   * well, folders too, each as its `looseKey`: that was meant, so a pass does
-   * not ask about it (#188).
+   * What doc-md itself has done to the files since the last pass that ended
+   * well, in order: deletes, renames and moves that were meant, so a pass does
+   * not ask about them (#188).
    */
-  takenAway(): ReadonlySet<string>;
+  ownChanges(): readonly OwnChange[];
 
   loadState(): Promise<SyncState | null>;
   saveState(state: SyncState): Promise<void>;
@@ -227,12 +228,18 @@ export interface SyncConfig {
  * that, before it changed anything on either side (`missing.ts`, #188).
  */
 export interface MissingQuestion {
-  /** The synced files that are not here. The repository still has them. */
+  /**
+   * The synced files that are not here. The repository still has them. None, if
+   * another device has renamed or deleted them all in the meantime, and what is
+   * here still looks like another folder.
+   */
   missing: RelPath[];
   /** How many synced files there are, with the missing ones. */
   of: number;
-  /** Files here that are not in the repository, or not with this text: either answer sends them. */
+  /** Files here that the repository does not have: either answer sends them. */
   onlyHere: RelPath[];
+  /** Files here whose text is not that of the last sync, nor the repository's. Either answer sends these too. */
+  changed: RelPath[];
 }
 
 export interface MissingAnswer {
