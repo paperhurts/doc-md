@@ -33,7 +33,7 @@
   // The button that the user is on can go by itself: the files are back, or GitHub
   // has none of them any more. Before it goes: afterwards, nothing tells where the focus was
   $effect.pre(() => {
-    if ((!question || !text?.remove) && card?.contains(document.activeElement)) {
+    if (!text?.remove && card?.contains(document.activeElement)) {
       void tick().then(() => card?.contains(document.activeElement) || onfocuslost());
     }
   });
@@ -54,10 +54,9 @@
     if (!asked) return;
     const isSure = !confirm || (await dialogStore.confirm(confirm.text, { ok: confirm.ok, careful: true }));
     const isChosen = isSure && syncStore.status.vaultId === vault;
-    const done = isChosen && syncStore.answerMissing(kind, asked);
+    if (isChosen) void syncStore.answerMissing(kind, asked);
     await tick(); // the dialog has given the focus back by then, if the button is still there
     if (isChosen || !syncStore.question) isFocusLost = true;
-    await done;
   }
 </script>
 

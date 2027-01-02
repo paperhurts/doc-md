@@ -27,7 +27,7 @@ To end it: tray icon of the test copy → **Quit doc-md**.
 
 **If something is different:** stop there and tell me which step and what you saw.
 
-**What I checked myself:** 2,241 frontend tests pass; the Rust side is unchanged. Three independent checks tried to make it lose a note; what they found is fixed, each with a test that failed first. In the real Windows app, in a hidden test copy with 5,000 made-up notes: what you delete, rename, move and undo is noted down with exactly the files and texts that are on the disk, also in the first second after the start, and a folder can be swapped while doc-md is open. Both screens looked at, on computer and phone size.
+**What I checked myself:** 2,252 frontend tests pass; the Rust side is unchanged. Three independent checks tried to make it lose a note; what they found is fixed, each with a test that failed first. In the real Windows app, in a hidden test copy with 5,000 made-up notes: what you delete, rename, move and undo is noted down with exactly the files and texts that are on the disk, also in the first second after the start, and a folder can be swapped while doc-md is open. Both screens looked at, on computer and phone size.
 
 **What I could not check:** the whole way with a real token and the real GitHub (that is this test), a Mac, the phone itself, a drive that is pulled out, iCloud.
 

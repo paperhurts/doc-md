@@ -981,7 +981,7 @@ class VaultStore {
       // In the same step, so no sync pass can act on the notes before it knows
       if (vault) {
         putBack.add(vault.path, answers.flatMap((answer) => answer.files));
-        ownChanges.putBack(vault.path, ids.filter((_, i) => answers[i]?.done || answers[i]?.files.length));
+        ownChanges.putBack(vault.path, ids.filter((_, i) => answers[i]?.done));
       }
       return answers;
     }).catch((e) => {

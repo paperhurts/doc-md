@@ -218,6 +218,18 @@ describe("what doc-md notes down about its own changes (#188)", () => {
 });
 
 describe("rules that no test guarded before the third check (#188)", () => {
+  it("on a phone the folder's path changes with an update of the app: the list is still that of its one vault", async () => {
+    window.history.replaceState(null, "", "/?mobile=1");
+    try {
+      const own = await started();
+      own.vaultIs("/var/one/Documents", open);
+      await move(own, "a.md", "c.md", "/var/one/Documents");
+      expect(own.get("/var/two/Documents")).toHaveLength(1);
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("an entry of a kind that this version does not know is no entry", async () => {
     const own = await started();
     await move(own, "a.md", "c.md");
