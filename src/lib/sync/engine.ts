@@ -699,6 +699,7 @@ async function runAttempt(
   ) {
     await host.saveState({ ...state, refEtag, hashes: local.hashes, ...local.remember, asked: undefined });
     result.missing = null;
+    result.ownChangesLeft = notDealtWith(state, local, (path) => local.excluded.has(path));
     result.excluded = toReport(new Map([...Object.entries(state.cannotHold ?? {}), ...local.excluded]), local);
     return "done";
   }
@@ -722,9 +723,7 @@ async function runAttempt(
   const noPart = exclusions(local, remote, config, spell);
   const takesNoPart = (path: RelPath) => noPart.has(path) || noPart.has(spell(path));
   const count = missingHere(state, local, remote, takesNoPart);
-  result.ownChangesLeft = Object.keys(state.base).filter(
-    (path) => takesNoPart(path) && local.whereNow(path, state.base[path]) !== looseKey(path),
-  );
+  result.ownChangesLeft = notDealtWith(state, local, takesNoPart);
   const { answer } = config;
   if (mustAsk(count, state.asked === true, answer)) {
     const { missing, of, stay, had, intact, onlyHere, changed } = count;
@@ -820,6 +819,13 @@ async function runAttempt(
   return "done";
 }
 
+/** What doc-md itself deleted or moved, and this pass does nothing about: a later one has to know it still. */
+function notDealtWith(state: SyncState, local: LocalSide, takesNoPart: (path: RelPath) => boolean): RelPath[] {
+  return Object.keys(state.base).filter(
+    (path) => takesNoPart(path) && local.whereNow(path, state.base[path]) !== looseKey(path),
+  );
+}
+
 /** The synced files that are not here. Not those that take no part in the pass: it does not delete them either. */
 function missingHere(
   state: SyncState,
@@ -828,7 +834,7 @@ function missingHere(
   takesNoPart: (path: RelPath) => boolean,
 ): MissingCount {
   const base = new Map(Object.entries(state.base).filter(([path]) => !takesNoPart(path)));
-  return countMissing(base, local.seen, local.manifest, remote.manifest, local.whereNow);
+  return countMissing(base, local.seen, local.manifest, remote.manifest, local.whereNow, state.asked === true);
 }
 
 /**

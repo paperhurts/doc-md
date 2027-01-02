@@ -40,6 +40,7 @@ export interface MissingCount extends MissingQuestion {
  * What the repository does not have any more was deleted elsewhere. It is
  * `lost`, but there is nothing to decide about it, so it is not in `missing`.
  * What was deleted in doc-md itself (`whereNow`) has been asked about already.
+ * `asked`: the question is open.
  */
 export function countMissing(
   base: Manifest,
@@ -47,6 +48,7 @@ export function countMissing(
   here: Manifest,
   repo: Manifest,
   whereNow: (path: RelPath, text: Sha) => string | null,
+  asked: boolean,
 ): MissingCount {
   const names = [...base.keys()].map(looseKey);
   const twins = names.length === new Set(names).size ? [] : names.filter((name, i) => names.indexOf(name) !== i);
@@ -60,7 +62,7 @@ export function countMissing(
 
   /** The new names of files that were moved or renamed in doc-md. Each accounts for one that is not here. */
   const moved = new Set<string>();
-  /** The new names of files that the repository has under the old one: nothing new comes to it with these. */
+  /** The new names of files that the repository has under the old one: nothing new comes to it with these, unless it has another file of that name. */
   const known = new Set<string>();
   const isMoved = (path: RelPath, to: string) => {
     count.explained.add(path);
@@ -92,9 +94,10 @@ export function countMissing(
     else doubtful.push({ path, sha, isInRepo, now });
   }
   // It may have been written in since, or be another folder's file of that
-  // name. If no other file is missing, nobody else has been at work here.
-  // Otherwise it is missing as well: then its old text does not get lost
-  if (gone.length > 0) gone.push(...doubtful);
+  // name. If no other file is missing, nobody else has been at work here (but
+  // once asked, the folder has to show that it is the right one). Otherwise it
+  // is missing as well: then its old text does not get lost
+  if (gone.length > 0 || (asked && count.intact === 0)) gone.push(...doubtful);
   else for (const { path, now } of doubtful) isMoved(path, now);
 
   // In another program: known by its text, which has arrived under a new name.
@@ -129,8 +132,9 @@ export function countMissing(
 
   for (const [path, sha] of here) {
     const key = keyOf(path);
-    if (known.has(key) || before.get(key) === sha || repo.get(path) === sha) continue;
-    (inRepo.has(key) ? count.changed : count.onlyHere).push(path);
+    if (before.get(key) === sha || repo.get(path) === sha) continue;
+    if (inRepo.has(key)) count.changed.push(path);
+    else if (!known.has(key)) count.onlyHere.push(path);
   }
   return count;
 }

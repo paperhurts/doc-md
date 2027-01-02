@@ -1701,6 +1701,40 @@ describe("what was renamed in doc-md, and has another text by now (#188)", () =>
     for (const note of numbered(12)) expect(texts.includes(textOf(note)), note).toBe(kind === "restore");
   });
 
+  it("once asked, a third folder with files of all the names does not pass for the renamed note either", async () => {
+    const { github, mac, sync } = await inStep(numbered(12));
+    mac.move("Note 1.md", "README.md");
+    replace(mac, []);
+    asked(await sync());
+    const names = ["README.md", ...numbered(12).slice(1)];
+    replace(mac, names);
+    const question = asked(await sync());
+    expect(question.missing).toEqual(["Note 1.md"]);
+    expect([...question.onlyHere, ...question.changed].sort()).toEqual(names.sort());
+    ok(await sync({ answer: { kind: "restore", question } }));
+    const texts = github.paths().map((path) => github.text(path));
+    for (const note of numbered(12)) expect(texts, note).toContain(textOf(note));
+  });
+
+  it("moved in doc-md to the name of another missing note: it is shown as different, for that is what it replaces", async () => {
+    const { mac, sync } = await inStep(numbered(12));
+    replace(mac, numbered(1));
+    mac.write("Note 2.md", textOf("Note 2.md"), NOON);
+    mac.remove("Note 1.md");
+    mac.move("Note 2.md", "Note 1.md");
+    expect(asked(await sync()).changed).toEqual(["Note 1.md"]);
+  });
+
+  it("deleted in doc-md, and its folder cannot be read at the next pass: that is still known after it", async () => {
+    const { mac, sync, inRepo } = await inStep([...numbered(7, "Work/"), ...numbered(3)]);
+    for (const path of numbered(6, "Work/")) mac.take(path);
+    mac.leftOut.set("Work", "unreadable");
+    expect(ok(await sync()).ownChangesLeft.sort()).toEqual(numbered(6, "Work/"));
+    mac.leftOut.clear();
+    ok(await sync());
+    expect(inRepo()).toEqual([...numbered(3), "Work/Note 7.md"]);
+  });
+
   it("nothing else is missing: it was only written in", async () => {
     const { mac, sync, inRepo } = await inStep(numbered(12, "Work/"));
     mac.move("Work", "Jobs");
@@ -1711,6 +1745,21 @@ describe("what was renamed in doc-md, and has another text by now (#188)", () =>
 });
 
 describe("the words are true (#188)", () => {
+  it("a file has the name of one note and the text of another, missing one: it is shown as different", async () => {
+    const { github, mac, phone, sync, syncPhone } = await inStep(numbered(11));
+    mac.write("Note 12.md", SAME);
+    ok(await sync());
+    ok(await syncPhone());
+    replace(mac, []);
+    mac.write("Note 1.md", SAME);
+    const question = asked(await sync());
+    expect(question.changed).toEqual(["Note 1.md"]);
+    // "Delete" sends it over the note of that name
+    ok(await sync({ answer: { kind: "delete", question } }));
+    ok(await syncPhone());
+    expect([github.text("Note 1.md"), phone.text("Note 1.md")]).toEqual([SAME, SAME]);
+  });
+
   it("three of the missing notes were edited on the phone: Delete them everywhere does not delete those, and says so", async () => {
     const { mac, phone, sync, syncPhone, inRepo } = await inStep(numbered(12));
     replace(mac, []);
