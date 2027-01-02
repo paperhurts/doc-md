@@ -727,9 +727,9 @@ async function runAttempt(
   );
   const { answer } = config;
   if (mustAsk(count, state.asked === true, answer)) {
-    const { missing, of, onlyHere, changed } = count;
+    const { missing, of, stay, had, intact, onlyHere, changed } = count;
     result.status = "missing";
-    result.missing = { missing, of, onlyHere, changed };
+    result.missing = { missing, of, stay, had, intact, onlyHere, changed };
     result.message =
       `${missing.length} of ${of} files are missing here, ` +
       `${onlyHere.length} are only here, ${changed.length} are different`;

@@ -97,6 +97,14 @@ describe("what doc-md notes down about its own changes (#188)", () => {
     expect(syncHash.mock.calls.flat(2)).not.toContain("Film.mp4");
   });
 
+  it("one of two whose names differ only in capitals, as a phone can have them: not the other one", async () => {
+    const own = await started();
+    disk = { "Note.md": "A", "note.md": "B", "Work/a.md": "C", "work/a.md": "D" };
+    (await own.deleting(V, ["note.md", "Work"]))([gone("id-1"), gone("id-2")]);
+    expect(own.get(V)).toMatchObject([{ kind: "deleted", files: [["note.md", "B", "id-1"], ["work/a.md", "C", "id-2"]] }]);
+    expect(whereNow(own.get(V))("Note.md", "A")).not.toBeNull();
+  });
+
   it("nothing in a vault that has never synced, and no file is read for it", async () => {
     state = null;
     const own = await started();

@@ -4,6 +4,7 @@
  * the engine that looks as if all of it had been deleted. So it stops and asks.
  */
 import { describe, expect, it } from "vitest";
+import { describeMissing } from "./describe";
 import { syncPass } from "./engine";
 import { FakeGitHub } from "./fakeGitHub";
 import { NetworkError } from "./github";
@@ -1191,11 +1192,12 @@ describe("where two rules meet (#188)", () => {
     mac.move("Work", "Jobs");
     mac.write("Jobs/Note 1.md", "Written in, after that\n", NOON);
     const question = asked(await sync());
-    expect(question).toMatchObject({ onlyHere: [], changed: [] });
-    expect(question.missing).toHaveLength(12);
+    // Whether the one that was written in is still the same file, nobody can tell: it gets its old version, too
+    expect(question).toMatchObject({ onlyHere: ["Jobs/Note 1.md"], changed: [] });
+    expect(question.missing).toHaveLength(13);
     const result = ok(await sync({ answer: { kind: "restore", question } }));
-    expect(result.pulled).toBe(12);
-    const after = [...numbered(12, "Lost/"), ...numbered(6).slice(2), ...numbered(4, "Jobs/"), "Renamed.md"].sort();
+    expect(result.pulled).toBe(13);
+    const after = [...numbered(12, "Lost/"), ...numbered(6).slice(2), ...numbered(4, "Jobs/"), "Work/Note 1.md", "Renamed.md"].sort();
     expect(mac.paths()).toEqual(after);
     expect(inRepo()).toEqual(after);
   });
@@ -1682,5 +1684,67 @@ describe("the question stays open until it is answered (#188)", () => {
     expect(question).toMatchObject({ missing: [], onlyHere: ["New.md"] });
     ok(await sync({ answer: { kind: "restore", question } }));
     expect(mac.paths()).toEqual(["New.md"]);
+  });
+});
+
+// Moved by doc-md, but is it that file which is there now? The text says so, or nothing does
+describe("what was renamed in doc-md, and has another text by now (#188)", () => {
+  it.each(["restore", "delete"] as const)("another folder has a file of the new name: it is not the renamed note (%s)", async (kind) => {
+    const { github, mac, sync } = await inStep(numbered(12));
+    mac.move("Note 1.md", "README.md");
+    replace(mac, ["README.md", OTHER]);
+    const question = asked(await sync());
+    expect(question.missing.sort()).toEqual(numbered(12).sort());
+    expect(question.onlyHere.sort()).toEqual(["README.md", OTHER]);
+    ok(await sync({ answer: { kind, question } }));
+    const texts = github.paths().map((path) => github.text(path));
+    for (const note of numbered(12)) expect(texts.includes(textOf(note)), note).toBe(kind === "restore");
+  });
+
+  it("nothing else is missing: it was only written in", async () => {
+    const { mac, sync, inRepo } = await inStep(numbered(12, "Work/"));
+    mac.move("Work", "Jobs");
+    for (const path of numbered(12, "Jobs/")) mac.write(path, "Written in\n", NOON);
+    ok(await sync());
+    expect(inRepo()).toEqual(numbered(12, "Jobs/").sort());
+  });
+});
+
+describe("the words are true (#188)", () => {
+  it("three of the missing notes were edited on the phone: Delete them everywhere does not delete those, and says so", async () => {
+    const { mac, phone, sync, syncPhone, inRepo } = await inStep(numbered(12));
+    replace(mac, []);
+    for (const path of numbered(3)) phone.write(path, "edited on the phone\n");
+    ok(await syncPhone());
+    const question = asked(await sync());
+    expect(question.stay).toBe(3);
+    expect(describeMissing(question, "computer").remove?.confirm?.ok).toBe("Delete 9 files");
+    ok(await sync({ answer: { kind: "delete", question } }));
+    expect(inRepo()).toEqual(numbered(3));
+    expect(mac.paths()).toEqual(numbered(3));
+  });
+
+  it("the phone deletes what is missing here as well: it does not say that none of the others is here", async () => {
+    const { mac, phone, sync, syncPhone } = await inStep(numbered(20));
+    for (const path of numbered(12)) mac.remove(path);
+    asked(await sync());
+    for (const path of numbered(12)) phone.take(path);
+    ok(await syncPhone());
+    mac.write("New.md", "new\n", NOON);
+    const question = asked(await sync());
+    expect(question).toMatchObject({ missing: [], had: 20, intact: 8 });
+    expect(describeMissing(question, "computer").body).toContain("Only 8 of the 20 synced files are here as they were");
+  });
+
+  it("the phone has renamed what is missing, and one note was deleted in doc-md: the answer deletes that one on GitHub", async () => {
+    const { mac, phone, sync, syncPhone, inRepo } = await inStep(["Plan.md", ...numbered(12, "Work/")]);
+    mac.take("Plan.md");
+    replace(mac);
+    phone.move("Work", "Jobs");
+    ok(await syncPhone());
+    const question = asked(await sync());
+    ok(await sync({ answer: { kind: "restore", question } }));
+    expect(inRepo()).not.toContain("Plan.md");
+    expect(describeMissing(question, "computer").restore.note).toContain("Only what you deleted in doc-md yourself is deleted there.");
   });
 });

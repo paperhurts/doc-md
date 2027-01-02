@@ -69,10 +69,14 @@ async function textsAt(vaultPath: string, paths: RelPath[]): Promise<Text[][]> {
   try {
     const [vaultId] = vaultIds.get(vaultPath);
     if (!vaultId || paths.length === 0 || (await syncLoadState(vaultId)) === null) return paths.map(() => []);
-    const roots = new Map(paths.map((path, i) => [looseKey(path), i]));
     const { files } = await syncScan(vaultId);
+    // `Note.md` and `note.md` may both be there, and only one of them is meant
+    const names = new Set(files.flatMap(({ path }) => [...upTo(path)]));
+    const exact = new Map(paths.map((path, i) => [path, i]));
+    const loose = new Map(paths.flatMap((path, i) => (names.has(path) ? [] : [[looseKey(path), i]])));
+    const indexOf = (name: string) => exact.get(name) ?? loose.get(looseKey(name));
     const wanted = files.flatMap(({ path, size }) => {
-      const root = [...upTo(path)].find((part) => roots.has(looseKey(part)));
+      const root = [...upTo(path)].find((part) => indexOf(part) !== undefined);
       return root === undefined || size > MAX_FILE_BYTES ? [] : [{ path, root }];
     });
     const texts = await syncHash(
@@ -82,7 +86,7 @@ async function textsAt(vaultPath: string, paths: RelPath[]): Promise<Text[][]> {
     const out: Text[][] = paths.map(() => []);
     for (const { path, root } of wanted) {
       const text = texts[path];
-      if (text) out[roots.get(looseKey(root))!].push({ path, below: path.slice(root.length), text });
+      if (text) out[indexOf(root)!].push({ path, below: path.slice(root.length), text });
     }
     return out;
   } catch (e) {

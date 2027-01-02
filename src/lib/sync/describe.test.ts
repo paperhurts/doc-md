@@ -194,7 +194,7 @@ describe("describeSync", () => {
   });
 
   it("a question about missing files stays up while passes look, and while there is no network (#188)", () => {
-    const question = { missing: Array(412).fill("a.md"), of: 757, onlyHere: [], changed: [] };
+    const question = { missing: Array(412).fill("a.md"), of: 757, had: 757, intact: 345, stay: 0, onlyHere: [], changed: [] };
     const waiting = {
       label: "Sync needs an answer",
       tone: "error",
@@ -416,9 +416,12 @@ describe("conflictNoticeText", () => {
 });
 
 describe("describeMissing (#188)", () => {
-  const ask = (missing: number, of: number, onlyHere = 0, changed = 0) => ({
+  const ask = (missing: number, of: number, onlyHere = 0, changed = 0, stay = 0) => ({
     missing: Array.from({ length: missing }, (_, i) => `${i}.md`),
     of,
+    stay,
+    had: of,
+    intact: 0,
     onlyHere: Array.from({ length: onlyHere }, (_, i) => `new ${i}.md`),
     changed: Array.from({ length: changed }, (_, i) => `other ${i}.md`),
   });
@@ -494,6 +497,30 @@ describe("describeMissing (#188)", () => {
     const unless = "replaces the one on GitHub, unless it was changed there too";
     expect(one.remove?.note).toContain(`1 file that is different here ${unless}: then both versions are kept.`);
     expect(one.remove?.confirm?.text).toContain(`upload 1 file from this phone? It ${unless}. Your`);
+  });
+
+  it("what was changed on another device stays: how many are deleted, and how many are not", () => {
+    const { remove, restore } = describeMissing(ask(12, 20, 0, 0, 3), "computer");
+    expect(remove?.note).toBe(
+      "Only if you deleted them yourself. They are deleted from GitHub and from your other devices too. " +
+        "3 of them were changed on another device since then: they stay there, and come back here.",
+    );
+    expect(remove?.confirm?.text).toMatch(/^Delete 9 files from GitHub/);
+    expect(remove?.confirm?.ok).toBe("Delete 9 files");
+    expect(restore.confirm?.text).toContain("Bring 12 files back");
+    expect(describeMissing(ask(12, 20, 0, 0, 1), "phone").remove?.note).toContain(
+      "1 of them was changed on another device since then: it stays there, and comes back here.",
+    );
+    // All of them: that answer would do the same as the other one
+    expect(describeMissing(ask(12, 20, 0, 0, 12), "computer").remove).toBeNull();
+  });
+
+  it("another device has deleted what is missing, and the rest is here: it does not say that nothing is", () => {
+    const question = { ...ask(0, 8, 1), had: 20, intact: 8 };
+    expect(describeMissing(question, "computer").body).toMatch(/^Only 8 of the 20 synced files are here as they were, and GitHub/);
+    expect(describeMissing({ ...question, intact: 1 }, "computer").body).toMatch(/^Only 1 of the 20 synced files is here as it was, and/);
+    expect(describeMissing(question, "phone").headline).toBe("Some of the synced files are not on this phone");
+    expect(describeSync(snapshot({ question })).detail).toMatch(/^Some of the synced files are not here\./);
   });
 
   it("another device has renamed what is missing: nothing to delete, but still another folder", () => {

@@ -197,7 +197,7 @@ describe("the answers (#188)", () => {
 
   it("counts once, however often it is pressed, and not when there is no question", async () => {
     const before = inRepo();
-    await syncStore.answerMissing("delete", { missing: ["Ideas.md"], of: 1, onlyHere: [], changed: [] });
+    await syncStore.answerMissing("delete", { missing: ["Ideas.md"], of: 1, stay: 0, had: 1, intact: 0, onlyHere: [], changed: [] });
     expect(inRepo()).toEqual(before);
     lose();
     await pass();
@@ -723,6 +723,26 @@ describe("deleted in doc-md itself (#188)", () => {
     expect(undone).not.toBeNull();
     expect(here().filter((path) => path.startsWith(`${V}\\Work\\`))).toHaveLength(30);
     expect(syncStore.question).toBeNull();
+  });
+
+  it("moved to the name of a deleted one, and all is gone; then the deleted one is put back: both come back", async () => {
+    await mockBackend.writeFile(`${V}\\Plan.md`, "the new plan\n");
+    await mockBackend.writeFile(`${V}\\inbox\\Plan.md`, "the old plan\n");
+    await pass();
+    await vaultStore.refreshTree();
+    remote().intercept = () => {
+      throw new NetworkError();
+    };
+    const { ids } = await vaultStore.deleteNotes([`${V}\\inbox\\Plan.md`]);
+    await vaultStore.moveEntries([`${V}\\Plan.md`], `${V}\\inbox`);
+    lose();
+    await vaultStore.restoreNotes(ids);
+    remote().intercept = null;
+    await pass();
+    await syncStore.answerMissing("restore", syncStore.question!);
+    const texts = inRepo().map((path) => remote().text(path));
+    expect(texts).toContain("the old plan\n");
+    expect(texts).toContain("the new plan\n");
   });
 
   it("many at once: the vault is looked through once, not once for each of them", async () => {

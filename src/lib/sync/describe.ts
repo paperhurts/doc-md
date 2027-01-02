@@ -214,9 +214,9 @@ export function describeTokenLeft(reason: string, place: "computer" | "phone"): 
 }
 
 /** "412 of 757 files are missing", "All 30 files are missing", "1 of 30 files is missing". */
-function missingOf({ missing, of }: MissingQuestion): string {
+function missingOf({ missing, of, intact }: MissingQuestion): string {
   const n = missing.length;
-  if (n === 0) return "The synced files are not";
+  if (n === 0) return `${intact > 0 ? "Some of the" : "The"} synced files are not`;
   if (of === 1) return "The only synced file is missing";
   if (n === of) return n === 2 ? "Both files are missing" : `All ${n} files are missing`;
   return `${n} of ${of} files ${n === 1 ? "is" : "are"} missing`;
@@ -238,7 +238,7 @@ export interface MissingText {
   /** What to do when neither answer is right; "" on a phone, whose folder cannot be another one. */
   hint: string;
   restore: MissingChoice;
-  /** null: GitHub has none of the missing files any more, so there is nothing to delete. */
+  /** null: there is nothing to delete. GitHub has none of the missing files any more, or they were all changed there. */
   remove: MissingChoice | null;
 }
 
@@ -270,6 +270,19 @@ export function describeMissing(question: MissingQuestion, place: "computer" | "
       : "replace those on GitHub, unless they were changed there too";
   const replaced = changed === 0 ? "" : ` ${different} ${replace}: then both versions are kept.`;
   const ofThem = extra > 0 ? `${changed} of them` : changed === 1 ? "It" : "They";
+  // What was edited on another device is not deleted (`plan.ts`)
+  const { stay, had, intact } = question;
+  const deleted = count(n - stay, "file");
+  const except =
+    stay === 0
+      ? ""
+      : stay === 1
+        ? " 1 of them was changed on another device since then: it stays there, and comes back here."
+        : ` ${stay} of them were changed on another device since then: they stay there, and come back here.`;
+  const asBefore =
+    intact === 0
+      ? "None of the synced files is here as it was"
+      : `Only ${intact} of the ${had} synced files ${intact === 1 ? "is here as it was" : "are here as they were"}`;
 
   const asUsual = "Nothing that you changed here is overwritten. Then sync goes on as usual.";
   const upload = extra + changed === 0 ? "" : `, and upload ${uploads} from it to GitHub and your other devices`;
@@ -282,12 +295,12 @@ export function describeMissing(question: MissingQuestion, place: "computer" | "
 
   if (n === 0) {
     return {
-      headline: isPhone ? "The synced files are not on this phone" : "This may not be the folder that was synced",
-      body: `None of the synced files is here as it was, and GitHub does not have the missing ones under those names any more. Until you choose, nothing syncs on this ${place}.`,
+      headline: isPhone ? `${missingOf(question)} on this phone` : "This may not be the folder that was synced",
+      body: `${asBefore}, and GitHub does not have the missing ones under those names any more. Until you choose, nothing syncs on this ${place}.`,
       hint,
       restore: {
         label: `Sync ${where}`,
-        note: `Downloads what is on GitHub now, and deletes nothing there. ${asUsual}${added}${kept}`,
+        note: `Downloads what is on GitHub now. Only what you deleted in doc-md yourself is deleted there. ${asUsual}${added}${kept}`,
         confirm: { text: `Download what is on GitHub to ${where}${upload}?${caution}`, ok: "Download and upload" },
       },
       remove: null,
@@ -305,17 +318,20 @@ export function describeMissing(question: MissingQuestion, place: "computer" | "
           ? null
           : { text: `Bring ${files} back to ${where}${upload}?${caution}`, ok: upload ? "Bring back and upload" : "Bring back" },
     },
-    remove: {
-      label: n === 1 ? "Delete it everywhere" : "Delete them everywhere",
-      note: `Only if you deleted ${them} yourself. ${n === 1 ? "It is" : "They are"} deleted from GitHub and from your other devices too.${added}${replaced}`,
-      confirm: {
-        text:
-          `Delete ${files} from GitHub and from all your devices${upload && `, and upload ${uploads} from ${where}`}?` +
-          `${changed === 0 ? "" : ` ${ofThem} ${replace}.`} ` +
-          "Your other devices keep deleted notes in Recently deleted for 30 days, but not pictures and other files.",
-        ok: `Delete ${files}`,
-      },
-    },
+    remove:
+      n === stay
+        ? null
+        : {
+            label: n === 1 ? "Delete it everywhere" : "Delete them everywhere",
+            note: `Only if you deleted ${them} yourself. ${n === 1 ? "It is" : "They are"} deleted from GitHub and from your other devices too.${except}${added}${replaced}`,
+            confirm: {
+              text:
+                `Delete ${deleted} from GitHub and from all your devices${upload && `, and upload ${uploads} from ${where}`}?` +
+                `${changed === 0 ? "" : ` ${ofThem} ${replace}.`} ` +
+                "Your other devices keep deleted notes in Recently deleted for 30 days, but not pictures and other files.",
+              ok: `Delete ${deleted}`,
+            },
+          },
   };
 }
 

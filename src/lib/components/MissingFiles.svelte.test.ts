@@ -269,7 +269,7 @@ describe.each(SCREENS)("on the %s's Sync screen", (place, screen, props) => {
 
   it("another device has renamed what is missing: one answer, and it asks once more", async () => {
     const target = render(screen, props);
-    syncStore.question = { missing: [], of: 1, onlyHere: ["Diary.md"], changed: ["README.md"] };
+    syncStore.question = { missing: [], of: 1, stay: 0, had: 1, intact: 0, onlyHere: ["Diary.md"], changed: ["README.md"] };
     flushSync();
     const buttons = [...card(target)!.querySelectorAll("button")].map(textOf);
     expect(buttons).toEqual([`Sync this ${place === "phone" ? "phone" : "folder"}`]);

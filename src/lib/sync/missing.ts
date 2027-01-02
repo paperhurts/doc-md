@@ -23,12 +23,8 @@ const EMPTY = gitBlobSha("");
 const nameIn = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 export interface MissingCount extends MissingQuestion {
-  /** How many files the last sync had, also those that the repository has no longer; without what was deleted in doc-md. */
-  had: number;
-  /** How many of them are not here, under any name. */
+  /** How many of the files that the last sync `had` are not here, under any name. */
   lost: number;
-  /** How many of them are here with the text they had, if under another name. */
-  intact: number;
   /** The ones whose name is not here for a known reason: deleted in doc-md itself, moved, or renamed. */
   explained: Set<RelPath>;
 }
@@ -57,16 +53,23 @@ export function countMissing(
   const keyOf = (path: RelPath) => (twins.includes(looseKey(path)) ? path : looseKey(path));
   const there = new Set([...seen].map(keyOf));
   const texts = new Map([...here].map(([path, sha]) => [keyOf(path), sha]));
-  const inRepo = new Set([...repo.keys()].map(keyOf));
+  const inRepo = new Map([...repo].map(([path, sha]) => [keyOf(path), sha]));
   const before = new Map([...base].map(([path, sha]) => [keyOf(path), sha]));
-  const question: MissingQuestion = { missing: [], of: 0, onlyHere: [], changed: [] };
-  const count: MissingCount = { ...question, had: 0, lost: 0, intact: 0, explained: new Set() };
+  const question: MissingQuestion = { missing: [], of: 0, stay: 0, had: 0, intact: 0, onlyHere: [], changed: [] };
+  const count: MissingCount = { ...question, lost: 0, explained: new Set() };
 
   /** The new names of files that were moved or renamed in doc-md. Each accounts for one that is not here. */
   const moved = new Set<string>();
   /** The new names of files that the repository has under the old one: nothing new comes to it with these. */
   const known = new Set<string>();
+  const isMoved = (path: RelPath, to: string) => {
+    count.explained.add(path);
+    moved.add(to);
+    if (inRepo.has(keyOf(path))) known.add(to);
+  };
   const gone: { path: RelPath; sha: Sha; isInRepo: boolean; to?: string }[] = [];
+  /** Moved by doc-md itself, and what has the new name has another text. */
+  const doubtful: ((typeof gone)[number] & { now: string })[] = [];
   for (const [path, sha] of base) {
     const key = keyOf(path);
     const to = whereNow(path, sha);
@@ -82,14 +85,17 @@ export function countMissing(
       gone.push({ path, sha, isInRepo });
       continue;
     }
-    if (now !== key) {
-      // By doc-md itself: it is the same file, whatever was written into it since
-      count.explained.add(path);
-      moved.add(now);
-      if (isInRepo) known.add(now);
-    }
-    if (texts.get(now) === sha) count.intact++;
+    const isIntact = texts.get(now) === sha;
+    if (isIntact) count.intact++;
+    if (now === key) continue;
+    if (isIntact) isMoved(path, now);
+    else doubtful.push({ path, sha, isInRepo, now });
   }
+  // It may have been written in since, or be another folder's file of that
+  // name. If no other file is missing, nobody else has been at work here.
+  // Otherwise it is missing as well: then its old text does not get lost
+  if (gone.length > 0) gone.push(...doubtful);
+  else for (const { path, now } of doubtful) isMoved(path, now);
 
   // In another program: known by its text, which has arrived under a new name.
   // Of thirty equal notes that were moved, one may be missing all the same
@@ -111,7 +117,9 @@ export function countMissing(
   for (const { path, sha, isInRepo, to } of gone) {
     if (to === undefined) {
       count.lost++;
-      if (isInRepo) count.missing.push(path);
+      if (!isInRepo) continue;
+      count.missing.push(path);
+      if (inRepo.get(keyOf(path)) !== sha) count.stay++;
     } else if (sha !== EMPTY) {
       count.intact++;
       count.explained.add(path);

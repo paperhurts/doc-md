@@ -236,6 +236,15 @@ export interface MissingQuestion {
   missing: RelPath[];
   /** How many synced files there are, with the missing ones. */
   of: number;
+  /**
+   * How many of the missing ones were changed in the repository since the last
+   * sync. "Delete" does not delete these: an edit beats a delete.
+   */
+  stay: number;
+  /** How many files the last sync had, also those that the repository has no longer; without what was deleted in doc-md. */
+  had: number;
+  /** How many of them are here with the text they had, if under another name. */
+  intact: number;
   /** Files here that the repository does not have: either answer sends them. */
   onlyHere: RelPath[];
   /** Files here whose text is not that of the last sync, nor the repository's. Either answer sends these too. */
