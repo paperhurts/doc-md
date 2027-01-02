@@ -1,8 +1,23 @@
-# #188 and #292: sync asks before it deletes a large part of your notes. Ready for your test
+# #188 and #292: sync asks before it deletes a large part of your notes. The test passed; it waits for your word to push
 
 **What was wrong, if you have been away:** sync takes a note that is not there any more for deleted, and deletes it on GitHub and on your other devices. That is right when you deleted it. But if another folder is at the place of your notes, if the drive is not connected, or if a cloud program has emptied the folder, sync deleted *all* of them, everywhere.
 
 **What happens now:** when half of the synced files or more are missing (at least five), or more than a hundred, sync stops and asks, on the computer and on the phone. Until you answer, nothing is uploaded, downloaded or deleted. If the right folder comes back, sync goes on by itself. What you delete or move in doc-md itself needs no such question.
+
+**The test, done on 2027-01-02.** You connected the test copy, I did the steps below in it. After each one I compared the files on the disk and the repository on GitHub:
+
+| Step | What happened |
+|---|---|
+| 1. Connect | 12 files came down, nothing went up |
+| 2. Another folder in its place | the red card, "All 12 files are missing from this folder", with the three files that are only there. Nothing changed on GitHub |
+| 3. The right folder back | "Synced", every file as before. Once more without pressing anything: sync went on by itself after about five minutes |
+| 4. Folder emptied, "Bring them back" | it asked once more, then all 12 files were back, byte for byte. Nothing changed on GitHub |
+| 5. Everything deleted in doc-md | no red card, and the 12 files were gone from GitHub |
+| 6. Three put back, folder emptied, "Delete them everywhere" | it asked once more. Cancel: nothing was deleted. Yes: the three were gone from GitHub |
+
+**What I noticed:** while another folder was in place, the file list on the left still showed the old notes. That is older than this change; it is #297.
+
+**Nothing is left for you to test.** The steps stay here in case you want to see it yourself.
 
 **This test does not touch your notes.** It is a separate copy of the app, "doc-md missing files test", with its own settings, a folder with made-up notes and the throwaway repository `paperhurts/dm-notes-wintest` from the Windows pass. Your own doc-md can stay open.
 
@@ -29,14 +44,14 @@ To end it: tray icon of the test copy → **Quit doc-md**.
 
 **What I checked myself:** 2,252 frontend tests pass; the Rust side is unchanged. Three independent checks tried to make it lose a note; what they found is fixed, each with a test that failed first. In the real Windows app, in a hidden test copy with 5,000 made-up notes: what you delete, rename, move and undo is noted down with exactly the files and texts that are on the disk, also in the first second after the start, and a folder can be swapped while doc-md is open. Both screens looked at, on computer and phone size.
 
-**What I could not check:** the whole way with a real token and the real GitHub (that is this test), a Mac, the phone itself, a drive that is pulled out, iCloud.
+**What I could not check:** a Mac, the phone itself, a second device on the same repository, a drive that is pulled out, iCloud. I pressed the buttons with a script, not with the mouse.
 
 **Good to know**
 - A loss below the limits still syncs as a deletion, and a vault with only one note is not protected.
 - An *older copy* of your notes in their place is not noticed yet (#293). That comes next.
 - The protection is on a device only when that device has this version. Until then, please do not put another folder at the place of synced notes there.
 
-**When the test has passed,** I push the branch, open a pull request, and merge it when you say so.
+**Next:** on your word I push the branch and open a pull request, and merge it when you say so. After that the test copy, its folders and the token stored for it can go; I ask you first.
 
 ---
 

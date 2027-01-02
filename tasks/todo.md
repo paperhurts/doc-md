@@ -34,7 +34,8 @@ Plan approved by Sid 2027-01-02. Branch `issue-188-folder-replaced` from `main` 
 - [x] 7c. Second independent review, of the new rules only (about 153,000 random runs, the app side, 18 rules that no test missed): 39 findings. Most ways to lose a note had one cause, the journal knew names only. It knows each file's text now. All fixed or, where it costs only a question too many, written down in `docs/MOBILE.md`
 - [x] 7d. Third independent check, of the reworked journal and rules: about 270,000 random runs with and without the fixes, the app side, and the rules undone. Found and fixed: a renamed note that another folder's file of the new name stood for, a file that was not shown as different, deletes forgotten when their folder could not be read, and the vault's id in the first seconds after a start. Older faults filed as #295 and #296
 - [x] 8. Docs (README, CHANGELOG, MOBILE.md, PLAN, PROJECT_STATUS, `tasks/user.md`; also two stale lines there from 2026-12-26)
-- [ ] 9. Sid's test, then push on her word
+- [x] 9. The test with the real GitHub: Sid connected the test copy ("Connected"), the steps were run in it and passed; #297 filed on the way
+- [ ] 10. Push on Sid's word; then clean up the test copy, its folders and its token on her word
 
 ## 2027-01-01: #196, ⌘Q and signing out save what was typed last (the Mac half)
 
